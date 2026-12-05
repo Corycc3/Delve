@@ -180,7 +180,7 @@ public:
 };
 inline FString operator+(const TCHAR* A, const FString& B) { return FString(A) + B; }
 namespace ESearchCase { enum Type { CaseSensitive, IgnoreCase }; }
-class FText { public: FString ToString() const { return FString(); } static FText FromString(const FString&) { return FText(); } };
+class FText { public: FString Text; FString ToString() const { return Text; } static FText FromString(const FString& S) { FText T; T.Text = S; return T; } };
 class FName { public: std::string N; FName() {} FName(const TCHAR* C) : N(C ? C : "") {} explicit FName(const FString& S) : N(S.S) {} FString ToString() const { return FString(N.c_str()); }
 	bool operator==(const FName& O) const { return N == O.N; } bool operator!=(const FName& O) const { return N != O.N; } bool operator<(const FName& O) const { return N < O.N; } bool IsNone() const { return N.empty(); } };
 
@@ -444,7 +444,7 @@ struct FHitResult {};
 struct FKey { std::string N; FKey() {} FKey(const FName& F) : N(F.N) {} FKey(const char* C) : N(C) {}
 	bool IsValid() const { return !N.empty(); } FName GetFName() const { return FName(N.c_str()); } bool operator==(const FKey& O) const { return N == O.N; } bool operator!=(const FKey& O) const { return N != O.N; }
 	bool IsTouch() const { return false; } bool IsAxis1D() const { return false; } bool IsAxis2D() const { return false; } bool IsAxis3D() const { return false; } bool IsGamepadKey() const { return false; } bool IsMouseButton() const { return false; }
-	FText GetDisplayName(bool = true) const { return FText(); } };
+	FText GetDisplayName(bool = true) const { return FText::FromString(FString(N.c_str())); } };   // as Unreal: "W", "Q"...
 struct EKeys { static inline const FKey W{"W"}, C{"C"}, A{"A"}, S{"S"}, D{"D"}, Up{"Up"}, Down{"Down"}, Left{"Left"}, Right{"Right"}, SpaceBar{"SpaceBar"}, LeftAlt{"LeftAlt"}, LeftShift{"LeftShift"}, LeftControl{"LeftControl"},
 	LeftMouseButton{"LMB"}, RightMouseButton{"RMB"}, MiddleMouseButton{"MMB"}, E{"E"}, F{"F"}, Q{"Q"}, I{"I"}, R{"R"}, X{"X"}, P{"P"}, M{"M"}, Tab{"Tab"}, BackSpace{"BackSpace"}, Enter{"Enter"}, Escape{"Escape"}, Delete{"Delete"},
 	Gamepad_LeftX{"GLX"}, Gamepad_LeftY{"GLY"}, Gamepad_RightX{"GRX"}, Gamepad_RightY{"GRY"}, Gamepad_LeftThumbstick{"GL3"}, Gamepad_RightThumbstick{"GR3"},

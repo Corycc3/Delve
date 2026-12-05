@@ -2346,6 +2346,26 @@ static void TestLootFixes()
 	UWorld::MockGameMode = nullptr;
 }
 
+// Review fix: the controls reminder on the HUD was fixed text, so after rebinding it still named the old keys
+// (the interaction prompts already followed the bindings).
+static void TestControlsLine()
+{
+	FDelveSettings Settings;
+	auto Has = [](const FString& Line, const char* Part) { return Line.S.find(Part) != std::string::npos; };
+	const FString Dungeon0 = DelveInput::ControlsLine(Settings, false);
+	const FString Town0 = DelveInput::ControlsLine(Settings, true);
+	CHECK(Has(Dungeon0, "LMB attack") && Has(Dungeon0, "Q draught") && Has(Dungeon0, "E use") && Has(Dungeon0, "I inventory"), "default dungeon line: %s", Dungeon0.S.c_str());
+	CHECK(Has(Town0, "WASD move") && Has(Town0, "E talk"), "default town line: %s", Town0.S.c_str());
+	Settings.Bindings[static_cast<int32>(EDelveAction::Drink)][0] = EKeys::R;
+	Settings.Bindings[static_cast<int32>(EDelveAction::Interact)][0] = EKeys::F;
+	Settings.Bindings[static_cast<int32>(EDelveAction::MoveForward)][0] = EKeys::Up;
+	const FString Dungeon1 = DelveInput::ControlsLine(Settings, false);
+	const FString Town1 = DelveInput::ControlsLine(Settings, true);
+	CHECK(Has(Dungeon1, "R draught") && !Has(Dungeon1, "Q draught"), "rebinding the draught changes the reminder: %s", Dungeon1.S.c_str());
+	CHECK(Has(Dungeon1, "F use") && Has(Town1, "F talk"), "rebinding interact changes both reminders");
+	CHECK(!Has(Town1, "WASD"), "rebinding a move key changes the move hint: %s", Town1.S.c_str());
+}
+
 // The whole profile, saved by the real ADungeonGameMode::SaveProfile and read back by LoadProfile (through
 // the mock's save slots): gold, worn gear, both weapon sets, the pack's layout, the bank, records; the
 // expedition's haul isn't saved; a damaged main save falls back to the newest backup.
@@ -3537,6 +3557,7 @@ int main(int argc, char** argv)
 	Run("Save round trip", TestSaveRoundTrip);
 	Run("Death during a fade", TestDeathDuringFade);
 	Run("Loot fixes", TestLootFixes);
+	Run("Controls reminder", TestControlsLine);
 	std::printf("\n%d checks, %d failed\n", GChecks, GFailures);
 	return GFailures == 0 ? 0 : 1;
 }

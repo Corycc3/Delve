@@ -141,4 +141,6 @@ namespace DelveInput
 	FString KeyName(const FKey& Key);
 	/** A short hint like "E" or "LMB" for prompts. */
 	FString Hint(const FDelveSettings& Settings, EDelveAction Action);
+	/** The controls reminder along the bottom of the screen, from the current bindings. */
+	FString ControlsLine(const FDelveSettings& Settings, bool bInTown);
 }
