@@ -895,6 +895,14 @@ The logic tests compile everything against a stand-in engine, which is more forg
 - Delegate callbacks are `UFUNCTION`s, constructor helpers are only used in constructors, and the module lists every engine module it uses.
 - The engine calls were checked against Unreal 5.5's API (from knowledge of the engine, since Unreal isn't available here to build with).
 
+**Audits (`Tools/Audits`)** recheck these rules offline, since the stand-in engine is more forgiving than Unreal. `python3 Tools/Audits/run_all.py` runs them all (about a minute); each also runs on its own:
+- `fmt.py`: every `Printf`, `UE_LOG` and `printf` format matches its arguments (GCC's format checking, with `UE_LOG` routed through the checked `Printf`).
+- `anon.py`: every game `.cpp` still compiles when merged into one unity file, in both orders, and no file-scope `using namespace` or un-`#undef`'d `#define` leaks out of a `.cpp`.
+- `iwyu.py`: every header compiles on its own, and every game or engine name a file uses is reachable through its includes (`--strict` asks for direct includes, a tidy-up report rather than a build risk). The engine part works from a hand-written table of Unreal 5.5 headers, so it covers the engine types this game uses, not the whole engine. `tests.cpp` is listed for information only.
+- `shadow.py`: no variable shadows another (`-Wshadow`).
+
+Each was checked by planting the mistake it looks for and seeing it reported.
+
 **Worth knowing for the first build:**
 - `DelveModelLibrary.cpp` is a 3.9 MB table of model data. It compiles in its own unity file, but it is slow and memory-hungry on the first build. If the compiler runs out of memory, close other programs and build again.
 - Room floors, ceilings and models are procedural meshes, which have no distance fields. Lumen still lights them with screen traces, but they won't occlude bounced light the way the walls do.
