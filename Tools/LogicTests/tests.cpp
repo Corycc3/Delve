@@ -38,6 +38,7 @@
 #include "DelveModels.h"
 #include "DelveLockOn.h"
 #include "DelveEnchanter.h"
+#include "DungeonEnemy.h"
 #include "DungeonPickup.h"
 #undef private
 #undef protected
@@ -56,6 +57,8 @@ static std::map<std::string, int> GFailuresByTest;
 static std::string GCurrent;
 
 #define CHECK(cond, ...) do { ++GChecks; if (!(cond)) { ++GFailures; if (GFailuresByTest[GCurrent]++ < 5) { std::printf("  FAIL %s: ", GCurrent.c_str()); std::printf(__VA_ARGS__); std::printf("   [%s]\n", #cond); } } } while (0)
+
+#include "floor_bot.h"
 
 static void Run(const char* Name, const std::function<void()>& Fn)
 {
@@ -3698,6 +3701,77 @@ static void TestLockOn()
 	}
 }
 
+// The floor bot (floor_bot.h) plays whole floors through the real game mode in the mock's live world:
+// every room cleared, keys taken, gates unsealed, chests and shrines used, the boss killed, the hoard
+// gathered, then the stairs or the portal home. DELVE_BOT_FLOORS=N plays N floors per theme instead of
+// the quick default (a heavier sweep; see README).
+static void TestFloorBot()
+{
+	using namespace FloorBot;
+	const auto Started = std::chrono::steady_clock::now();
+	Setup();
+	const int32 NumThemes = EnemyCatalog::Themes().Num();
+	const char* Env = getenv("DELVE_BOT_FLOORS");
+	const int32 PerTheme = Env ? FMath::Max(1, std::atoi(Env)) : 0;
+	if (const char* Survey = getenv("DELVE_WAKE_SURVEY"))
+	{
+		const FWakeSurvey W = SurveyWake(std::atoi(Survey), 4.f);
+		std::printf("    %d rooms: %d never wake, %d wake only on under 4 m2, smallest %.2f m2\n", W.Rooms, W.None, W.Tiny, W.Smallest);
+		for (const auto& KV : W.TinyBySetPiece) std::printf("      %s: %d\n", KV.first.empty() ? "(plain)" : KV.first.c_str(), KV.second);
+	}
+	if (PerTheme == 0)
+	{
+		// Quick: floors 1-2 down the stairs and home through the portal, then a deeper floor played
+		// without god mode (it may end in death, which is checked too).
+		FPlan Plan;
+		Plan.Themes = Themes(0, 2);
+		RunExpedition(Plan);
+		FPlan Honest;
+		Honest.StartFloor = 6;
+		Honest.Themes = Themes(5, 1);
+		Honest.bHonest = true;
+		RunExpedition(Honest);
+	}
+	else
+	{
+		// Sweep: an expedition per theme, starting deeper each time (floors 1 to 28 and on down), then
+		// one honest floor per theme.
+		for (int32 t = 0; t < NumThemes; ++t)
+		{
+			FPlan Plan;
+			Plan.StartFloor = 1 + t * 3;
+			Plan.Themes = Themes(t, PerTheme);
+			RunExpedition(Plan);
+		}
+		for (int32 t = 0; t < NumThemes; ++t)
+		{
+			FPlan Honest;
+			Honest.StartFloor = 2 + t * 2;
+			Honest.Themes = Themes(t, 1);
+			Honest.bHonest = true;
+			RunExpedition(Honest);
+		}
+	}
+	// Every room wakes on a decent stretch of floor, however it's furnished (it used to count 2 m from every
+	// prop as well as the walls, so about one room in a hundred woke only on a sliver, or nowhere).
+	{
+		FDelveNav Nav;
+		Nav.SetOutline({ FVector2D(-800, -800), FVector2D(800, -800), FVector2D(800, 800), FVector2D(-800, 800) });
+		Nav.AddBox(FVector2D(150, 0), FVector2D(50, 50));
+		CHECK(Nav.IsDeepInside(FVector2D(0, 0), 200.f) && !Nav.CanStand(FVector2D(0, 0), 200.f), "a metre from a crate, far from the walls: deep inside");
+		CHECK(!Nav.IsDeepInside(FVector2D(150, 0), 200.f), "not inside the crate");
+		CHECK(!Nav.IsDeepInside(FVector2D(700, 0), 200.f) && !Nav.IsDeepInside(FVector2D(0, 900), 200.f), "not near or beyond the walls");
+		const FWakeSurvey W = SurveyWake(16, 8.f, 50.0);
+		CHECK(W.Tiny == 0, "%d of %d rooms wake only on under 8 m2 of floor (smallest %.2f m2)", W.Tiny, W.Rooms, W.Smallest);
+	}
+	const double Wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - Started).count();
+	std::printf("    %d floors (%zu themes, depths %d-%d): %d rooms cleared, %d kills, %d gates, %d chests (%d mimics), %d shrines, %d bosses, %d descents, %d portals home, %d deaths, %d stuck; %.0f game min in %.0f s\n",
+		Totals.Floors, Totals.Themes.size(), Totals.Depths.empty() ? 0 : *Totals.Depths.begin(), Totals.Depths.empty() ? 0 : *Totals.Depths.rbegin(),
+		Totals.Rooms, Totals.Kills, Totals.Gates, Totals.Chests, Totals.Mimics, Totals.Shrines, Totals.Bosses, Totals.Descents, Totals.PortalsHome, Totals.Deaths, Totals.SoftLocks,
+		Totals.GameSeconds / 60.0, Wall);
+	Teardown();
+}
+
 static void DumpBosses(const char* Path)
 {
 	// Every boss exactly as the game builds it, plus the regular monsters they summon, as JSON for
@@ -4283,6 +4357,7 @@ int main(int argc, char** argv)
 	Run("Loot fixes", TestLootFixes);
 	Run("Controls reminder", TestControlsLine);
 	Run("The Enchanter's Bench", TestEnchanter);
+	Run("Floor bot", TestFloorBot);   // last: it runs the live world and moves the shared random stream a lot
 	std::printf("\n%d checks, %d failed\n", GChecks, GFailures);
 	return GFailures == 0 ? 0 : 1;
 }

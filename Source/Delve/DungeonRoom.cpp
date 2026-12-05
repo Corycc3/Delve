@@ -111,8 +111,11 @@ ESfx ADungeonRoom::FootstepAt(const FVector& FeetLocation) const
 
 bool ADungeonRoom::IsWellInside(const FVector& WorldLocation) const
 {
+	// Two metres from the walls, not from every prop: a room furnished with rubble, shelves or pews would
+	// otherwise only notice you on a scrap of floor between them, or nowhere (the floor bot found rooms
+	// that woke on under 0.2 m2, so they could be walked through without a fight and their keys never fell).
 	const FVector2D P = ToNav(WorldLocation);
-	if (!Nav.CanStand(P, 200.f))
+	if (!Nav.IsDeepInside(P, 200.f))
 	{
 		return false;
 	}
