@@ -38,6 +38,7 @@
 #include "DelveModels.h"
 #include "DelveLockOn.h"
 #include "DelveEnchanter.h"
+#include "DelveStairs.h"
 #include "DungeonEnemy.h"
 #include "DungeonPickup.h"
 #undef private
@@ -2344,6 +2345,59 @@ static void DumpRooms3D(const char* Path)
 }
 
 
+// --stairs: boss rooms with their two stairways (each built for its route), for the choose-your-stairs preview.
+static void DumpStairs(const char* Path)
+{
+	FILE* F = std::fopen(Path, "w");
+	std::fprintf(F, "{\"scenes\": [\n");
+	// (room theme, then each stairway's theme and boss)
+	const int32 Scenes[][5] = { { 0, 3, 8 * 10 + 8, 4, 21 * 10 + 1 }, { 6, 7, 13 * 10 + 5, 9, 2 * 10 + 4 }, { 5, 8, 0 * 10 + 6, 1, 18 * 10 + 0 } };
+	for (int32 s = 0; s < 3; ++s)
+	{
+		const int32 ThemeIndex = Scenes[s][0];
+		BuildFloorLayout(9, 777 + s * 31);
+		const TArray<FDungeonNode>& N = GGen->Nodes;
+		ADungeonRoom* Boss = nullptr;
+		for (int32 i = 0; i < N.Num(); ++i)
+		{
+			ADungeonRoom* Room = new ADungeonRoom();
+			GGen->Nodes[i].Room = Room;
+			Room->Setup(GGen, i, 9, ThemeIndex, N[i].Type == ERoomType::Boss ? 0 : INDEX_NONE);
+			Boss = N[i].Type == ERoomType::Boss ? Room : Boss;
+		}
+		std::fprintf(F, "%s{\"room\": ", s ? ",\n" : "");
+		WriteRoom3D(F, Boss, ThemeIndex, true, "boss");
+		FVector Spots[DelveStairs::NumRoutes];
+		FVector Portal;
+		FRotator Facing;
+		Boss->BossExitSpots(Spots, Portal, Facing);
+		const FVector Origin = Boss->GetActorLocation();
+		std::fprintf(F, ", \"portal\": [%.1f, %.1f], \"stairs\": [", Portal.X - Origin.X, Portal.Y - Origin.Y);
+		for (int32 r = 0; r < DelveStairs::NumRoutes; ++r)
+		{
+			const DelveStairs::FRoute Route{ Scenes[s][1 + r * 2], Scenes[s][2 + r * 2] };
+			const DelveProps::FProp Well = DelveStairs::Stairwell(Route);
+			const FLinearColor Omen = DelveStairs::OmenColor(Route.BossId);
+			std::fprintf(F, "%s{\"at\": [%.1f, %.1f], \"yaw\": %.2f, \"name\": \"%s\", \"omen\": [\"%s\", \"%s\"], \"omenColor\": [%.3f, %.3f, %.3f], \"boss\": \"%s (%s)\", \"parts\": [",
+				r ? ", " : "", Spots[r].X - Origin.X, Spots[r].Y - Origin.Y, Facing.Yaw, *DelveStairs::StairsName(Route.Theme), *DelveStairs::BossOmenLines(Route.BossId)[0], *DelveStairs::BossOmenLines(Route.BossId)[1],
+				Omen.R, Omen.G, Omen.B, *EnemyCatalog::Boss(Route.BossId).Name, *EnemyCatalog::Boss(Route.BossId).Title);
+			for (int32 k = 0; k < Well.Parts.Num(); ++k)
+			{
+				const DelveProps::FPart& P = Well.Parts[k];
+				std::fprintf(F, "%s[%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d]", k ? "," : "", (int)P.Shape, P.Location.X, P.Location.Y, P.Location.Z,
+					P.Rotation.Pitch, P.Rotation.Yaw, P.Rotation.Roll, P.Size.X / 100.f, P.Size.Y / 100.f, P.Size.Z / 100.f, P.Color.R, P.Color.G, P.Color.B, (int)P.Surface);
+			}
+			std::fprintf(F, "], \"lights\": [");
+			for (int32 l = 0; l < Well.Lights.Num(); ++l) std::fprintf(F, "%s[%.1f, %.1f, %.1f]", l ? ", " : "", Well.Lights[l].Location.X, Well.Lights[l].Location.Y, Well.Lights[l].Location.Z);
+			std::fprintf(F, "]}");
+		}
+		std::fprintf(F, "]}");
+	}
+	std::fprintf(F, "\n]}\n");
+	std::fclose(F);
+}
+
+
 // Save backups: three slots in rotation, the newest good one restored.
 static void TestSaveBackups()
 {
@@ -2417,6 +2471,124 @@ static void TestDeathDuringFade()
 	CHECK(GM->bInTown && Player->bInTown && GM->Floor == 4, "killed on the stairs: home, not one floor down");
 	CHECK(!Player->IsDead() && Player->HaulGold == 0, "awake, haul lost");
 	CHECK(!GM->bTransitionPending, "nothing left pending");
+
+	UGameplayStatics::MockPlayerPawn = nullptr;
+	UWorld::MockGameMode = nullptr;
+}
+
+// Choose your stairs: a slain boss leaves two stairways, each leading to its own theme and boss, marked with the
+// theme's name and an omen of the boss (never its name).
+static void TestStairsChoice()
+{
+	// Omens: one sentence per variant and one per build, never naming the boss or its kind.
+	std::set<std::string> First, Second;
+	for (int32 Id = 0; Id < EnemyCatalog::NumBosses(); ++Id)
+	{
+		const FEnemyDef& Boss = EnemyCatalog::Boss(Id);
+		const FString Omen = DelveStairs::BossOmen(Id);
+		const std::string O = *Omen;
+		const size_t Split = O.find(". ");
+		CHECK(Split != std::string::npos && O.back() == '.', "boss %d's omen is two sentences: %s", Id, O.c_str());
+		if (Split == std::string::npos) continue;
+		First.insert(O.substr(0, Split));
+		Second.insert(O.substr(Split + 2));
+		const std::string Proper = std::string(*Boss.Name).substr(0, std::string(*Boss.Name).find(' '));
+		CHECK(!Omen.Contains(Proper.c_str(), ESearchCase::IgnoreCase) && !Omen.Contains(*Boss.Title, ESearchCase::IgnoreCase), "boss %d's omen gives its name away: %s", Id, O.c_str());
+		// The variant line follows the boss's epithet.
+		static const char* const Epithets[] = { "Smouldering", "Frostbound", "Stormcalled", "Venomous", "Bloodsoaked", "Gloomwreathed", "Ancient", "Frenzied", "Gilded", "Unyielding" };
+		const int32 V = EnemyCatalog::BossVariant(Id);
+		CHECK(V >= 0 && V < 10 && std::string(*Boss.Name).find(Epithets[V]) != std::string::npos, "boss %d (%s) is variant %d", Id, *Boss.Name, V);
+		const FLinearColor C = DelveStairs::OmenColor(Id);
+		CHECK(FMath::IsNearlyEqual(FMath::Max3(C.R, C.G, C.B), 1.f, 0.001f), "boss %d's lantern colour is lit to full", Id);
+	}
+	CHECK(First.size() == 10 && Second.size() == 6, "10 variant omens and 6 build omens (%zu, %zu)", First.size(), Second.size());
+	CHECK(DelveStairs::BossOmen(-1).IsEmpty() && DelveStairs::BossOmen(EnemyCatalog::NumBosses()).IsEmpty(), "no omen for no boss");
+
+	// Names: "Down to the Ember Forge".
+	const TArray<FDungeonTheme>& Themes = EnemyCatalog::Themes();
+	for (int32 t = 0; t < Themes.Num(); ++t)
+	{
+		const FString Name = DelveStairs::StairsName(t);
+		CHECK(Name.Contains(Themes[t].Name) && Name.StartsWith(TEXT("Down to ")) && !Name.Contains(TEXT("the The "), ESearchCase::IgnoreCase), "stairway name for theme %d: %s", t, *Name);
+	}
+	CHECK(DelveStairs::StairsName(-1) == TEXT("Stairs Down"), "a stairway to nowhere is just stairs");
+	CHECK(FString(TEXT("The Gloam")).StartsWith(TEXT("The ")) && !FString(TEXT("Thermal")).StartsWith(TEXT("The ")), "(the mock's StartsWith)");
+
+	// The marker sits on the stairwell: the arch over its back wall, everything inside its footprint.
+	for (int32 Id : { 0, 77, 249 })
+	{
+		const DelveProps::FProp Marker = DelveStairs::Marker({ Id % Themes.Num(), Id });
+		bool bInside = Marker.Parts.Num() > 10 && Marker.Lights.Num() == 1;
+		for (const DelveProps::FPart& P : Marker.Parts)
+		{
+			bInside &= FMath::Abs(P.Location.X) + P.Size.X * 0.5f <= 245.f && FMath::Abs(P.Location.Y) + P.Size.Y * 0.5f <= 205.f && P.Location.Z - P.Size.Z * 0.5f >= -0.01f && P.Location.Z + P.Size.Z * 0.5f <= 365.f;
+			bInside &= P.Location.X <= -100.f;   // all of it at the back, clear of the steps you walk down
+		}
+		CHECK(bInside, "stairway marker %d stays on the stairwell's back wall", Id);
+	}
+
+	// The game mode rolls two routes: two themes, neither this floor's, and two fresh, different bosses.
+	ADungeonGameMode* GM = new ADungeonGameMode();
+	ADungeonCharacter* Player = new ADungeonCharacter();
+	GM->Generator = new ADungeonGenerator();
+	UGameplayStatics::MockPlayerPawn = Player;
+	UWorld::MockGameMode = GM;
+	GM->Floor = 7;
+	GM->ThemeIndex = 3;
+	for (int32 b = 0; b < 40; ++b) GM->BossesThisExpedition.Add(b * 5);
+	std::set<int32> ThemesSeen[2];
+	bool bOk = true;
+	for (int32 i = 0; i < 400; ++i)
+	{
+		GM->RollStairsRoutes();
+		const DelveStairs::FRoute& A = GM->GetStairsRoute(0);
+		const DelveStairs::FRoute& B = GM->GetStairsRoute(1);
+		bOk &= A.IsSet() && B.IsSet() && A.Theme != B.Theme && A.Theme != 3 && B.Theme != 3;
+		bOk &= A.BossId != B.BossId && !GM->BossesThisExpedition.Contains(A.BossId) && !GM->BossesThisExpedition.Contains(B.BossId);
+		ThemesSeen[0].insert(A.Theme);
+		ThemesSeen[1].insert(B.Theme);
+	}
+	CHECK(bOk, "every roll: two different themes (not this floor's) and two different bosses not met this expedition");
+	CHECK(static_cast<int32>(ThemesSeen[0].size()) == Themes.Num() - 1 && static_cast<int32>(ThemesSeen[1].size()) == Themes.Num() - 1, "either stairway can lead to any other theme (%zu, %zu)", ThemesSeen[0].size(), ThemesSeen[1].size());
+
+	// Taking a stairway: the next floor gets that route's theme and boss, and new routes are rolled.
+	GM->bInTown = false;
+	Player->bInTown = false;
+	GM->CurrentRun = FRunStats();
+	GM->CurrentRun.bActive = true;
+	for (int32 Pick = 0; Pick < 2; ++Pick)
+	{
+		const DelveStairs::FRoute Route = GM->GetStairsRoute(Pick);
+		GM->ChooseStairs(Pick);
+		CHECK(GM->bTransitionPending && GM->UpcomingTheme == Route.Theme && GM->UpcomingBoss == Route.BossId, "stairway %d chosen: its theme and boss are next", Pick);
+		const int32 FloorBefore = GM->Floor;
+		GM->AdvanceFloor();
+		CHECK(GM->Floor == FloorBefore + 1 && GM->ThemeIndex == Route.Theme && GM->BossId == Route.BossId, "down stairway %d: floor %d is theme %d with boss %d (got %d, %d)", Pick, GM->Floor, Route.Theme, Route.BossId, GM->ThemeIndex, GM->BossId);
+		CHECK(GM->UpcomingBoss == -1 && GM->BossesThisExpedition.Contains(Route.BossId), "the chosen boss is used up");
+		CHECK(GM->GetStairsRoute(0).Theme != GM->ThemeIndex && GM->GetStairsRoute(1).Theme != GM->ThemeIndex && GM->UpcomingTheme == GM->GetStairsRoute(0).Theme, "fresh routes for the floor below");
+		GM->bTransitionPending = false;
+	}
+	// A boss already met (a stale choice) is never fought twice in one expedition.
+	GM->UpcomingBoss = GM->BossId;
+	GM->BuildFloor();
+	CHECK(GM->BossesThisExpedition.Num() == 43, "a stale boss choice is ignored: a fresh boss instead (%d met)", GM->BossesThisExpedition.Num());
+	// A plain descent (no stairway chosen, the debug console) still works.
+	const int32 FloorBefore = GM->Floor;
+	const DelveStairs::FRoute Plain = GM->GetStairsRoute(0);
+	GM->RequestAdvanceFloor();
+	GM->AdvanceFloor();
+	CHECK(GM->Floor == FloorBefore + 1 && GM->ThemeIndex == Plain.Theme && !GM->BossesThisExpedition.Contains(-1), "a plain descent takes the first route's theme, with a boss picked fresh");
+	// Nothing happens from town.
+	GM->bInTown = true;
+	GM->bTransitionPending = false;
+	GM->UpcomingBoss = -1;
+	GM->ChooseStairs(1);
+	CHECK(!GM->bTransitionPending && GM->UpcomingBoss == -1, "no stairways in town");
+	// A new expedition forgets the last one's choice.
+	GM->UpcomingBoss = 12;
+	GM->bInTown = true;
+	GM->EnterDungeonNow();
+	CHECK(GM->UpcomingBoss == -1 && GM->Floor == 1, "a new expedition starts with no boss chosen");
 
 	UGameplayStatics::MockPlayerPawn = nullptr;
 	UWorld::MockGameMode = nullptr;
@@ -3721,10 +3893,10 @@ static void TestFloorBot()
 	}
 	if (PerTheme == 0)
 	{
-		// Quick: floors 1-2 down the stairs and home through the portal, then a deeper floor played
-		// without god mode (it may end in death, which is checked too).
+		// Quick: floors 1-3, down each of the two stairways in turn, and home through the portal, then a
+		// deeper floor played without god mode (it may end in death, which is checked too).
 		FPlan Plan;
-		Plan.Themes = Themes(0, 2);
+		Plan.Themes = Themes(0, 3);
 		RunExpedition(Plan);
 		FPlan Honest;
 		Honest.StartFloor = 6;
@@ -3769,6 +3941,7 @@ static void TestFloorBot()
 		Totals.Floors, Totals.Themes.size(), Totals.Depths.empty() ? 0 : *Totals.Depths.begin(), Totals.Depths.empty() ? 0 : *Totals.Depths.rbegin(),
 		Totals.Rooms, Totals.Kills, Totals.Gates, Totals.Chests, Totals.Mimics, Totals.Shrines, Totals.Bosses, Totals.Descents, Totals.PortalsHome, Totals.Deaths, Totals.SoftLocks,
 		Totals.GameSeconds / 60.0, Wall);
+	CHECK(Totals.ByStairway[0] > 0 && Totals.ByStairway[1] > 0, "the bot went down both stairways (%d and %d times)", Totals.ByStairway[0], Totals.ByStairway[1]);
 	Teardown();
 }
 
@@ -4279,6 +4452,11 @@ int main(int argc, char** argv)
 		DumpPieces(argv[2]);
 		return 0;
 	}
+	if (argc > 2 && std::string(argv[1]) == "--stairs")
+	{
+		DumpStairs(argv[2]);
+		return 0;
+	}
 	if (argc > 2 && std::string(argv[1]) == "--bench")
 	{
 		DumpBench(argv[2]);
@@ -4353,6 +4531,7 @@ int main(int argc, char** argv)
 	Run("Surfaces", TestSurfaces);
 	Run("Save round trip", TestSaveRoundTrip);
 	Run("Death during a fade", TestDeathDuringFade);
+	Run("Choose your stairs", TestStairsChoice);
 	Run("Lock-on", TestLockOn);
 	Run("Loot fixes", TestLootFixes);
 	Run("Controls reminder", TestControlsLine);

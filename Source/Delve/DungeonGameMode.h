@@ -6,6 +6,7 @@
 #include "DelveSettings.h"
 #include "DelveSounds.h"
 #include "DungeonTypes.h"
+#include "DelveStairs.h"
 #include "DungeonGameMode.generated.h"
 
 class ADungeonGenerator;
@@ -116,6 +117,10 @@ public:
 	const FString& GetFadeCaption() const { return FadeCaption; }
 	bool IsFading() const { return FadeStep != EFadeStep::None; }
 	void RequestAdvanceFloor();
+	/** Takes one of the two stairways a slain boss leaves: the next floor gets that route's theme and boss. */
+	void ChooseStairs(int32 Route);
+	/** Where each stairway out of this floor leads (rolled when the floor is built). */
+	const DelveStairs::FRoute& GetStairsRoute(int32 Route) const;
 	void RequestReturnToTown();
 	void HandlePlayerDeath();
 	void RespawnAfterDeath();
@@ -180,7 +185,12 @@ private:
 	void AdvanceFloor();
 	void ReturnToTownSafe();
 	void ReturnToTown(bool bDied);
-	int32 PickBoss() const;
+	/** A boss you haven't met this expedition (and not AlsoAvoid), mostly one you've never beaten. */
+	int32 PickBoss(int32 AlsoAvoid = INDEX_NONE) const;
+	/** The one place a floor theme is rolled: any theme for ForFloor except those in Avoid (unless that leaves none). */
+	int32 RollTheme(int32 ForFloor, std::initializer_list<int32> Avoid) const;
+	/** Rolls where this floor's two stairways lead: two different themes, neither this floor's, and two fresh bosses. */
+	void RollStairsRoutes();
 	bool LoadProfile(ADungeonCharacter* Player);
 	ADungeonCharacter* GetPlayer() const;
 
@@ -250,6 +260,9 @@ private:
 	int32 ThemeIndex = 0;
 	/** The next floor's theme, picked a floor ahead so its music can render in the background (-1: not yet). */
 	int32 UpcomingTheme = -1;
+	/** The next floor's boss, when the stairway you took chose one (-1: pick when the floor is built). */
+	int32 UpcomingBoss = -1;
+	DelveStairs::FRoute StairsRoutes[DelveStairs::NumRoutes];
 	int32 BossId = 0;
 	TSet<int32> BossesThisExpedition;
 	TSet<int32> BossesDefeated;

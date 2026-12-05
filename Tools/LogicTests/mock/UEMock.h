@@ -184,6 +184,8 @@ public:
 	bool IsEmpty() const { return S.empty(); }
 	void AppendChar(TCHAR C) { S.push_back(C); }
 	bool Contains(const FString& O) const { return S.find(O.S) != std::string::npos; }
+	// UE's StartsWith ignores case unless told otherwise.
+	bool StartsWith(const TCHAR* O, int SearchCase = 1) const { std::string A = S.substr(0, std::string(O).size()), B = O; if (SearchCase != 0) { for (auto& c : A) c = (char)tolower(c); for (auto& c : B) c = (char)tolower(c); } return A.size() == B.size() && A == B; }
 	bool Contains(const TCHAR* O, int SearchCase) const { return SearchCase == 0 ? S.find(O) != std::string::npos : FString(O).S.empty() || [&] { std::string A = S, B = O; for (auto& c : A) c = (char)tolower(c); for (auto& c : B) c = (char)tolower(c); return A.find(B) != std::string::npos; }(); }
 	bool operator<(const FString& O) const { return S < O.S; }
 	std::string::const_iterator begin() const { return S.begin(); }
@@ -709,8 +711,9 @@ public:
 	TSubclassOf<APawn> DefaultPawnClass; TSubclassOf<APlayerController> PlayerControllerClass; TSubclassOf<class AHUD> HUDClass;
 	virtual void StartPlay() {}
 };
-class ALight : public AActor { public: ULightComponent* GetLightComponent() const { return nullptr; } void SetMobility(EComponentMobility::Type) {} };
-class ADirectionalLight : public ALight { public: static UClass* StaticClass() { return nullptr; } };
+// A light actor really has its light component (the live world spawns them, and the game sets the sun's intensity).
+class ALight : public AActor { public: ULightComponent* GetLightComponent() const { return LightComponent; } void SetMobility(EComponentMobility::Type) {} protected: ULightComponent* LightComponent = nullptr; };
+class ADirectionalLight : public ALight { public: static UClass* StaticClass() { return nullptr; } ADirectionalLight() { LightComponent = &Sun; } UDirectionalLightComponent Sun; };
 class ASkyLight : public AInfo { public: static UClass* StaticClass() { return nullptr; } USkyLightComponent* GetLightComponent() const { return nullptr; } };
 class ASkyAtmosphere : public AInfo { public: static UClass* StaticClass() { return nullptr; } };
 class UExponentialHeightFogComponent : public USceneComponent { public: void SetFogDensity(float) {} void SetFogHeightFalloff(float) {} void SetFogInscatteringColor(FLinearColor) {}

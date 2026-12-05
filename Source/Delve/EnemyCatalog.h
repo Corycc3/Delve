@@ -125,4 +125,7 @@ namespace EnemyCatalog
 	/** 25 archetypes x 10 variants = 250 bosses. */
 	int32 NumBosses();
 	const FEnemyDef& Boss(int32 Id);
+	/** Which of the 10 variants a boss is (0 the Smouldering ... 9 the Unyielding), and that variant's tint. */
+	int32 BossVariant(int32 Id);
+	FLinearColor BossTint(int32 Id);
 }

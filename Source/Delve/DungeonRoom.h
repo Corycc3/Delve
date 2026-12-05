@@ -8,6 +8,7 @@
 #include "DelveFloorPlan.h"
 #include "DelveRoomProps.h"
 #include "DelveEnchanter.h"
+#include "DelveStairs.h"
 #include "DungeonRoom.generated.h"
 
 class ADungeonGenerator;
@@ -201,6 +202,10 @@ private:
 	void RefreshDoors();
 
 	ADungeonPickup* SpawnPickup(EPickupType Type, const FVector& Location, const FItemData& Item = FItemData(), int32 Amount = 0, int32 KeyIndex = INDEX_NONE);
+	/** Where a boss room puts its two stairways (facing the hoard in the middle) and the portal home. */
+	void BossExitSpots(FVector (&OutStairs)[DelveStairs::NumRoutes], FVector& OutPortal, FRotator& OutFacing) const;
+	/** One of the boss room's two stairways, built for where it leads. */
+	ADungeonInteractable* SpawnStairs(int32 RouteIndex, const DelveStairs::FRoute& Route, const FVector& Location, const FRotator& Rotation);
 	ADungeonInteractable* SpawnInteractable(EInteractKind Kind, const FString& Name, const FVector& Location, float Radius,
 		int32 Tier = 0, bool bMimic = false, bool bVault = false, const FLinearColor& Tint = FLinearColor::White, const FRotator& Rotation = FRotator::ZeroRotator);
 	ADungeonBreakable* SpawnBreakable(int32 Kind, const FVector& RelativeLocation, const FVector& Size, const FLinearColor& Color, float Yaw = 0.f);

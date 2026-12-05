@@ -660,25 +660,16 @@ void ADungeonRoom::SpawnBossRewards(const FEnemyDef& BossDef)
 	}
 	MaybeDropBenchPiece(DelveEnchanter::ESource::Boss, Center);   // (hovering over the hoard)
 
-	// --- The way on, and the way home ---
-	// Stairs one side of the hoard and the portal the other, along whichever line has the most room.
-	FVector2D Way(1.0, 0.0);
-	float BestRoom = -1.f;
-	for (int32 a = 0; a < 16; ++a)
+	// --- The ways on, and the way home ---
+	FVector StairsAt[DelveStairs::NumRoutes];
+	FVector PortalAt;
+	FRotator FacingHoard;
+	BossExitSpots(StairsAt, PortalAt, FacingHoard);
+	const ADungeonGameMode* StairsGM = GetWorld()->GetAuthGameMode<ADungeonGameMode>();
+	for (int32 r = 0; r < DelveStairs::NumRoutes; ++r)
 	{
-		const FVector2D D(FMath::Cos(a * PI / 8.f), FMath::Sin(a * PI / 8.f));
-		float Room = 0.f;
-		for (float R = 200.f; R <= 1200.f; R += 100.f)
-		{
-			if (!Nav.CanStand(D * R, 200.f) || !Nav.CanStand(-D * R, 200.f)) break;
-			Room = R;
-		}
-		if (Room > BestRoom) { BestRoom = Room; Way = D; }
+		SpawnStairs(r, StairsGM ? StairsGM->GetStairsRoute(r) : DelveStairs::FRoute(), StairsAt[r], FacingHoard);
 	}
-	const float Reach = FMath::Clamp(BestRoom, 350.f, 700.f);
-	const FVector StairsAt = ClampToInterior(Center + FVector(Way.X, Way.Y, 0.f) * Reach, 220.f);
-	const FVector PortalAt = ClampToInterior(Center - FVector(Way.X, Way.Y, 0.f) * Reach, 220.f);
-	SpawnInteractable(EInteractKind::Stairs, TEXT("Stairs Down"), StairsAt, 320.f);
 	if (ADungeonInteractable* Portal = SpawnInteractable(EInteractKind::Portal, TEXT("Portal to Lanternrest"), PortalAt, 300.f))
 	{
 		Portal->SetActorRotation(FRotator(0.f, 0.f, 0.f));
@@ -687,7 +678,7 @@ void ADungeonRoom::SpawnBossRewards(const FEnemyDef& BossDef)
 	if (Player)
 	{
 		Player->AddMessage(FString::Printf(TEXT("%s is slain!"), *BossDef.Name), FLinearColor(1.f, 0.8f, 0.3f));
-		Player->AddMessage(TEXT("Claim the hoard, then descend - or step through the portal to go home."), FLinearColor(0.8f, 0.6f, 1.f));
+		Player->AddMessage(TEXT("Claim the hoard, then choose a stairway down - or step through the portal to go home."), FLinearColor(0.8f, 0.6f, 1.f));
 	}
 }
 
@@ -863,6 +854,56 @@ ADungeonInteractable* ADungeonRoom::SpawnInteractable(EInteractKind Kind, const 
 		}
 	}
 	return Thing;
+}
+
+void ADungeonRoom::BossExitSpots(FVector (&OutStairs)[DelveStairs::NumRoutes], FVector& OutPortal, FRotator& OutFacing) const
+{
+	// Two stairways side by side one side of the hoard (the room's middle), facing it, and the portal the
+	// other side, along whichever line has the most room for all three.
+	const FVector Center = GetActorLocation();
+	FVector2D Way(1.0, 0.0);
+	float BestRoom = -1.f;
+	const float HalfGap = DelveStairs::Spacing * 0.5f;
+	for (int32 a = 0; a < 16; ++a)
+	{
+		const FVector2D D(FMath::Cos(a * PI / 8.f), FMath::Sin(a * PI / 8.f));
+		const FVector2D Side(-D.Y, D.X);
+		float Room = 0.f;
+		for (float R = 200.f; R <= 1200.f; R += 100.f)
+		{
+			if (!Nav.CanStand(D * R + Side * HalfGap, 200.f) || !Nav.CanStand(D * R - Side * HalfGap, 200.f) || !Nav.CanStand(-D * R, 200.f)) break;
+			Room = R;
+		}
+		if (Room > BestRoom) { BestRoom = Room; Way = D; }
+	}
+	const float Reach = FMath::Clamp(BestRoom, 350.f, 700.f);
+	const FVector Ahead(Way.X, Way.Y, 0.f);
+	const FVector Side(-Way.Y, Way.X, 0.f);
+	for (int32 r = 0; r < DelveStairs::NumRoutes; ++r)
+	{
+		OutStairs[r] = ClampToInterior(Center + Ahead * Reach + Side * (r == 0 ? -HalfGap : HalfGap), 220.f);
+	}
+	OutPortal = ClampToInterior(Center - Ahead * Reach, 220.f);
+	OutFacing = FRotator(0.f, FMath::RadiansToDegrees(FMath::Atan2(-Way.Y, -Way.X)), 0.f);   // the open end towards the hoard
+}
+
+ADungeonInteractable* ADungeonRoom::SpawnStairs(int32 RouteIndex, const DelveStairs::FRoute& Route, const FVector& Location, const FRotator& Rotation)
+{
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ADungeonInteractable* Stairs = GetWorld()->SpawnActor<ADungeonInteractable>(ADungeonInteractable::StaticClass(),
+		FVector(Location.X, Location.Y, GetActorLocation().Z), Rotation, Params);
+	if (Stairs)
+	{
+		Stairs->Configure(this, 0, false, false, FLinearColor::White);
+		Stairs->SetStairsRoute(RouteIndex, Route);   // (before Init, which builds it in the next floor's stone)
+		Stairs->Init(EInteractKind::Stairs, Route.IsSet() ? DelveStairs::StairsName(Route.Theme) : FString(TEXT("Stairs Down")), 320.f, true);
+		if (Generator.IsValid())
+		{
+			Generator->TrackActor(Stairs);
+		}
+	}
+	return Stairs;
 }
 
 int32 ADungeonRoom::MaybeDropBenchPiece(DelveEnchanter::ESource Source, const FVector& Location)

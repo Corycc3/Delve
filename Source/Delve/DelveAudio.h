@@ -90,8 +90,9 @@ public:
 	/** Which floor theme's score the dungeon music plays (-1: the general one). Takes effect on the next
 	 *  SetMusic, restarting the dungeon music if it was playing another theme's. */
 	void SetMusicTheme(int32 Theme);
-	/** Starts rendering a theme's score on worker threads, ahead of the floor that needs it. */
-	void PrewarmTheme(int32 Theme);
+	/** Starts rendering a theme's score on worker threads, ahead of the floor that needs it. AlsoTheme: a second
+	 *  one, while either of two stairways could be taken (both stay cached until the next call). */
+	void PrewarmTheme(int32 Theme, int32 AlsoTheme = -1);
 	/** Starts rendering any of a theme's parts not yet cached or rendering, all four in parallel. */
 	void RenderThemeAhead(int32 Theme);
 	/** The loop code a piece of music plays as: themed dungeon parts get their own codes. */
@@ -178,6 +179,7 @@ private:
 	int32 PlayingTheme = -1;    // the theme of the dungeon music playing now
 	int32 FadingTheme = -1;     // the theme whose music is fading out
 	int32 PrewarmedTheme = -1;  // the next floor's, rendering ahead
+	int32 AlsoPrewarmed = -1;   // the other stairway's floor, rendering ahead too
 	/** Drops cached scores of themes that aren't playing, fading out or coming up. */
 	void EvictThemes();
 	TMap<int32, double> LastPlayed;

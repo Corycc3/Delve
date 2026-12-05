@@ -5,6 +5,7 @@
 #include "DungeonTypes.h"
 #include "DelveModels.h"
 #include "DelveRoomProps.h"
+#include "DelveStairs.h"
 #include "DungeonInteractable.generated.h"
 
 class ADungeonCharacter;
@@ -32,12 +33,19 @@ public:
 	/** Town stations pass bBuildVisual = false because the town builds their scenery. */
 	void Init(EInteractKind InKind, const FString& InName, float InRadius, bool bBuildVisual);
 	void SetLoot(const TArray<FItemData>& Items, int32 Gold, int32 Draughts);
+	/** A boss room's stairways call this before Init: which of the two this is, and where it leads. */
+	void SetStairsRoute(int32 InRouteIndex, const DelveStairs::FRoute& InRoute);
+	int32 GetStairsRouteIndex() const { return RouteIndex; }
+	const DelveStairs::FRoute& GetStairsRoute() const { return Route; }
 
 	EInteractKind GetKind() const { return Kind; }
 	const FString& GetDisplayName() const { return DisplayName; }
 	float GetRadius() const { return Radius; }
 	bool IsUsed() const { return bUsed; }
 	FVector GetLabelLocation() const { return GetActorLocation() + FVector(0.f, 0.f, LabelHeight); }
+	/** Smaller lines under the floating name (a stairway's omen of the boss below), or none. */
+	TArray<FString> GetSubLabel() const;
+	FLinearColor GetSubLabelColor() const;
 	FString GetPrompt(const ADungeonCharacter* Player) const;
 	void Interact(ADungeonCharacter* Player);
 	/** Called when the player finishes digging up a buried cache. */
@@ -123,4 +131,8 @@ private:
 	TArray<FItemData> LootItems;
 	int32 LootGold = 0;
 	int32 LootDraughts = 0;
+
+	// ---- Stairways ----
+	int32 RouteIndex = INDEX_NONE;   // which of the boss room's two stairways (none: a plain stairwell)
+	DelveStairs::FRoute Route;
 };

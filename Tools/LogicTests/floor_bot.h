@@ -66,6 +66,7 @@ namespace FloorBot
 	{
 		int32 Floors = 0, Rooms = 0, Kills = 0, Gates = 0, Chests = 0, Mimics = 0, Shrines = 0, Bosses = 0;
 		int32 Descents = 0, PortalsHome = 0, Deaths = 0, SoftLocks = 0;
+		int32 ByStairway[DelveStairs::NumRoutes] = {};   // descents down each of the two stairways
 		double GameSeconds = 0.0;
 		std::set<int32> Themes;
 		std::set<int32> Depths;
@@ -81,6 +82,7 @@ namespace FloorBot
 		std::set<const ADungeonInteractable*> Tried;   // chests, shrines and hoards already used once
 		int32 GatesOpened = 0;
 		int32 HaulAtExit = 0;   // the haul's gold as the hero stepped onto the stairs or into the portal
+		int32 Stairway = 0;     // which of the boss room's two stairways to take
 		// Movement.
 		FVector PathGoal = FVector(1e9, 0, 0);
 		TArray<FVector> Path;
@@ -399,6 +401,7 @@ namespace FloorBot
 			{
 				for (TActorIterator<ADungeonInteractable> It(nullptr); It; ++It)
 				{
+					if (bDescend && It->GetKind() == EInteractKind::Stairs && It->GetStairsRouteIndex() != Stairway) continue;
 					if (It->GetKind() == (bDescend ? EInteractKind::Stairs : EInteractKind::Portal) && Offer(It->GetActorLocation(), Gen()->RoomIndexAt(It->GetActorLocation()), It->GetRadius() * 0.5f))
 					{
 						Errand.Thing = *It;
@@ -647,6 +650,7 @@ namespace FloorBot
 						if (UseThing->GetKind() == EInteractKind::Stairs || UseThing->GetKind() == EInteractKind::Portal)
 						{
 							CheckFloorDone(Locks, KillsBefore);
+							CheckStairways();
 							bUsedExit = true;
 							HaulAtExit = Hero->GetHaulGold();
 						}
@@ -665,6 +669,31 @@ namespace FloorBot
 		}
 
 		// Before taking the way out: the whole floor was done, as a player clearing it would find it.
+		// The slain boss left two stairways: one per route, each built for (and named after) where it leads.
+		void CheckStairways()
+		{
+			const int32 F = GM->GetFloor();
+			int32 Count[DelveStairs::NumRoutes] = {};
+			int32 Others = 0;
+			for (TActorIterator<ADungeonInteractable> It(nullptr); It; ++It)
+			{
+				if (It->GetKind() != EInteractKind::Stairs) continue;
+				const int32 R = It->GetStairsRouteIndex();
+				if (R < 0 || R >= DelveStairs::NumRoutes) { ++Others; continue; }
+				++Count[R];
+				const DelveStairs::FRoute& Route = GM->GetStairsRoute(R);
+				CHECK(It->GetStairsRoute().Theme == Route.Theme && It->GetStairsRoute().BossId == Route.BossId, "floor %d: stairway %d leads where the game mode says", F, R);
+				CHECK(It->GetDisplayName() == DelveStairs::StairsName(Route.Theme) && It->GetSubLabel().Num() == 2, "floor %d: stairway %d is named for its floor and carries an omen", F, R);
+				CHECK(It->GetPrompt(Hero).Contains(EnemyCatalog::Themes()[Route.Theme].Name), "floor %d: stairway %d's prompt names its floor", F, R);
+				CHECK(Gen()->RoomIndexAt(It->GetActorLocation()) != INDEX_NONE, "floor %d: stairway %d stands in a room", F, R);
+			}
+			CHECK(Count[0] == 1 && Count[1] == 1 && Others == 0, "floor %d: one of each stairway (%d, %d, plus %d plain)", F, Count[0], Count[1], Others);
+			const DelveStairs::FRoute& A = GM->GetStairsRoute(0);
+			const DelveStairs::FRoute& B = GM->GetStairsRoute(1);
+			CHECK(A.BossId != B.BossId && A.BossId != GM->GetBossId() && B.BossId != GM->GetBossId(), "floor %d: the stairways lead to two different, new bosses", F);
+			CHECK(A.Theme != B.Theme && A.Theme != GM->GetThemeIndex() && B.Theme != GM->GetThemeIndex(), "floor %d: two different themes, neither this floor's (%d, %d, here %d)", F, A.Theme, B.Theme, GM->GetThemeIndex());
+		}
+
 		void CheckFloorDone(int32 Locks, int32 KillsBefore)
 		{
 			const TArray<FDungeonNode>& Nodes = Gen()->GetNodes();
@@ -768,13 +797,24 @@ namespace FloorBot
 			Hero->bDebugGod = !Plan.bHonest;
 			Hero->Draughts = FMath::Max(Hero->Draughts, 3);
 			const bool bDescend = f + 1 < Floors;
+			// Down alternate stairways, the plan's next theme put on whichever one is taken (as if the dungeon had
+			// rolled it), so every theme still gets played.
+			const int32 Stairway = Totals.Descents % DelveStairs::NumRoutes;
+			DelveStairs::FRoute Taken;
 			if (bDescend)
 			{
-				GM->UpcomingTheme = Plan.Themes[f + 1];
+				DelveStairs::FRoute& Route = GM->StairsRoutes[Stairway];
+				if (GM->StairsRoutes[1 - Stairway].Theme == Plan.Themes[f + 1])
+				{
+					Swap(GM->StairsRoutes[0].Theme, GM->StairsRoutes[1].Theme);
+				}
+				Route.Theme = Plan.Themes[f + 1];
+				Taken = Route;
 			}
 			const int32 KillsBefore = GM->Run().Kills;
 			const int32 RoomsBefore = GM->Run().RoomsCleared;
 			FBot Bot;
+			Bot.Stairway = Stairway;
 			const bool bDone = Bot.PlayFloor(bDescend, Plan.bHonest, 3600.0);
 			Totals.Kills += GM->Run().Kills - KillsBefore;
 			Totals.Rooms += GM->Run().RoomsCleared - RoomsBefore;
@@ -804,7 +844,10 @@ namespace FloorBot
 			if (bDescend)
 			{
 				++Totals.Descents;
+				++Totals.ByStairway[Stairway];
 				CHECK(!GM->IsInTown() && GM->GetFloor() == Floor + 1, "the stairs lead to floor %d (now %d)", Floor + 1, GM->GetFloor());
+				CHECK(GM->GetThemeIndex() == Taken.Theme && GM->GetBossId() == Taken.BossId, "stairway %d leads to its floor and boss (theme %d boss %d, expected %d and %d)",
+					Stairway, GM->GetThemeIndex(), GM->GetBossId(), Taken.Theme, Taken.BossId);
 				CHECK(Hero->GetKeys().Num() == 0, "keys don't follow you down");
 				CHECK(Gen()->RoomIndexAt(Hero->GetActorLocation()) == 0, "you arrive in the entrance room");
 			}
