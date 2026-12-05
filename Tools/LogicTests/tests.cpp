@@ -13,6 +13,7 @@
 #include "DelveAudio.h"
 #include "DelveThemeScore.h"
 #include "DungeonGameMode.h"
+#include "DungeonCharacter.h"
 #include "DelveSettings.h"
 #include "EnemyCatalog.h"
 #include "DungeonTypes.h"
@@ -2190,6 +2191,122 @@ static void TestSaveBackups()
 	CHECK(UDelveSaveGame::NewestBackup({ 100, 300, 200 }) == 1, "newest backup chosen");
 	CHECK(UDelveSaveGame::NewestBackup({ 500, 0, 200 }) == 0, "a missing or broken backup is skipped");
 	CHECK(UDelveSaveGame::NewestBackup({ 0, 0, 7 }) == 2, "even an old backup beats none");
+
+	// Review fix: the save holds the worn slots and then the second weapon set (GetEquippedForSave), but
+	// loading only took a list exactly as long as the worn slots, so every save (and every backup) was
+	// thrown away and you started again with the starter kit.
+	UDelveSaveGame Save;
+	for (int32 s = 0; s < Dungeon::NumGearSlots + 2; ++s) Save.Equipped.Add(FItemData());   // as ADungeonCharacter writes it (SecondSet has 2)
+	CHECK(UDelveSaveGame::SecondSetCells == 2, "the second set is a main hand and an off hand");
+	CHECK(Save.HasReadableGear(), "a save as the game writes it (worn gear + second set) loads");
+	Save.Equipped.SetNum(Dungeon::NumGearSlots);
+	CHECK(Save.HasReadableGear(), "a save from before the second weapon set still loads");
+	Save.Equipped.SetNum(5);
+	CHECK(!Save.HasReadableGear(), "a damaged gear list falls back to a backup");
+	Save.Equipped.Reset();
+	CHECK(!Save.HasReadableGear(), "an empty gear list falls back to a backup");
+}
+
+// Review fix: dying while the screen fades for the stairs or the portal. The death timer stands aside for
+// a transition that's already running, and the transition then carried on as if you were alive: you came
+// home (or went down) still dead, with nothing left to wake you, and through the portal the haul was kept.
+static void TestDeathDuringFade()
+{
+	ADungeonGameMode* GM = new ADungeonGameMode();
+	ADungeonCharacter* Player = new ADungeonCharacter();
+	GM->Generator = new ADungeonGenerator();   // so a wrongful descent builds a floor instead of crashing
+	UGameplayStatics::MockPlayerPawn = Player;
+	UWorld::MockGameMode = GM;
+	auto StartDead = [&]()
+	{
+		Player->GiveStarterKit();
+		Player->Gold = 100;
+		Player->bInTown = false;
+		GM->bInTown = false;
+		GM->bTransitionPending = true;
+		GM->CurrentRun = FRunStats();
+		GM->CurrentRun.bActive = true;
+		GM->Floor = 4;
+		Player->HaulGold = 60;
+		FItemData Haul = Dungeon::MakeItem(EItemType::Mace, 9, 0.f);
+		Haul.bUnbanked = true;
+		Player->Pack[2] = Haul;
+		Player->bDead = true;   // a bleed ticked you out after you stepped onto the stairs or into the portal
+	};
+
+	StartDead();
+	GM->ReturnToTownSafe();
+	CHECK(GM->bInTown && Player->bInTown, "through the portal: home");
+	CHECK(!Player->IsDead(), "killed on the way through the portal, you still wake up at the inn");
+	CHECK(Player->Gold == 100 && Player->HaulGold == 0 && Player->Pack[2].IsEmpty(), "and the haul is lost, as with any death (gold %d)", Player->Gold);
+	CHECK(GM->LastRun.bDied, "the expedition counts as a death");
+
+	StartDead();
+	GM->AdvanceFloor();
+	CHECK(GM->bInTown && Player->bInTown && GM->Floor == 4, "killed on the stairs: home, not one floor down");
+	CHECK(!Player->IsDead() && Player->HaulGold == 0, "awake, haul lost");
+	CHECK(!GM->bTransitionPending, "nothing left pending");
+
+	UGameplayStatics::MockPlayerPawn = nullptr;
+	UWorld::MockGameMode = nullptr;
+}
+
+// The whole profile, saved by the real ADungeonGameMode::SaveProfile and read back by LoadProfile (through
+// the mock's save slots): gold, worn gear, both weapon sets, the pack's layout, the bank, records; the
+// expedition's haul isn't saved; a damaged main save falls back to the newest backup.
+static void TestSaveRoundTrip()
+{
+	ADungeonGameMode* GM = new ADungeonGameMode();
+	ADungeonCharacter* Player = new ADungeonCharacter();
+	UGameplayStatics::MockPlayerPawn = Player;
+	UWorld::MockGameMode = GM;
+	UGameplayStatics::MockNewSave = [] { return static_cast<USaveGame*>(new UDelveSaveGame()); };
+	UGameplayStatics::MockSlots().clear();
+
+	Player->GiveStarterKit();
+	Player->bInTown = true;
+	Player->Gold = 1234;
+	Player->Draughts = 4;
+	Player->Equipped[static_cast<int32>(EGearSlot::Head)] = Dungeon::MakeItem(EItemType::Helmet, 21, 0.f);
+	Player->SecondSet[0] = Dungeon::MakeItem(EItemType::Halberd, 17, 0.f);
+	FItemData Kept = Dungeon::MakeItem(EItemType::Gloves, 12, 0.f);
+	FItemData Haul = Dungeon::MakeItem(EItemType::Mace, 30, 0.f);
+	Haul.bUnbanked = true;
+	Player->Pack[3] = Kept;
+	Player->Pack[5] = Haul;
+	Player->Bank[40] = Dungeon::MakeItem(EItemType::Ring, 8, 0.f);
+	GM->DeepestFloor = 11;
+	GM->Expeditions = 6;
+	GM->Lifetime.Kills = 321;
+	GM->SaveProfile(false, true);
+	CHECK(UGameplayStatics::DoesSaveGameExist(UDelveSaveGame::SlotName, 0), "the profile is written");
+
+	// A fresh start, then load.
+	Player->GiveStarterKit();
+	GM->DeepestFloor = 0;
+	GM->Expeditions = 0;
+	GM->Lifetime.Kills = 0;
+	CHECK(GM->LoadProfile(Player), "the profile the game just wrote loads");
+	CHECK(Player->Gold == 1234 && Player->Draughts == 4, "gold and draughts come back (gold %d)", Player->Gold);
+	CHECK(Player->Equipped[static_cast<int32>(EGearSlot::Head)].Type == EItemType::Helmet && Player->Equipped[static_cast<int32>(EGearSlot::Head)].Level == 21, "worn gear comes back");
+	CHECK(Player->SecondSet[0].Type == EItemType::Halberd && Player->SecondSet[0].Level == 17, "the second weapon set comes back");
+	CHECK(Player->Pack.IsValidIndex(3) && Player->Pack[3].Type == EItemType::Gloves && Player->Pack[3].Level == 12, "the pack keeps its layout");
+	CHECK(Player->Pack.IsValidIndex(5) && Player->Pack[5].IsEmpty(), "the expedition's haul isn't saved");
+	CHECK(Player->Bank.IsValidIndex(40) && Player->Bank[40].Type == EItemType::Ring && Player->Bank[40].Properties.Num() > 0, "the bank comes back, jewellery properties too");
+	CHECK(GM->DeepestFloor == 11 && GM->Expeditions == 6 && GM->Lifetime.Kills == 321, "progress and records come back");
+	CHECK(GM->RestoredBackupFrom == 0, "the main save was used, not a backup");
+
+	// The main save damaged: the backup written alongside it is used.
+	UDelveSaveGame* Broken = new UDelveSaveGame();
+	UGameplayStatics::MockSlots()[UDelveSaveGame::SlotName.S] = Broken;
+	Player->GiveStarterKit();
+	CHECK(GM->LoadProfile(Player) && Player->Gold == 1234, "a damaged main save falls back to the backup");
+	CHECK(GM->RestoredBackupFrom > 0, "and says a backup was restored");
+
+	UGameplayStatics::MockSlots().clear();
+	UGameplayStatics::MockNewSave = nullptr;
+	UGameplayStatics::MockPlayerPawn = nullptr;
+	UWorld::MockGameMode = nullptr;
 }
 
 
@@ -3192,6 +3309,8 @@ int main(int argc, char** argv)
 	Run("Reactive music", TestReactiveMusic);
 	Run("Theme music", TestThemeScores);
 	Run("Surfaces", TestSurfaces);
+	Run("Save round trip", TestSaveRoundTrip);
+	Run("Death during a fade", TestDeathDuringFade);
 	std::printf("\n%d checks, %d failed\n", GChecks, GFailures);
 	return GFailures == 0 ? 0 : 1;
 }

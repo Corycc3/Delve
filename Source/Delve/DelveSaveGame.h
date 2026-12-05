@@ -23,6 +23,12 @@ public:
 	/** Of the backups found (their save times, 0 = missing or unreadable), the newest; INDEX_NONE if none. */
 	static int32 NewestBackup(const TArray<int64>& SavedAt);
 
+	/** Gear cells after the worn slots: the second weapon set (main hand, off hand). */
+	static constexpr int32 SecondSetCells = 2;
+	/** Is the gear list one a profile can be loaded from? The worn slots then the second weapon set, or
+	 *  (saves from before the second set) just the worn slots. */
+	bool HasReadableGear() const;
+
 	/** When this was written (UTC ticks), and which backup slot comes next. */
 	UPROPERTY()
 	int64 SavedAt = 0;
