@@ -216,7 +216,7 @@ Rings, necklaces and bracelets have no defensive stats. Each one rolls **1 prope
 
 - **Weighting:** rings lean towards damage, haste and luck; necklaces towards health; bracelets towards speed and stamina.
 - **Glow:** jewellery with elemental damage glows on the floor, like enchanted gear.
-- **Adding new properties:** this system is built to grow. Add an entry to `EItemProperty` (DungeonTypes.h), give it a row in the property table and an effect in `ComputeStats` (DungeonTypes.cpp). For something truly unique, check `HasProperty()` wherever it should act; for example, an on-hit effect would go in `ADungeonCharacter::ApplyMeleeHits`.
+- **Adding new properties:** this system is built to grow. Add an entry to `EItemProperty` (DungeonTypes.h), give it a row in the property table and an effect in `ComputeStats` (DungeonTypes.cpp). For something truly unique, check `HasProperty()` wherever it should act; for example, an on-hit effect would go in `ADungeonCharacter::ApplyMeleeHits` (DungeonCharacterCombat.cpp).
 
 ### The bank
 
@@ -946,7 +946,7 @@ To wipe your save, delete `Saved/SaveGames/DelveProfile_v3.sav` and the three `D
 | `DelveDayNight` | The town's clock and sky: the sun and moon, sky light, mist colour, grading, when the lamps are lit and who's out at what hour |
 | `DelveFloorPlan` | The shape of a floor: rooms cut from one outline, joined, softened, with a doorway tree; geometry helpers |
 | `DungeonGenerator` | Turns the plan into rooms and gates: boss placement, solvable key chains, treasure and shrine rooms, the secrets and the hidden room, which rooms are drawn |
-| `DungeonRoom` | Builds a chamber from its outline (floor, walls, doorways, torches, layouts), spawning, waves, champions, drops, boss hoard, stairs and portal, chests, secret walls and alcoves, vaults, trials |
+| `DungeonRoom` | One room, split by subject. `DungeonRoom.cpp`: setup and building the chamber from its outline (floor, walls, doorways, torches, ceiling, detail), doors and paths. `DungeonRoomDressing.cpp`: props, blocks, layout variants and finding spots for them. `DungeonRoomCombat.cpp`: spawning, waves, formations, champions, kills, drops, the boss hoard, stairs and portal. `DungeonRoomSecrets.cpp`: chests, secret walls and alcoves, vaults, trials, caches. `DungeonRoomShared.h`: outline geometry helpers they share |
 | `EnemyCatalog` | Data for all monsters, themes, and the 250 bosses (archetypes × variants) |
 | `DungeonEnemy` | One data-driven class for every monster and boss: behaviours, attacks, stagger, statuses, route following |
 | `DelveMoves` | Every weapon's light combo and heavy, their hit shapes (swing, stab, spin, slam) and scaling by handling |
@@ -956,7 +956,7 @@ To wipe your save, delete `Saved/SaveGames/DelveProfile_v3.sav` and the three `D
 | `DelveTelegraph` | The floor marks for each attack's windup: real shape and size, as convex pieces |
 | `DelveKeys` | The iron key designs: silhouettes as convex pieces, used for pickups, gate emblems and HUD icons |
 | `DelveNav` | Pathfinding inside a room: walkable outline plus obstacles, routes sized to each monster |
-| `DungeonCharacter` | Player combat, inventory and haul, menus, draughts, statuses, wards, blessings |
+| `DungeonCharacter` | The player, split by subject. `DungeonCharacter.cpp`: construction, stats and the frame update (look, movement, stamina, statuses). `DungeonCharacterCombat.cpp`: attacks, rolls, taking hits, wards, elements, draughts, death. `DungeonCharacterVisuals.cpp`: body, weapon and shield poses. `DungeonCharacterInteract.cpp`: what's in reach, interacting, digging. `DungeonCharacterLoot.cpp`: gear, pack and bank, shops and the anvil, picking up. `DungeonCharacterRun.cpp`: entering the dungeon, new floors, coming home, the profile. `DungeonCharacterMenus.cpp`: menus, settings, key capture. `DungeonCharacterDebug.cpp`: the debug console. `DungeonCharacterShared.h`: combat-feel tuning and helpers they share |
 | `DungeonInteractable` | Inn, merchant, blacksmith, gate, hoard, stairs, portal, shrine, chests and mimics, lever torch, rune plates, buried cache, trial plinth |
 | `DungeonBreakable` | Pots, crates and cracked walls |
 | `DungeonPickup`, `DungeonProjectile`, `DungeonDoor` | Loot on the floor, enemy shots, the wooden doors in every archway (they shut for fights, and locked ones need a key) |
@@ -976,9 +976,9 @@ To wipe your save, delete `Saved/SaveGames/DelveProfile_v3.sav` and the three `D
 
 - **Stat and difficulty curves:** `DungeonTypes.cpp` (`LevelPower`, `FloorItemLevel`, `EnemyPower`).
 - **Monsters, themes and bosses:** `EnemyCatalog.cpp`.
-- **Drop rates, gold and hoard contents:** `DungeonRoom.cpp` (`OnEnemyKilled`, `OnCleared`, `SpawnBossRewards`).
-- **Combat feel:** constants at the top of `DungeonCharacter.cpp`.
+- **Drop rates, gold and hoard contents:** `DungeonRoomCombat.cpp` (`OnEnemyKilled`, `OnCleared`, `SpawnBossRewards`).
+- **Combat feel:** the constants in `DungeonCharacterShared.h` (roll timing and speed, stamina costs and regeneration, sprint, the weapon rest pose).
 - **Sounds and music:** each effect's recipe is a few lines in `DelveSounds.cpp`; per-sound volumes are in `DelveAudio.cpp` (`BaseVolume`). Music: each theme's style sheet (key, mode, chords, tempo, instruments, tune seed, loudness) is in `DelveThemeScoreData::Build` in `DelveThemeScore.cpp`, the general and boss scores in `DelveSounds.cpp`; fade speeds and the hand-over to the fight are in `UDelveAudio::Tick`, the mood rules in `Delve::FightMood`, and the ranges and combat hold in `ADungeonGameMode::UpdateMusicIntensity`.
 - **Hit feedback:** gore styles per body in `DungeonEnemy.cpp` (`SpawnGore`); number colours in `ReceiveHit`.
 - **Models:** `Tools/ModelBuilder/`.
-- **Chests and secrets:** secret count and weights in `DungeonGenerator.cpp` (`ChooseSecrets`); chest odds and contents, pot loot and trial timing in `DungeonRoom.cpp` (`SpawnFurniture`, `OpenChest`, `BreakableLoot`, `StartTrial`); the tells themselves in `DungeonInteractable.cpp` (`BuildVisual`).
+- **Chests and secrets:** secret count and weights in `DungeonGenerator.cpp` (`ChooseSecrets`); chest odds and contents, pot loot and trial timing in `DungeonRoomSecrets.cpp` (`SpawnFurniture`, `OpenChest`, `BreakableLoot`, `StartTrial`); the tells themselves in `DungeonInteractable.cpp` (`BuildVisual`).
