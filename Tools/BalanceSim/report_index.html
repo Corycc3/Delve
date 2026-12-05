@@ -1,0 +1,349 @@
+<meta name="dash-one-writer">
+<meta name="dash-form" content="freeform">
+<style>
+  .bal { font-family: var(--font-anthropic-sans); color: var(--color-fg); max-width: 1100px; }
+  .bal h1 { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); margin: 0 0 var(--cds-gap-sm); }
+  .bal h2 { font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: var(--cds-gap-xl) 0 var(--cds-gap-xs); }
+  .bal h3 { font-size: var(--cds-font-size-body); font-weight: var(--cds-font-weight-medium); margin: 0 0 var(--cds-gap-xs); }
+  .bal p { line-height: 1.5; margin: 0 0 var(--cds-gap-sm); }
+  .bal .lede { font-size: var(--cds-font-size-body); color: var(--color-fg); max-width: 760px; }
+  .bal .muted { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+  .bal .num { font-variant-numeric: tabular-nums; font-weight: var(--cds-font-weight-medium); }
+  .bal .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--cds-gap-md); margin: var(--cds-gap-lg) 0; }
+  .bal .card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); }
+  .bal .tile-label { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); margin-bottom: var(--cds-gap-xs); }
+  .bal .tile-value { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); font-variant-numeric: tabular-nums; }
+  .bal .tile-sub { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); margin-top: var(--cds-gap-xs); }
+  .bal .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--cds-gap-md); }
+  .bal .chart { position: relative; min-height: 260px; width: 100%; }
+  .bal .chart svg { display: block; width: 100%; overflow: visible; }
+  .bal .chart .axis text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); }
+  .bal .chart .axis path, .bal .chart .axis line { stroke: var(--cds-chart-axis); }
+  .bal .chart .grid line { stroke: var(--cds-chart-grid); }
+  .bal .chart .grid path { display: none; }
+  .bal .chart .label { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); }
+  .bal .tip { position: absolute; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover);
+              border-radius: var(--cds-radius); padding: var(--cds-pad-sm) var(--cds-pad-md); font-size: var(--cds-font-size-caption); white-space: nowrap; z-index: 2; }
+  .bal .tip .t-head { color: var(--cds-text-secondary); margin-bottom: 2px; }
+  .bal .tip .t-row { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+  .bal .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; flex: none; }
+  .bal .legend { display: flex; flex-wrap: wrap; gap: var(--cds-gap-md); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin: var(--cds-gap-xs) 0 var(--cds-gap-sm); }
+  .bal .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .bal .controls { display: flex; align-items: center; gap: var(--cds-gap-sm); margin: var(--cds-gap-sm) 0; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .bal .tablewrap { overflow-x: auto; }
+  .bal table { border-collapse: collapse; width: 100%; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
+  .bal th, .bal td { padding: var(--cds-pad-sm) var(--cds-pad-md); border-bottom: 1px solid var(--color-border-line); text-align: right; }
+  .bal th:first-child, .bal td:first-child, .bal th:nth-child(2), .bal td:nth-child(2) { text-align: left; }
+  .bal th { color: var(--color-fg-muted); font-weight: var(--cds-font-weight-medium); }
+  .bal .bad { color: var(--color-bad); }
+  .bal .ok { color: var(--color-ok); }
+  .bal details { margin-top: var(--cds-gap-xl); }
+  .bal summary { cursor: pointer; font-weight: var(--cds-font-weight-medium); }
+  .bal details li { line-height: 1.5; margin-bottom: var(--cds-gap-xs); }
+  .bal .fail { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); padding: var(--cds-pad-md) 0; }
+</style>
+
+<div class="bal">
+  <h1 id="title">Delve balance simulator</h1>
+  <p class="lede" id="takeaway">
+    Simulated over 40 expeditions, an average adventurer reaches floor
+    <span class="num" data-draw="lede-depth" data-source="summary" data-field="deepest_final" data-where="key=Current rules|Average">—</span>
+    with gear <span class="num" data-draw="lede-gap" data-source="summary" data-field="gear_vs_par_final" data-where="key=Current rules|Average">—</span>
+    levels above what that floor expects, because boss hoards and treasure rooms upgrade whatever you already wear. Capping those upgrades at the floor's level + 3,
+    the same adventurer reaches floor
+    <span class="num" data-draw="lede-capped" data-source="summary" data-field="deepest_final" data-where="key=Upgrades capped|Average">—</span>
+    and the real difficulty curve shows through.
+  </p>
+
+  <div class="tiles" id="tiles">
+    <div class="card" id="tile-depth">
+      <div class="tile-label">Average adventurer, deepest floor after 40 trips (current rules)</div>
+      <div class="tile-value dash-skeleton" data-draw="t-depth" data-source="summary" data-field="deepest_final" data-where="key=Current rules|Average">—</div>
+      <div class="tile-sub">Capped upgrades: floor <span class="num" data-draw="t-depth-capped" data-source="summary" data-field="deepest_final" data-where="key=Upgrades capped|Average">—</span></div>
+    </div>
+    <div class="card" id="tile-gap">
+      <div class="tile-label">Gear above the floor's expected level (current rules)</div>
+      <div class="tile-value dash-skeleton" data-draw="t-gap" data-source="summary" data-field="gear_vs_par_final" data-where="key=Current rules|Average">—</div>
+      <div class="tile-sub">Levels. Each level is ~4.5% stronger, so this is a large multiple.</div>
+    </div>
+    <div class="card" id="tile-deaths">
+      <div class="tile-label">Expeditions that end in death, novice (capped upgrades)</div>
+      <div class="tile-value dash-skeleton" data-draw="t-deaths" data-source="summary" data-field="trip_death_rate" data-where="key=Upgrades capped|Novice">—</div>
+      <div class="tile-sub">Skilled players: <span class="num" data-draw="t-deaths-skilled" data-source="summary" data-field="trip_death_rate" data-where="key=Upgrades capped|Skilled">—</span></div>
+    </div>
+  </div>
+
+  <h2 id="h-gear">Boss loot lets gear outrun the dungeon</h2>
+  <p>The boss hoard's "next level" pieces and the treasure room's upgrade are built from the item you already wear plus one or two levels, not from the floor. Repeating easy floors ratchets gear up without limit; with a cap, gear stays near the floor's level.</p>
+  <div class="controls">
+    <label for="profile-select">Adventurer</label>
+    <select class="dash-select" id="profile-select" aria-label="Adventurer skill">
+      <option value="Novice">Novice</option>
+      <option value="Average" selected>Average</option>
+      <option value="Skilled">Skilled</option>
+    </select>
+  </div>
+  <div class="legend" id="legend-rules">
+    <span><i class="sw" data-color="0"></i>Current rules</span>
+    <span><i class="sw" data-color="1"></i>Upgrades capped at floor level + 3</span>
+  </div>
+  <div class="grid2">
+    <div class="card" id="card-gear">
+      <h3>Gear level above the floor's expected level</h3>
+      <div class="chart dash-skeleton" id="chart-gear" data-draw="gear" data-source="careers"></div>
+    </div>
+    <div class="card" id="card-depth">
+      <h3>Deepest floor reached (median)</h3>
+      <div class="chart dash-skeleton" id="chart-depth" data-draw="depth" data-source="careers"></div>
+    </div>
+  </div>
+
+  <h2 id="h-deaths">Where adventurers die, with upgrades capped</h2>
+  <p>Chance of dying on a floor, given you reached it. Without the gear runaway, this is the game's real difficulty curve: it climbs steadily as enemies gain 2% a floor on top of what gear keeps pace with.</p>
+  <div class="legend" id="legend-profiles">
+    <span><i class="sw" data-color="0"></i>Novice</span>
+    <span><i class="sw" data-color="1"></i>Average</span>
+    <span><i class="sw" data-color="2"></i>Skilled</span>
+  </div>
+  <div class="card" id="card-deaths">
+    <div class="chart dash-skeleton" id="chart-deaths" data-draw="deaths" data-source="deaths"></div>
+  </div>
+
+  <h2 id="h-par">With gear exactly at par</h2>
+  <p>If every piece you wear is the level a floor expects, how fights feel as you descend. Damage dealt keeps pace with enemy health only slowly, while survivability falls fast: enemy hits grow faster than armour, and armour stops soaking once a hit is more than twice its value.</p>
+  <div class="legend" id="legend-par">
+    <span><i class="sw" data-color="0"></i>Gear 3 levels behind</span>
+    <span><i class="sw" data-color="1"></i>Gear at par</span>
+    <span><i class="sw" data-color="2"></i>Gear 3 levels ahead</span>
+  </div>
+  <div class="grid2">
+    <div class="card" id="card-survive">
+      <h3>Skeleton hits you can take before dying</h3>
+      <div class="chart dash-skeleton" id="chart-survive" data-draw="survive" data-source="par_curves"></div>
+    </div>
+    <div class="card" id="card-boss-survive">
+      <h3>Boss slams you can take before dying</h3>
+      <div class="chart dash-skeleton" id="chart-boss-survive" data-draw="boss-survive" data-source="par_curves"></div>
+    </div>
+    <div class="card" id="card-kill">
+      <h3>Light attacks to kill a skeleton</h3>
+      <div class="chart dash-skeleton" id="chart-kill" data-draw="kill" data-source="par_curves"></div>
+    </div>
+    <div class="card" id="card-boss">
+      <h3>Seconds to kill a boss (average adventurer)</h3>
+      <div class="chart dash-skeleton" id="chart-boss" data-draw="boss" data-source="par_curves"></div>
+    </div>
+  </div>
+
+  <h2 id="h-table">Every simulated adventurer, after 40 expeditions</h2>
+  <div class="card tablewrap" id="card-table">
+    <table data-source="summary" data-row-key="key" id="summary-table">
+      <thead><tr>
+        <th data-field="rules">Rules</th>
+        <th data-field="profile">Adventurer</th>
+        <th data-field="deepest_final">Deepest floor (median)</th>
+        <th data-field="trip_death_rate">Trips ending in death</th>
+        <th data-field="gear_vs_par_final">Gear vs floor level</th>
+        <th data-field="bosses_per_trip">Bosses per trip</th>
+      </tr></thead>
+      <tbody data-draw="table"></tbody>
+    </table>
+  </div>
+
+  <details id="notes">
+    <summary>How the simulator works, and what it leaves out</summary>
+    <ul>
+      <li>The game's formulas are ported from the C++: item stats, armour, enemy power per floor and depth, wave sizes, elite chances, kill drops, room-clear rewards, treasure rooms, boss hoards, chests, selling prices, draught prices and blacksmith tempering.</li>
+      <li>Fights are simple: you deal damage per second from the light-attack combo (limited by stamina and how much of the time you're swinging), up to three foes attack at a time, and each attack is dodged, parried, blocked or taken through armour.</li>
+      <li>The three adventurers differ only in a few numbers: time spent attacking (45% / 60% / 72%), attacks avoided outright (35% / 55% / 72%) and how readily they push on to the next floor.</li>
+      <li>Every expedition starts on floor 1. After each boss the adventurer decides whether to descend (needs a draught left and enough health) or go home and bank the haul. A full pack means dropping the least valuable finds.</li>
+      <li>Left out: jewellery properties (sold instead), enchantments, two-handed weapons, individual boss attacks and summons, shrine blessings and the stagger system beyond a flat bonus. Read absolute numbers loosely; the shapes and the gaps between the rules are the point.</li>
+      <li>Rerun it with Tools/BalanceSim/balance_sim.py; every formula there names the C++ function it mirrors.</li>
+    </ul>
+  </details>
+</div>
+
+<script>
+  // Shared line-chart drawing, with a crosshair tooltip. Series: [{name, color, points: [[x, y], ...]}].
+  window.balLine = function (el, opts) {
+    const width = Math.max(260, el.clientWidth);
+    const height = 240;
+    el.replaceChildren();
+    const all = opts.series.flatMap((s) => s.points);
+    if (!all.length) { el.textContent = 'No data.'; return; }
+    const fmt = opts.format || d3.format('.1f');
+    const x = d3.scaleLinear().domain(d3.extent(all, (p) => p[0])).nice();
+    const yMax = d3.max(all, (p) => p[1]);
+    const yMin = Math.min(0, d3.min(all, (p) => p[1]));
+    const y = d3.scaleLinear().domain([yMin, yMax * 1.05]).nice();
+    const svg = d3.select(el).append('svg').attr('height', height).attr('role', 'img').attr('aria-label', opts.label);
+    // Measure the widest y tick to set the left margin.
+    const probe = svg.append('g').attr('class', 'axis').call(d3.axisLeft(y).ticks(5).tickFormat(opts.yTick || d3.format('~s')));
+    let tickW = 0;
+    probe.selectAll('text').each(function () { tickW = Math.max(tickW, this.getComputedTextLength()); });
+    probe.remove();
+    const m = { top: 10, right: 14, bottom: 34, left: Math.ceil(tickW) + 14 };
+    const iw = width - m.left - m.right, ih = height - m.top - m.bottom;
+    x.range([0, iw]); y.range([ih, 0]);
+    const g = svg.append('g').attr('transform', `translate(${m.left},${m.top})`);
+    g.append('g').attr('class', 'grid').call(d3.axisLeft(y).ticks(5).tickSize(-iw).tickFormat(''));
+    g.append('g').attr('class', 'axis').call(d3.axisLeft(y).ticks(5).tickFormat(opts.yTick || d3.format('~s')));
+    g.append('g').attr('class', 'axis').attr('transform', `translate(0,${ih})`).call(d3.axisBottom(x).ticks(Math.max(3, Math.floor(iw / 70))).tickFormat(d3.format('d')));
+    g.append('text').attr('class', 'label').attr('x', iw / 2).attr('y', ih + 30).attr('text-anchor', 'middle').text(opts.xLabel);
+    if (opts.zeroLine && yMin < 0) {
+      g.append('line').attr('x1', 0).attr('x2', iw).attr('y1', y(0)).attr('y2', y(0)).style('stroke', 'var(--cds-chart-reference)');
+    }
+    const line = d3.line().x((p) => x(p[0])).y((p) => y(p[1]));
+    for (const s of opts.series) {
+      g.append('path').datum(s.points).attr('fill', 'none').attr('stroke-width', 2).style('stroke', s.color).attr('d', line);
+    }
+    // Hover: a crosshair at the nearest x, and each series' value there.
+    const tip = d3.select(el).append('div').attr('class', 'tip').style('display', 'none');
+    const cross = g.append('line').attr('y1', 0).attr('y2', ih).style('stroke', 'var(--cds-chart-reference)').style('display', 'none');
+    const dots = g.append('g');
+    const xs = Array.from(new Set(all.map((p) => p[0]))).sort((a, b) => a - b);
+    g.append('rect').attr('width', iw).attr('height', ih).attr('fill', 'transparent')
+      .on('pointermove', (ev) => {
+        const [px] = d3.pointer(ev);
+        const xv = xs[Math.max(0, Math.min(xs.length - 1, d3.bisectCenter(xs, x.invert(px))))];
+        cross.style('display', null).attr('x1', x(xv)).attr('x2', x(xv));
+        tip.style('display', null).replaceChildren();
+        tip.append('div').attr('class', 't-head').text(`${opts.xLabel} ${xv}`);
+        const rows = [];
+        for (const s of opts.series) {
+          const p = s.points.find((q) => q[0] === xv);
+          if (p) rows.push([s, p]);
+        }
+        dots.selectAll('circle').data(rows).join('circle').attr('r', 4).attr('cx', (r) => x(r[1][0])).attr('cy', (r) => y(r[1][1]))
+          .style('fill', (r) => r[0].color).style('stroke', 'var(--color-panel)').attr('stroke-width', 2);
+        for (const [s, p] of rows) {
+          const row = tip.append('div').attr('class', 't-row');
+          row.append('i').attr('class', 'sw').style('background', s.color);
+          row.append('span').text(`${s.name}: ${fmt(p[1])}`);
+        }
+        const tipW = tip.node().offsetWidth;
+        const left = m.left + x(xv) + 12 + tipW > width ? m.left + x(xv) - tipW - 12 : m.left + x(xv) + 12;
+        tip.style('left', `${Math.max(0, left)}px`).style('top', `${m.top + 4}px`);
+      })
+      .on('pointerleave', () => { tip.style('display', 'none'); cross.style('display', 'none'); dots.selectAll('circle').remove(); });
+  };
+
+  window.balReady = function (el, d) {
+    if (d.status === 'loading') return false;
+    el.classList.remove('dash-skeleton');
+    if (d.status !== 'ok') {
+      el.replaceChildren();
+      if (d.status === 'error' || d.status === 'missing') {
+        const p = document.createElement('div');
+        p.className = 'fail';
+        p.textContent = 'This chart could not load its data.';
+        el.append(p);
+      } else {
+        el.textContent = '—';
+      }
+      return false;
+    }
+    return true;
+  };
+</script>
+
+<script>
+  // Legend swatches take the series colours.
+  for (const sw of document.querySelectorAll('.bal .sw[data-color]')) {
+    sw.style.background = dash.colors[Number(sw.dataset.color)];
+  }
+  window.balProfile = 'Average';
+  for (const sel of document.querySelectorAll('#profile-select')) {
+    sel.value = window.balProfile;
+    sel.addEventListener('change', () => { window.balProfile = sel.value; dash.draw('gear'); dash.draw('depth'); });
+  }
+
+  // Headline figures from the summary rows.
+  const pick = (rules, profile) => {
+    const d = dash.data('summary');
+    return d.status === 'ok' ? d.data.find((r) => r.rules === rules && r.profile === profile) : null;
+  };
+  const figure = (name, rules, profile, field, format) => {
+    dash.draw(name, (el) => {
+      const d = dash.data('summary');
+      if (d.status === 'loading') return;
+      el.classList.remove('dash-skeleton');
+      const r = pick(rules, profile);
+      el.textContent = r ? format(Number(r[field])) : '—';
+    });
+  };
+  const floorFmt = d3.format('.0f');
+  const gapFmt = (v) => (v >= 0 ? '+' : '') + d3.format('.0f')(v);
+  const pctFmt = d3.format('.0%');
+  figure('lede-depth', 'Current rules', 'Average', 'deepest_final', floorFmt);
+  figure('lede-gap', 'Current rules', 'Average', 'gear_vs_par_final', gapFmt);
+  figure('lede-capped', 'Upgrades capped', 'Average', 'deepest_final', floorFmt);
+  figure('t-depth', 'Current rules', 'Average', 'deepest_final', floorFmt);
+  figure('t-depth-capped', 'Upgrades capped', 'Average', 'deepest_final', floorFmt);
+  figure('t-gap', 'Current rules', 'Average', 'gear_vs_par_final', gapFmt);
+  figure('t-deaths', 'Upgrades capped', 'Novice', 'trip_death_rate', pctFmt);
+  figure('t-deaths-skilled', 'Upgrades capped', 'Skilled', 'trip_death_rate', pctFmt);
+
+  // Career charts for the chosen adventurer, current rules vs capped.
+  const careerChart = (name, field, label, fmt, zero) => {
+    dash.draw(name, (el) => {
+      const d = dash.data('careers');
+      if (!window.balReady(el, d)) return;
+      const rows = d.data.filter((r) => r.profile === window.balProfile);
+      const series = ['Current rules', 'Upgrades capped'].map((rules, i) => ({
+        name: rules,
+        color: dash.colors[i],
+        points: rows.filter((r) => r.rules === rules).map((r) => [Number(r.expedition), Number(r[field])]).sort((a, b) => a[0] - b[0]),
+      }));
+      window.balLine(el, { series, xLabel: 'Expedition', label, format: fmt, zeroLine: zero });
+    });
+  };
+  careerChart('gear', 'gear_vs_par', 'Gear level above the expected floor level, by expedition, current rules versus capped upgrades', (v) => gapFmt(v) + ' levels', true);
+  careerChart('depth', 'deepest_median', 'Median deepest floor by expedition, current rules versus capped upgrades', (v) => 'floor ' + floorFmt(v), false);
+
+  dash.draw('deaths', (el) => {
+    const d = dash.data('deaths');
+    if (!window.balReady(el, d)) return;
+    const series = ['Novice', 'Average', 'Skilled'].map((profile, i) => ({
+      name: profile,
+      color: dash.colors[i],
+      points: d.data.filter((r) => r.rules === 'Upgrades capped' && r.profile === profile)
+        .map((r) => [Number(r.floor), Number(r.death_rate)]).sort((a, b) => a[0] - b[0]),
+    }));
+    window.balLine(el, { series, xLabel: 'Floor', label: 'Chance of dying on each floor with upgrades capped, by adventurer skill', format: d3.format('.0%'), yTick: d3.format('.0%') });
+  });
+
+  const parChart = (name, metric, label, fmt) => {
+    dash.draw(name, (el) => {
+      const d = dash.data('par_curves');
+      if (!window.balReady(el, d)) return;
+      const series = [['behind3', 'Gear 3 levels behind'], ['par', 'Gear at par'], ['ahead3', 'Gear 3 levels ahead']].map(([k, n], i) => ({
+        name: n,
+        color: dash.colors[i],
+        points: d.data.map((r) => [Number(r.floor), Number(r[`${metric}_${k}`])]),
+      }));
+      window.balLine(el, { series, xLabel: 'Floor', label, format: fmt });
+    });
+  };
+  parChart('survive', 'hits_to_die', 'Skeleton hits survivable by floor for gear behind, at and ahead of par', d3.format('.1f'));
+  parChart('boss-survive', 'boss_hits_to_die', 'Boss slams survivable by floor for gear behind, at and ahead of par', d3.format('.1f'));
+  parChart('kill', 'hits_to_kill', 'Light attacks needed to kill a skeleton by floor', d3.format('.1f'));
+  parChart('boss', 'boss_seconds', 'Seconds to kill a boss by floor for an average adventurer', (v) => d3.format('.0f')(v) + ' s');
+
+  dash.draw('table', (tbody) => {
+    const d = dash.data('summary');
+    tbody.replaceChildren();
+    if (d.status !== 'ok') return;
+    for (const r of d.data) {
+      const tr = document.createElement('tr');
+      const cells = [r.rules, r.profile, floorFmt(Number(r.deepest_final)), pctFmt(Number(r.trip_death_rate)), gapFmt(Number(r.gear_vs_par_final)), d3.format('.2f')(Number(r.bosses_per_trip))];
+      cells.forEach((c, i) => {
+        const td = document.createElement('td');
+        td.textContent = c;
+        if (i === 4) td.className = Number(r.gear_vs_par_final) > 10 ? 'bad' : '';
+        tr.append(td);
+      });
+      tbody.append(tr);
+    }
+  });
+</script>

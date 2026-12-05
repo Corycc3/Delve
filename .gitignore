@@ -1,0 +1,33 @@
+# Unreal Engine: generated when you build or open the project
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+Build/
+Plugins/*/Binaries/
+Plugins/*/Intermediate/
+
+# Materials the editor script builds (rebuilt automatically when the editor opens)
+Content/Delve/Materials/
+
+# IDE files
+.vs/
+.vscode/
+.idea/
+*.sln
+*.suo
+*.opensdf
+*.sdf
+*.VC.db
+*.VC.opendb
+*.xcodeproj/
+*.xcworkspace/
+
+# Offline test build output
+Tools/LogicTests/build/
+__pycache__/
+*.pyc
+
+# OS clutter
+.DS_Store
+Thumbs.db

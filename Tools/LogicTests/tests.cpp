@@ -1,0 +1,3197 @@
+// Delve logic tests: the game's real C++ (generator, items, scaling, echo drops, catalogue, settings,
+// run stats) compiled against a stand-in for the engine and checked across thousands of floors.
+// Build and run with:  python3 run_tests.py        (dump floors for the maps: run_tests.py --dump)
+
+#include <future>
+#include <array>
+#include <sstream>
+#include <chrono>
+#define private public
+#define protected public
+#include "DungeonGenerator.h"
+#include "DungeonRoom.h"
+#include "DelveAudio.h"
+#include "DelveThemeScore.h"
+#include "DungeonGameMode.h"
+#include "DelveSettings.h"
+#include "EnemyCatalog.h"
+#include "DungeonTypes.h"
+#include "DelveNav.h"
+#include "DelveFloorPlan.h"
+#include "DelveKeys.h"
+#include "DelveTelegraph.h"
+#include "DelveMoves.h"
+#include "DelveTrade.h"
+#include "DelveIcons.h"
+#include "DelveElements.h"
+#include "DelveSounds.h"
+#include "DelveSurfaces.h"
+#include "DelveRoomProps.h"
+#include "DelveSaveGame.h"
+#include "DungeonDoor.h"
+#include "DelveTown.h"
+#include "DungeonInteractable.h"
+#include "DelveTownKit.h"
+#include "DelveModels.h"
+#undef private
+#undef protected
+
+#include <cstdio>
+#include <set>
+#include <map>
+#include <string>
+#include <functional>
+#include <chrono>
+#include <queue>
+#include <cstdlib>
+
+static int GChecks = 0, GFailures = 0;
+static std::map<std::string, int> GFailuresByTest;
+static std::string GCurrent;
+
+#define CHECK(cond, ...) do { ++GChecks; if (!(cond)) { ++GFailures; if (GFailuresByTest[GCurrent]++ < 5) { std::printf("  FAIL %s: ", GCurrent.c_str()); std::printf(__VA_ARGS__); std::printf("   [%s]\n", #cond); } } } while (0)
+
+static void Run(const char* Name, const std::function<void()>& Fn)
+{
+	// DELVE_ONLY="Ceilings,The town" runs just those.
+	if (const char* Only = getenv("DELVE_ONLY"))
+	{
+		const std::string List = std::string(",") + Only + ",";
+		if (List.find(std::string(",") + Name + ",") == std::string::npos) return;
+	}
+	GCurrent = Name;
+	const int Before = GFailures;
+	Fn();
+	std::printf("%s %s\n", GFailures == Before ? "  ok  " : "  FAIL", Name);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The generator's floor-building steps, exactly as ADungeonGenerator::Generate runs them (minus
+// spawning actors).
+
+static ADungeonGenerator* GGen = nullptr;
+
+static int32 BuildFloorLayout(int32 Floor, int32 Seed)
+{
+	if (!GGen) GGen = new ADungeonGenerator();
+	ADungeonGenerator& G = *GGen;
+	G.Floor = Floor;
+	G.ThemeIndex = 0;
+	G.BossDefId = 0;
+	FRandomStream Rng(Seed);
+	const int32 TargetRooms = Rng.RandRange(21, 31);
+	G.PlanFloor(Rng, TargetRooms);
+	G.ChooseBossAndLocks(Rng);
+	G.PlaceKeys(Rng);
+	G.ChooseSpecialRooms(Rng);
+	G.ChooseSecrets(Rng);
+	return TargetRooms;
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Room shapes (the floor plan): every room a sensible, fightable shape; rooms sharing walls without
+// overlapping; doorways on straight wall both rooms share; every doorway reachable inside its room.
+
+static double SegDist(const FVector2D& P, const FVector2D& A, const FVector2D& B) { return FDelveNav::PointSegmentDistance(P, A, B); }
+
+struct FShapeStats
+{
+	int32 MinWalls = 99, MaxWalls = 0, Rooms = 0, Shaped = 0;
+	float MinArea = 1e9f, MaxArea = 0.f;
+	double Shared = 0.0, Perimeter = 0.0;
+	std::vector<int> Walls;
+};
+static FShapeStats GShapeStats;
+
+static void CheckShapes(int32 Floor, int32 Seed)
+{
+	const TArray<FDungeonNode>& N = GGen->Nodes;
+	FShapeStats& St = GShapeStats;
+	for (int32 i = 0; i < N.Num(); ++i)
+	{
+		const FDungeonNode& Node = N[i];
+		const TArray<FVector2D>& O = Node.Outline;
+		const float Area = FFloorPlan::PolygonArea(O);
+		CHECK(O.Num() >= 3 && FFloorPlan::IsSimple(O) && Area > 0.f, "floor %d seed %d: room %d's outline is broken", Floor, Seed, i);
+		CHECK(FFloorPlan::PointInPolygon(Node.Heart, O), "floor %d seed %d: room %d's heart is outside it", Floor, Seed, i);
+		// The floor's triangles cover the room exactly.
+		double TriArea = 0.0;
+		for (int32 t = 0; t + 2 < Node.Triangles.Num(); t += 3)
+		{
+			TriArea += FFloorPlan::PolygonArea({ O[Node.Triangles[t]], O[Node.Triangles[t + 1]], O[Node.Triangles[t + 2]] });
+		}
+		CHECK(FMath::Abs(TriArea - Area) < Area * 0.005, "floor %d seed %d: room %d's floor triangles cover %.0f of %.0f", Floor, Seed, i, TriArea, Area);
+		if (Node.Type == ERoomType::Hidden) continue;
+
+		FPlanRoom R;
+		R.Outline = O;
+		R.Soft = Node.Soft;
+		const int32 Walls = FFloorPlan::ShownWalls(R);
+		double Span = 0.0;
+		for (const FVector2D& A : O) for (const FVector2D& B : O) Span = FMath::Max(Span, FVector2D::Distance(A, B));
+		CHECK(Walls >= 3 && Walls <= 16 && O.Num() <= 48, "floor %d seed %d: room %d has %d walls (%d corners)", Floor, Seed, i, Walls, O.Num());
+		CHECK(Area >= 2.0e6f * 0.98f && Area <= 1.5e7f * 1.02f, "floor %d seed %d: room %d is %.0f m2", Floor, Seed, i, Area / 1e4f);
+		CHECK(Span <= 5200.0 * 1.01, "floor %d seed %d: room %d is %.0f m across", Floor, Seed, i, Span / 100.0);
+		St.MinWalls = FMath::Min(St.MinWalls, Walls); St.MaxWalls = FMath::Max(St.MaxWalls, Walls);
+		St.MinArea = FMath::Min(St.MinArea, Area / 1e4f); St.MaxArea = FMath::Max(St.MaxArea, Area / 1e4f);
+		St.Walls.push_back(Walls);
+		++St.Rooms;
+		bool bShaped = Walls != O.Num();
+		for (int32 k = 0; k < O.Num() && !bShaped; ++k)
+		{
+			const FVector2D V1 = O[(k + O.Num() - 1) % O.Num()] - O[k], V2 = O[(k + 1) % O.Num()] - O[k];
+			bShaped |= V1.X * V2.Y - V1.Y * V2.X > 0.0;    // an inward corner
+		}
+		St.Shaped += bShaped ? 1 : 0;
+
+		// No two rooms overlap: the middle of every floor triangle is in this room and no other.
+		for (int32 t = 0; t + 2 < Node.Triangles.Num(); t += 3)
+		{
+			const FVector2D C = (O[Node.Triangles[t]] + O[Node.Triangles[t + 1]] + O[Node.Triangles[t + 2]]) * (1.0 / 3.0);
+			if (FMath::Abs(FFloorPlan::PolygonArea({ O[Node.Triangles[t]], O[Node.Triangles[t + 1]], O[Node.Triangles[t + 2]] })) < 100.f)
+			{
+				continue;   // a sliver along a straight wall (its middle is on the wall)
+			}
+			for (int32 j = 0; j < N.Num(); ++j)
+			{
+				if (j != i && FFloorPlan::PointInPolygon(C, N[j].Outline))
+				{
+					CHECK(false, "floor %d seed %d: rooms %d and %d overlap", Floor, Seed, i, j);
+					break;
+				}
+			}
+		}
+		double Perim = 0.0, Shared = 0.0;
+		for (int32 k = 0; k < O.Num(); ++k) Perim += FVector2D::Distance(O[k], O[(k + 1) % O.Num()]);
+		for (int32 j = 0; j < N.Num(); ++j)
+		{
+			if (j == i) continue;
+			for (const auto& Seg : FFloorPlan::SharedSegments(O, N[j].Outline)) Shared += FVector2D::Distance(Seg.Key, Seg.Value);
+		}
+		St.Shared += Shared;
+		St.Perimeter += Perim;
+
+		// The doorway from the parent: on one straight edge of both rooms, with both rooms either side.
+		if (Node.Parent != INDEX_NONE)
+		{
+			const FVector2D Along(-Node.DoorDir.Y, Node.DoorDir.X);
+			const FVector2D GA = Node.DoorMid - Along * 210.0, GB = Node.DoorMid + Along * 210.0;
+			for (int32 Side : { i, Node.Parent })
+			{
+				const TArray<FVector2D>& S = N[Side].Outline;
+				bool bOnEdge = false;
+				for (int32 e = 0; e < S.Num(); ++e) bOnEdge |= SegDist(GA, S[e], S[(e + 1) % S.Num()]) < 2.0 && SegDist(GB, S[e], S[(e + 1) % S.Num()]) < 2.0;
+				CHECK(bOnEdge, "floor %d seed %d: doorway into room %d isn't on a straight wall of room %d", Floor, Seed, i, Side);
+			}
+			CHECK(FFloorPlan::PointInPolygon(Node.DoorMid + Node.DoorDir * 60.0, O), "floor %d seed %d: doorway into room %d opens the wrong way", Floor, Seed, i);
+			CHECK(FFloorPlan::PointInPolygon(Node.DoorMid - Node.DoorDir * 60.0, N[Node.Parent].Outline), "floor %d seed %d: doorway into room %d doesn't come from its parent", Floor, Seed, i);
+		}
+
+		// Inside the walls (as the room builds its nav), a big monster gets from the middle to every doorway.
+		FDelveNav Nav;
+		Nav.SetOutline(FFloorPlan::Inset(O, 30.f));
+		TArray<FVector2D> Path;
+		auto Reach = [&](const FVector2D& Inside)
+		{
+			CHECK(Nav.FindPath(Node.Heart, Inside, 110.f, Path), "floor %d seed %d: room %d: can't get from the middle to a doorway", Floor, Seed, i);
+		};
+		if (Node.Parent != INDEX_NONE) Reach(Node.DoorMid + Node.DoorDir * 150.0);
+		for (int32 C : Node.Children) Reach(N[C].DoorMid - N[C].DoorDir * 150.0);
+	}
+}
+
+static void TestGenerator()
+{
+	const int32 Floors[] = { 1, 2, 3, 5, 8, 12, 18, 25, 40, 80 };
+	GShapeStats = FShapeStats();
+	int32 Total = 0;
+	std::map<int, int> SecretKinds;
+	int32 HiddenRooms = 0, Treasures = 0, Shrines = 0;
+	for (int32 Floor : Floors)
+	{
+		for (int32 Seed = 1; Seed <= 150; ++Seed)
+		{
+			const int32 Target = BuildFloorLayout(Floor, Seed * 7919 + Floor);
+			const TArray<FDungeonNode>& N = GGen->Nodes;
+			++Total;
+			int32 Regular = 0;
+			for (const FDungeonNode& Node : N) Regular += Node.Type != ERoomType::Hidden ? 1 : 0;
+
+			// Size and shape.
+			// (Knocking rooms together can fall a little short, leaving a room or two more than asked for.)
+			CHECK(Regular >= Target && Regular <= Target + 6, "floor %d seed %d: %d rooms, wanted %d", Floor, Seed, Regular, Target);
+			CHECK(Target >= 21 && Target <= 31, "target %d", Target);
+			CHECK(N[0].Type == ERoomType::Start && N[0].Parent == INDEX_NONE, "start room is room 0");
+			for (int32 i = 0; i < N.Num(); ++i)
+			{
+				const FDungeonNode& Node = N[i];
+				if (i == 0) continue;
+				const FDungeonNode& P = N[Node.Parent];
+				CHECK(Node.Parent < i, "room %d listed before its parent", i);
+				CHECK(Node.Depth == P.Depth + 1, "room %d depth", i);
+				const bool bListed = P.Children.Contains(i);
+				CHECK(bListed == (Node.Type != ERoomType::Hidden), "room %d: child lists out of step with parents", i);
+			}
+			CheckShapes(Floor, Seed);
+
+			// The boss: exactly one, in a deepest room, a dead end, behind a key.
+			int32 Bosses = 0, MaxDepth = 0;
+			for (const FDungeonNode& Node : N) if (Node.Type != ERoomType::Hidden) MaxDepth = FMath::Max(MaxDepth, Node.Depth);
+			for (int32 i = 0; i < N.Num(); ++i)
+			{
+				if (N[i].Type != ERoomType::Boss) continue;
+				++Bosses;
+				CHECK(N[i].Depth == MaxDepth, "floor %d seed %d: boss at depth %d, deepest is %d", Floor, Seed, N[i].Depth, MaxDepth);
+				CHECK(FFloorPlan::PolygonArea(N[i].Outline) >= 6.0e6f, "floor %d seed %d: boss arena only %.0f m2", Floor, Seed, FFloorPlan::PolygonArea(N[i].Outline) / 1e4f);
+				CHECK(N[i].Children.Num() == 0, "boss room has rooms beyond it");
+				CHECK(N[i].bLocked && N[i].LockKey != INDEX_NONE, "boss room isn't locked");
+			}
+			CHECK(Bosses == 1, "floor %d seed %d: %d boss rooms", Floor, Seed, Bosses);
+
+			// Locks and keys: one key per lock, colours never repeat, and a player can open every door.
+			std::set<int> LockColours;
+			int32 Locks = 0;
+			std::map<int, int> KeyRoomOf;
+			for (int32 i = 0; i < N.Num(); ++i)
+			{
+				for (int32 K : N[i].Keys)
+				{
+					CHECK(!KeyRoomOf.count(K), "floor %d seed %d: key %d placed twice", Floor, Seed, K);
+					KeyRoomOf[K] = i;
+				}
+				if (!N[i].bLocked) continue;
+				++Locks;
+				CHECK(N[i].LockKey >= 0 && N[i].LockKey < Dungeon::NumKeyColors, "lock without a key colour");
+				CHECK(LockColours.insert(N[i].LockKey).second, "floor %d seed %d: two doors share key colour %d", Floor, Seed, N[i].LockKey);
+			}
+			const int32 ExpectedLocks = FMath::Clamp(2 + Floor / 3, 2, 5) + 1;
+			CHECK(Locks == ExpectedLocks, "floor %d seed %d: %d locks, expected %d", Floor, Seed, Locks, ExpectedLocks);
+			CHECK((int)KeyRoomOf.size() == Locks, "floor %d seed %d: %d keys for %d locks", Floor, Seed, (int)KeyRoomOf.size(), Locks);
+			// Play it: walk everywhere you can, pick up every key you reach, open doors you hold keys for.
+			std::vector<bool> Reached(N.Num(), false), Opened(N.Num(), false);
+			std::set<int> Held;
+			bool bProgress = true;
+			while (bProgress)
+			{
+				bProgress = false;
+				std::vector<int> Stack = { 0 };
+				while (!Stack.empty())
+				{
+					const int Cur = Stack.back(); Stack.pop_back();
+					if (Reached[Cur]) continue;
+					Reached[Cur] = true; bProgress = true;
+					for (int32 K : N[Cur].Keys) Held.insert(K);
+					for (int32 C : N[Cur].Children)
+						if (!N[C].bLocked || Opened[C]) Stack.push_back(C);
+				}
+				for (int32 i = 0; i < N.Num(); ++i)
+				{
+					if (N[i].bLocked && !Opened[i] && Reached[N[i].Parent] && Held.count(N[i].LockKey))
+					{
+						Opened[i] = true; Held.erase(N[i].LockKey); bProgress = true;
+						std::fill(Reached.begin(), Reached.end(), false);   // re-walk with the door open
+						for (int32 j = 0; j < N.Num(); ++j) { /* keys already counted stay held */ }
+					}
+				}
+				if (bProgress)
+				{
+					// Re-walk from scratch but don't re-add keys already used.
+					std::set<int> Used;
+					for (int32 j = 0; j < N.Num(); ++j) if (Opened[j]) Used.insert(N[j].LockKey);
+					std::vector<bool> R2(N.Num(), false);
+					std::vector<int> S2 = { 0 };
+					while (!S2.empty())
+					{
+						const int Cur = S2.back(); S2.pop_back();
+						if (R2[Cur]) continue;
+						R2[Cur] = true;
+						for (int32 K : N[Cur].Keys) if (!Used.count(K)) Held.insert(K);
+						for (int32 C : N[Cur].Children) if (!N[C].bLocked || Opened[C]) S2.push_back(C);
+					}
+					bProgress = (R2 != Reached);
+					Reached = R2;
+				}
+			}
+			for (int32 i = 0; i < N.Num(); ++i)
+			{
+				if (N[i].Type == ERoomType::Hidden) continue;
+				CHECK(Reached[i], "floor %d seed %d: room %d (%s) can't be reached", Floor, Seed, i, N[i].Type == ERoomType::Boss ? "boss" : "room");
+			}
+
+			// Special rooms: treasure and shrines are keyless dead ends at depth 2 or more.
+			int32 T = 0, S = 0;
+			for (const FDungeonNode& Node : N)
+			{
+				if (Node.Type == ERoomType::Treasure || Node.Type == ERoomType::Shrine)
+				{
+					CHECK(Node.Children.Num() == 0 && Node.Keys.Num() == 0 && Node.Depth >= 2, "special room isn't a keyless dead end");
+				}
+				T += Node.Type == ERoomType::Treasure;
+				S += Node.Type == ERoomType::Shrine;
+			}
+			CHECK(T <= 2, "floor %d seed %d: %d treasure rooms", Floor, Seed, T);   // (none, now and then, if every dead end holds a key)
+			CHECK(S <= 1, "%d shrines", S);
+			Treasures += T; Shrines += S;
+
+			// Secrets: at most four, only in ordinary rooms; at most one hidden chamber, beside its host.
+			int32 Secrets = 0, Hidden = 0;
+			for (int32 i = 0; i < N.Num(); ++i)
+			{
+				const FDungeonNode& Node = N[i];
+				if (Node.Secret != ESecretKind::None)
+				{
+					++Secrets;
+					++SecretKinds[(int)Node.Secret];
+					CHECK(Node.Type == ERoomType::Normal, "secret in a special room");
+					if (Node.Secret == ESecretKind::CrackedWall || Node.Secret == ESecretKind::HiddenEntrance)
+					{
+						// The gap sits on one straight outside wall, clear of doorways, with nothing behind it.
+						bool bOnWall = false;
+						for (int32 e = 0; e < Node.Outline.Num(); ++e)
+						{
+							const FVector2D& A = Node.Outline[e];
+							const FVector2D& B = Node.Outline[(e + 1) % Node.Outline.Num()];
+							bOnWall |= SegDist(Node.SecretA, A, B) < 2.0 && SegDist(Node.SecretB, A, B) < 2.0;
+						}
+						CHECK(bOnWall, "floor %d seed %d: room %d's secret wall isn't on its wall", Floor, Seed, i);
+						const FVector2D Mid = (Node.SecretA + Node.SecretB) * 0.5;
+						for (int32 j = 0; j < N.Num(); ++j)
+						{
+							if (j == i || N[j].Type == ERoomType::Hidden) continue;
+							CHECK(!FFloorPlan::PointInPolygon(Mid + Node.SecretOut * 60.0, N[j].Outline), "floor %d seed %d: room %d's secret wall opens into room %d", Floor, Seed, i, j);
+							if (N[j].Parent != INDEX_NONE)
+								CHECK(FVector2D::Distance(N[j].DoorMid, Mid) > 500.0, "floor %d seed %d: secret wall next to a doorway", Floor, Seed);
+						}
+					}
+				}
+				if (Node.Type == ERoomType::Hidden)
+				{
+					++Hidden;
+					CHECK(N[Node.Parent].Secret == ESecretKind::HiddenEntrance, "hidden chamber without an entrance");
+					CHECK(FFloorPlan::SharedSegments(N[Node.Parent].Outline, Node.Outline).Num() == 1, "floor %d seed %d: hidden chamber isn't against its host's wall", Floor, Seed);
+					CHECK(FFloorPlan::PointInPolygon((N[Node.Parent].SecretA + N[Node.Parent].SecretB) * 0.5 + N[Node.Parent].SecretOut * 60.0, Node.Outline), "hidden chamber isn't behind the secret wall");
+				}
+			}
+			CHECK(Secrets <= 4, "%d secrets", Secrets);
+			CHECK(Hidden <= 1, "%d hidden chambers", Hidden);
+			HiddenRooms += Hidden;
+		}
+	}
+	std::printf("        %d floors built: %.2f treasure rooms, %.2f shrines, %.2f hidden chambers per floor\n",
+		Total, Treasures / (double)Total, Shrines / (double)Total, HiddenRooms / (double)Total);
+	FShapeStats& St = GShapeStats;
+	std::sort(St.Walls.begin(), St.Walls.end());
+	std::printf("        rooms: %d-%d walls (median %d), %.0f-%.0f m2, %.0f%% of wall shared, %.0f%% with an inward corner or curve\n",
+		St.MinWalls, St.MaxWalls, St.Walls.empty() ? 0 : St.Walls[St.Walls.size() / 2], St.MinArea, St.MaxArea,
+		100.0 * St.Shared / FMath::Max(1.0, St.Perimeter), 100.0 * St.Shaped / FMath::Max(1, St.Rooms));
+}
+
+// ---------------------------------------------------------------------------------------------
+
+static void TestItems()
+{
+	for (int32 Level = 0; Level < 160; ++Level)
+	{
+		CHECK(Dungeon::TierOf(Level) >= 0 && Dungeon::TierOf(Level) < Dungeon::NumTiers, "tier of %d", Level);
+		CHECK(Dungeon::RatingOf(Level) >= 0, "rating of %d", Level);
+		for (int32 s = 0; s < Dungeon::NumGearSlots; ++s)
+		{
+			const EGearSlot Slot = static_cast<EGearSlot>(s);
+			for (int32 k = 0; k < 6; ++k)
+			{
+				const FItemData Item = Dungeon::RollItemForSlot(Slot, Level, 0.f);
+				CHECK(!Item.IsEmpty() && Dungeon::FitsSlot(Item.Type, Slot), "slot %d level %d: rolled an item that doesn't fit", s, Level);
+				CHECK(Item.Level == Level, "slot roll changed the level");
+			}
+		}
+		for (int32 t = 1; t < Dungeon::NumItemTypes; ++t)
+		{
+			const EItemType Type = static_cast<EItemType>(t);
+			// Jewellery rolls random bonus properties (which multiply the price), so compare plain items.
+			FItemData A = Dungeon::MakeItem(Type, Level, 0.f);
+			FItemData B = Dungeon::MakeItem(Type, Level + 1, 0.f);
+			A.Properties.Reset(); B.Properties.Reset();
+			CHECK(Dungeon::ItemValue(A) > 0, "type %d level %d has no value", t, Level);
+			CHECK(Dungeon::ItemValue(B) >= Dungeon::ItemValue(A), "type %d: worth less at level %d than %d", t, Level + 1, Level);
+			CHECK(Dungeon::TemperCost(A) > Dungeon::ItemValue(A), "type %d level %d: tempering cheaper than selling", t, Level);
+		}
+	}
+	// Better gear means better stats.
+	for (int32 Level = 0; Level < 150; Level += 3)
+	{
+		auto Kit = [](int32 L)
+		{
+			TArray<FItemData> E;
+			E.SetNum(Dungeon::NumGearSlots);
+			E[(int)EGearSlot::MainHand] = Dungeon::MakeItem(EItemType::Longsword, L, 0.f);
+			E[(int)EGearSlot::OffHand] = Dungeon::MakeItem(EItemType::SmallShield, L, 0.f);
+			E[(int)EGearSlot::Head] = Dungeon::MakeItem(EItemType::Helmet, L, 0.f);
+			E[(int)EGearSlot::Body] = Dungeon::MakeItem(EItemType::PlateArmour, L, 0.f);
+			E[(int)EGearSlot::Legs] = Dungeon::MakeItem(EItemType::PlateLegs, L, 0.f);
+			return Dungeon::ComputeStats(E);
+		};
+		const FPlayerStats A = Kit(Level), B = Kit(Level + 3);
+		CHECK(B.Damage > A.Damage && B.Armor > A.Armor && B.MaxHealth > A.MaxHealth, "level %d -> %d: stats didn't all improve", Level, Level + 3);
+	}
+}
+
+static void TestCombatMaths()
+{
+	for (float Armor = 0.f; Armor < 2000.f; Armor += 17.f)
+	{
+		float Prev = -1.f;
+		for (float Damage = 1.f; Damage < 4000.f; Damage *= 1.1f)
+		{
+			const float Taken = Dungeon::ApplyArmor(Damage, Armor);
+			CHECK(Taken >= 0.f && Taken <= Damage + 0.001f, "armour %.0f damage %.0f: took %.2f", Armor, Damage, Taken);
+			CHECK(Taken >= Prev - 0.001f, "armour %.0f: a bigger hit did less damage", Armor);
+			Prev = Taken;
+		}
+		if (Armor > 0.f)
+		{
+			// The two formulas meet at damage = 2 x armour, with no jump.
+			const float Below = Dungeon::ApplyArmor(2.f * Armor - 0.01f, Armor), Above = Dungeon::ApplyArmor(2.f * Armor + 0.01f, Armor);
+			CHECK(FMath::Abs(Above - Below) < 0.05f, "armour %.0f: jump of %.3f where the formulas meet", Armor, Above - Below);
+		}
+	}
+	for (int32 Floor = 1; Floor < 200; ++Floor)
+	{
+		CHECK(Dungeon::FloorItemLevel(Floor + 1) >= Dungeon::FloorItemLevel(Floor), "item level fell on floor %d", Floor + 1);
+		CHECK(Dungeon::EnemyPower(Floor + 1, 0) > Dungeon::EnemyPower(Floor, 0), "monsters weaker on floor %d", Floor + 1);
+		CHECK(Dungeon::EnemyPower(Floor, 10) > Dungeon::EnemyPower(Floor, 0), "deep rooms not harder on floor %d", Floor);
+	}
+}
+
+static void TestUpgradesAndEchoes()
+{
+	for (int32 Floor = 1; Floor < 120; ++Floor)
+	{
+		const int32 Ceiling = Dungeon::FloorItemLevel(Floor) + Dungeon::UpgradeCapAboveFloor;
+		for (int32 Current = 0; Current < Ceiling + 20; ++Current)
+		{
+			for (int32 Bonus = 1; Bonus <= 2; ++Bonus)
+			{
+				const int32 L = Dungeon::CappedUpgradeLevel(Current, Bonus, Floor);
+				CHECK(L <= FMath::Max(Ceiling, Current), "floor %d: upgrade %d+%d went past the cap", Floor, Current, Bonus);
+				CHECK(Current >= Ceiling || L > Current, "floor %d: upgrade of %d+%d wasn't an upgrade", Floor, Current, Bonus);
+			}
+		}
+	}
+	// Echo drops: about EchoTargetPerDescent of them on the way back down (kills, chests, bosses).
+	for (int32 Deepest = 3; Deepest <= 100; ++Deepest)
+	{
+		double Expected = 0.0;
+		for (int32 Floor = 1; Floor <= Deepest - Dungeon::EchoMinFloorGap; ++Floor)
+		{
+			Expected += Dungeon::EchoChance(Dungeon::EEchoSource::Kill, Deepest) * Dungeon::EchoKillsPerFloor
+				+ Dungeon::EchoChance(Dungeon::EEchoSource::Chest, Deepest) * Dungeon::EchoChestsPerFloor
+				+ Dungeon::EchoChance(Dungeon::EEchoSource::Boss, Deepest);
+		}
+		for (int32 s = 0; s < 3; ++s)
+		{
+			const float C = Dungeon::EchoChance(static_cast<Dungeon::EEchoSource>(s), Deepest);
+			CHECK(C >= 0.f && C <= 1.f, "deepest %d: chance %.3f", Deepest, C);
+		}
+		const double Want = FMath::Min((double)Dungeon::EchoTargetPerDescent, (double)Dungeon::EchoMaxPerFloor * FMath::Max(1, Deepest - Dungeon::EchoMinFloorGap));
+		CHECK(Expected > Want * 0.85 && Expected < Want * 1.15, "deepest %d: %.1f echoes expected per descent, aimed for %.1f", Deepest, Expected, Want);
+	}
+}
+
+static void TestCatalogue()
+{
+	CHECK(EnemyCatalog::NumBosses() == 250, "%d bosses", EnemyCatalog::NumBosses());
+	std::set<std::string> Names;
+	for (int32 i = 0; i < EnemyCatalog::NumBosses(); ++i)
+	{
+		const FEnemyDef& B = EnemyCatalog::Boss(i);
+		CHECK(B.Health > 0 && B.Damage > 0 && B.Speed > 0 && B.Radius > 0, "boss %d has a zero stat", i);
+		Names.insert(std::string(*B.Name) + " " + *B.Title);
+	}
+	CHECK((int)Names.size() == EnemyCatalog::NumBosses(), "only %d distinct boss names of %d", (int)Names.size(), EnemyCatalog::NumBosses());
+	for (const FEnemyDef& R : EnemyCatalog::Regulars())
+	{
+		CHECK(R.Health > 0 && R.Damage > 0 && R.Speed > 0, "%s has a zero stat", *R.Name);
+	}
+	for (const FDungeonTheme& Theme : EnemyCatalog::Themes())
+	{
+		CHECK(Theme.Enemies.Num() > 0 && Theme.Enemies.Num() == Theme.Weights.Num(), "theme %s: monsters and weights don't line up", *Theme.Name);
+		for (int32 Index : Theme.Enemies)
+		{
+			CHECK(EnemyCatalog::Regulars().IsValidIndex(Index), "theme %s lists monster %d, which doesn't exist", *Theme.Name, Index);
+		}
+	}
+}
+
+static void TestSettings()
+{
+	// First launch: the hardware benchmark picks the preset.
+	CHECK(FDelveSettings::QualityForBenchmark(-1.f, -1.f) == 2, "no benchmark: High");
+	CHECK(FDelveSettings::QualityForBenchmark(120.f, 30.f) == 0 && FDelveSettings::QualityForBenchmark(120.f, 60.f) == 1
+		&& FDelveSettings::QualityForBenchmark(120.f, 80.f) == 2 && FDelveSettings::QualityForBenchmark(120.f, 150.f) == 3, "the GPU sets the preset");
+	CHECK(FDelveSettings::QualityForBenchmark(30.f, 150.f) == 2 && FDelveSettings::QualityForBenchmark(30.f, 30.f) == 0, "a weak CPU drops it a step");
+	FDelveSettings A;
+	A.MouseSensitivity = 1.7f;
+	A.GraphicsQuality = 1;
+	A.FrameRateCapIndex = 3;
+	A.bDynamicResolution = false;
+	UDelveSettingsSave Save;
+	Save.From(A);
+	FDelveSettings B;
+	Save.To(B);
+	CHECK(FMath::Abs(B.MouseSensitivity - 1.7f) < 0.001f && B.GraphicsQuality == 1 && B.FrameRateCapIndex == 3 && !B.bDynamicResolution, "settings didn't survive a save");
+	// A save from before the Map action existed still loads, and Map keeps its default.
+	Save.Bindings.SetNum((static_cast<int32>(EDelveAction::Num) - 1) * FDelveSettings::NumColumns);
+	FDelveSettings C;
+	Save.To(C);
+	CHECK(C.Key(EDelveAction::Map, 0) == EKeys::M, "an old save broke the new Map binding");
+	CHECK(C.Key(EDelveAction::Pause, 0) == EKeys::Escape, "an old save lost its other bindings");
+	CHECK(FDelveSettings::FrameRateCap(FDelveSettings::NumFrameRateCaps - 1) == 0, "last frame-cap option isn't unlimited");
+	for (int32 i = 0; i + 1 < FDelveSettings::NumFrameRateCaps - 1; ++i)
+	{
+		CHECK(FDelveSettings::FrameRateCap(i) < FDelveSettings::FrameRateCap(i + 1), "frame caps out of order");
+	}
+}
+
+static void TestRunStats()
+{
+	FRunStats R;
+	R.DeepestFloor = 7; R.Kills = 80; R.EliteKills = 4; R.BossesSlain = { TEXT("A"), TEXT("B") }; R.SecretsFound = 3; R.HaulGold = 400;
+	const int32 Alive = R.ComputeRenown();
+	R.bDied = true;
+	CHECK(R.ComputeRenown() == Alive / 2, "dying didn't halve renown");
+	CHECK(Alive > 0, "no renown");
+	CHECK(!R.Verdict().IsEmpty(), "no verdict");
+}
+
+// ---------------------------------------------------------------------------------------------
+// --dump: a few floors as JSON, for drawing maps.
+
+static void Dump(const char* Path)
+{
+	FILE* F = std::fopen(Path, "w");
+	struct FPick { int32 Floor; int32 Seed; int32 Theme; int32 Boss; };
+	const FPick Picks[] = { { 1, 4242, 2, 3 }, { 8, 1337, 4, 61 }, { 20, 90210, 7, 188 } };
+	std::fprintf(F, "[\n");
+	for (int32 p = 0; p < 3; ++p)
+	{
+		const FPick& Pick = Picks[p];
+		BuildFloorLayout(Pick.Floor, Pick.Seed);
+		const TArray<FDungeonNode>& N = GGen->Nodes;
+		const FDungeonTheme& Theme = EnemyCatalog::Themes()[Pick.Theme % EnemyCatalog::Themes().Num()];
+		const FEnemyDef& Boss = EnemyCatalog::Boss(Pick.Boss);
+		std::fprintf(F, " {\"floor\": %d, \"seed\": %d, \"theme\": \"%s\", \"boss\": \"%s, %s\", \"boss_health\": %.0f, \"power\": %.3f, \"item_level\": %d,\n  \"monsters\": [",
+			Pick.Floor, Pick.Seed, *Theme.Name, *Boss.Name, *Boss.Title, Boss.Health * Dungeon::EnemyPower(Pick.Floor, 12), Dungeon::EnemyPower(Pick.Floor, 6), Dungeon::FloorItemLevel(Pick.Floor));
+		for (int32 m = 0; m < Theme.Enemies.Num(); ++m)
+		{
+			std::fprintf(F, "%s\"%s\"", m ? ", " : "", *EnemyCatalog::Regulars()[Theme.Enemies[m]].Name);
+		}
+		std::fprintf(F, "],\n  \"rooms\": [\n");
+		for (int32 i = 0; i < N.Num(); ++i)
+		{
+			const FDungeonNode& Node = N[i];
+			std::fprintf(F, "   {\"i\": %d, \"parent\": %d, \"depth\": %d, \"type\": %d, \"locked\": %s, \"lock\": %d, \"keys\": [",
+				i, Node.Parent, Node.Depth, (int)Node.Type, Node.bLocked ? "true" : "false", Node.LockKey);
+			for (int32 k = 0; k < Node.Keys.Num(); ++k) std::fprintf(F, "%s%d", k ? ", " : "", Node.Keys[k]);
+			std::fprintf(F, "], \"secret\": %d, \"outline\": [", (int)Node.Secret);
+			for (int32 k = 0; k < Node.Outline.Num(); ++k) std::fprintf(F, "%s[%.1f, %.1f]", k ? ", " : "", Node.Outline[k].X, Node.Outline[k].Y);
+			FPlanRoom R; R.Outline = Node.Outline; R.Soft = Node.Soft;
+			std::fprintf(F, "], \"walls\": %d, \"heart\": [%.1f, %.1f], \"door\": [%.1f, %.1f, %.3f, %.3f], \"secret_gap\": [%.1f, %.1f, %.1f, %.1f], \"behind\": [",
+				FFloorPlan::ShownWalls(R), Node.Heart.X, Node.Heart.Y, Node.DoorMid.X, Node.DoorMid.Y, Node.DoorDir.X, Node.DoorDir.Y,
+				Node.SecretA.X, Node.SecretA.Y, Node.SecretB.X, Node.SecretB.Y);
+			for (int32 k = 0; k < Node.SecretBehind.Num(); ++k) std::fprintf(F, "%s[%.1f, %.1f]", k ? ", " : "", Node.SecretBehind[k].X, Node.SecretBehind[k].Y);
+			std::fprintf(F, "]}%s\n", i + 1 < N.Num() ? "," : "");
+		}
+		std::fprintf(F, "  ]}%s\n", p < 2 ? "," : "");
+	}
+	std::fprintf(F, "]\n");
+	std::fclose(F);
+	std::printf("wrote %s\n", Path);
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Pathfinding: random rooms with inward corners and obstacles. Every route must stay inside, keep its
+// distance from walls, and exist whenever a fine grid search finds a way; and it should be about as
+// short as that grid route.
+
+struct FNavCase
+{
+	FDelveNav Nav;
+	TArray<FVector2D> Outline;
+	float MinX = 0, MinY = 0, MaxX = 0, MaxY = 0;
+};
+
+static void MakeNavCase(FRandomStream& Rng, FNavCase& C)
+{
+	// A star-shaped outline: corners at random radii round a centre, so many of them point inwards.
+	const int32 N = Rng.RandRange(5, 12);
+	C.Outline.Reset();
+	for (int32 i = 0; i < N; ++i)
+	{
+		const float A = 2.f * PI * (i + Rng.FRandRange(-0.25f, 0.25f)) / N;
+		const float R = Rng.FRandRange(900.f, 2600.f);
+		C.Outline.Add(FVector2D(FMath::Cos(A) * R, FMath::Sin(A) * R));
+	}
+	C.Nav.SetOutline(C.Outline);
+	C.MinX = C.MinY = 1e9f; C.MaxX = C.MaxY = -1e9f;
+	for (const FVector2D& P : C.Outline)
+	{
+		C.MinX = FMath::Min(C.MinX, (float)P.X); C.MaxX = FMath::Max(C.MaxX, (float)P.X);
+		C.MinY = FMath::Min(C.MinY, (float)P.Y); C.MaxY = FMath::Max(C.MaxY, (float)P.Y);
+	}
+	// Pillars and props, wherever they fit clear of the walls.
+	const int32 NumObstacles = Rng.RandRange(0, 7);
+	for (int32 i = 0; i < NumObstacles; ++i)
+	{
+		const FVector2D P(Rng.FRandRange(C.MinX, C.MaxX), Rng.FRandRange(C.MinY, C.MaxY));
+		if (!C.Nav.CanStand(P, 320.f)) continue;
+		if (Rng.FRand() < 0.5f) C.Nav.AddCircle(P, Rng.FRandRange(50.f, 140.f));
+		else C.Nav.AddBox(P, FVector2D(Rng.FRandRange(60.f, 260.f), Rng.FRandRange(40.f, 200.f)));
+	}
+}
+
+static FVector2D RandomStandable(FRandomStream& Rng, const FNavCase& C, float Radius)
+{
+	for (int32 Try = 0; Try < 400; ++Try)
+	{
+		const FVector2D P(Rng.FRandRange(C.MinX, C.MaxX), Rng.FRandRange(C.MinY, C.MaxY));
+		if (C.Nav.CanStand(P, Radius)) return P;
+	}
+	return FVector2D(1e9, 1e9);
+}
+
+/** Grid search (8-way, 40 cm cells) for a slightly fatter body: if it finds a way, the pathfinder must. */
+static float GridRoute(const FNavCase& C, FVector2D From, FVector2D To, float Radius)
+{
+	const float Cell = 40.f;
+	const int32 W = (int32)((C.MaxX - C.MinX) / Cell) + 2, H = (int32)((C.MaxY - C.MinY) / Cell) + 2;
+	auto At = [&](int32 x, int32 y) { return FVector2D(C.MinX + x * Cell, C.MinY + y * Cell); };
+	auto Snap = [&](FVector2D P) { return std::pair<int32,int32>((int32)FMath::RoundToFloat((P.X - C.MinX) / Cell), (int32)FMath::RoundToFloat((P.Y - C.MinY) / Cell)); };
+	std::vector<char> Free(W * H);
+	for (int32 y = 0; y < H; ++y) for (int32 x = 0; x < W; ++x) Free[y * W + x] = C.Nav.CanStand(At(x, y), Radius);
+	auto [sx, sy] = Snap(From); auto [gx, gy] = Snap(To);
+	if (sx < 0 || sy < 0 || sx >= W || sy >= H || gx < 0 || gy < 0 || gx >= W || gy >= H) return -1.f;
+	if (!Free[sy * W + sx] || !Free[gy * W + gx]) return -1.f;
+	if (!C.Nav.IsClear(From, At(sx, sy), Radius) || !C.Nav.IsClear(To, At(gx, gy), Radius)) return -1.f;
+	std::vector<float> Dist(W * H, 1e30f);
+	using Item = std::pair<float, int32>;
+	std::priority_queue<Item, std::vector<Item>, std::greater<Item>> Open;
+	Dist[sy * W + sx] = 0; Open.push({ 0.f, sy * W + sx });
+	while (!Open.empty())
+	{
+		auto [d, i] = Open.top(); Open.pop();
+		if (d > Dist[i]) continue;
+		if (i == gy * W + gx) break;
+		const int32 x = i % W, y = i / W;
+		for (int32 dy = -1; dy <= 1; ++dy) for (int32 dx = -1; dx <= 1; ++dx)
+		{
+			const int32 nx = x + dx, ny = y + dy;
+			if ((!dx && !dy) || nx < 0 || ny < 0 || nx >= W || ny >= H || !Free[ny * W + nx]) continue;
+			if (dx && dy && (!Free[y * W + nx] || !Free[ny * W + x])) continue;
+			const float nd = d + Cell * (dx && dy ? 1.41421f : 1.f);
+			if (nd < Dist[ny * W + nx]) { Dist[ny * W + nx] = nd; Open.push({ nd, ny * W + nx }); }
+		}
+	}
+	const float D = Dist[gy * W + gx];
+	return D >= 1e29f ? -1.f : D + (float)FVector2D::Distance(From, At(sx, sy)) + (float)FVector2D::Distance(To, At(gx, gy));
+}
+
+static void TestNavigation()
+{
+	FRandomStream Rng(1337);
+	int32 Queries = 0, Found = 0, GridFound = 0, Missed = 0, Detours = 0;
+	double TotalMs = 0, WorstMs = 0, WorstRatio = 0;
+	for (int32 Room = 0; Room < 2000; ++Room)
+	{
+		FNavCase C;
+		MakeNavCase(Rng, C);
+		for (int32 q = 0; q < 12; ++q)
+		{
+			const float Radius = Rng.FRandRange(35.f, 130.f);
+			const FVector2D From = RandomStandable(Rng, C, Radius), To = RandomStandable(Rng, C, Radius);
+			if (From.X > 1e8 || To.X > 1e8) continue;
+			++Queries;
+			TArray<FVector2D> Path;
+			const auto T0 = std::chrono::steady_clock::now();
+			const bool bOk = C.Nav.FindPath(From, To, Radius, Path);
+			const double Ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - T0).count();
+			TotalMs += Ms; WorstMs = FMath::Max(WorstMs, Ms);
+
+			if (bOk)
+			{
+				++Found;
+				CHECK(Path.Num() >= 1 && FVector2D::Distance(Path.Last(), To) < 1.f, "room %d: route doesn't end at the goal", Room);
+				FVector2D Prev = From;
+				float Length = 0.f;
+				for (const FVector2D& P : Path)
+				{
+					CHECK(C.Nav.CanStand(P, Radius * 0.85f), "room %d: waypoint (%.0f, %.0f) too close to a wall for r=%.0f", Room, P.X, P.Y, Radius);
+					CHECK(C.Nav.IsClear(Prev, P, Radius * 0.85f), "room %d: leg (%.0f,%.0f)->(%.0f,%.0f) clips something, r=%.0f", Room, Prev.X, Prev.Y, P.X, P.Y, Radius);
+					Length += (float)FVector2D::Distance(Prev, P);
+					Prev = P;
+				}
+				if (Path.Num() > 1) ++Detours;
+				const float Grid = GridRoute(C, From, To, Radius * 1.25f);
+				if (Grid > 0.f)
+				{
+					// The grid route is for a fatter body and zig-zags, so it's never much shorter than the real shortest way.
+					const double Ratio = Length / Grid;
+					WorstRatio = FMath::Max(WorstRatio, Ratio);
+					CHECK(Length <= Grid * 1.03f + 60.f, "room %d: route %.0f cm vs grid %.0f cm", Room, Length, Grid);
+					if (Length > Grid * 1.03f + 60.f && getenv("NAVDUMP"))
+					{
+						std::printf("DUMP r=%.1f from %.1f %.1f to %.1f %.1f\nWALLS", Radius, From.X, From.Y, To.X, To.Y);
+						for (auto& W : C.Nav.Walls) std::printf(" %.1f,%.1f,%.1f,%.1f", W.A.X, W.A.Y, W.B.X, W.B.Y);
+						std::printf("\nPATH"); for (auto& P : Path) std::printf(" %.1f,%.1f", P.X, P.Y);
+						const auto& G = C.Nav.GraphFor(Radius);
+						std::printf("\nNODES"); for (auto& P : G.Corners) std::printf(" %.1f,%.1f", P.X, P.Y);
+						std::printf("\nCAND"); for (auto& P : C.Nav.CornerPoints) std::printf(" %.1f,%.1f", P.X, P.Y);
+						std::printf("\n");
+					}
+				}
+			}
+			// Whenever a fatter body can get through on the grid, the pathfinder must find a way too.
+			if (GridRoute(C, From, To, Radius * 1.25f) > 0.f)
+			{
+				++GridFound;
+				if (!bOk) ++Missed;
+			}
+		}
+	}
+	CHECK(Missed == 0, "%d of %d reachable goals had no route", Missed, GridFound);
+	CHECK(Queries > 18000, "only %d queries ran", Queries);
+	CHECK(TotalMs / FMath::Max(1, Queries) < 1.0, "average search %.3f ms", TotalMs / FMath::Max(1, Queries));
+	std::printf("        %d routes in 2,000 random rooms (%d around something), %.3f ms average, %.2f ms worst, longest vs grid %.2fx\n",
+		Found, Detours, TotalMs / FMath::Max(1, Queries), WorstMs, WorstRatio);
+
+	// A square room with pillars and a long prop.
+	{
+		FDelveNav Nav;
+		const float Inner = 2400.f * 0.5f - Dungeon::WallThickness;   // a 24 m square room
+		Nav.SetOutline({ FVector2D(-Inner, -Inner), FVector2D(Inner, -Inner), FVector2D(Inner, Inner), FVector2D(-Inner, Inner) });
+		Nav.AddBox(FVector2D(0, 0), FVector2D(600, 50));    // a long table across the middle
+		Nav.AddCircle(FVector2D(600, 520), 85.f);
+		TArray<FVector2D> Path;
+		CHECK(Nav.FindPath(FVector2D(0, -500), FVector2D(0, 500), 45.f, Path) && Path.Num() >= 2, "no way round the table");
+		float Length = 0.f; FVector2D Prev(0, -500);
+		for (const FVector2D& P : Path) { Length += (float)FVector2D::Distance(Prev, P); Prev = P; }
+		CHECK(Length > 1000.f && Length < 1900.f, "round the table took %.0f cm", Length);
+		// Straight across open floor needs no waypoints.
+		CHECK(Nav.FindPath(FVector2D(-900, -900), FVector2D(-900, 900), 45.f, Path) && Path.Num() == 1, "detoured on open floor");
+		// A goal inside a pillar ends up beside it.
+		CHECK(Nav.FindPath(FVector2D(-900, 900), FVector2D(600, 520), 45.f, Path) && Nav.CanStand(Path.Last(), 44.f), "goal inside a pillar");
+		// Too fat for a gap: a wall with a 150 cm slot stops a 100 cm-radius body but not a 40 cm one.
+		FDelveNav Slot;
+		Slot.SetOutline({ FVector2D(-Inner, -Inner), FVector2D(Inner, -Inner), FVector2D(Inner, Inner), FVector2D(-Inner, Inner) });
+		Slot.AddBox(FVector2D(-Inner * 0.5f - 75.f, 0), FVector2D(Inner * 0.5f, 40));
+		Slot.AddBox(FVector2D(Inner * 0.5f + 75.f, 0), FVector2D(Inner * 0.5f, 40));
+		CHECK(Slot.FindPath(FVector2D(0, -600), FVector2D(300, 600), 40.f, Path), "small body can't use the slot");
+		CHECK(!Slot.FindPath(FVector2D(0, -600), FVector2D(300, 600), 100.f, Path), "big body squeezed through a 150 cm slot");
+	}
+}
+
+/** For the room-shape previews: reads rooms and route requests, answers with the pathfinder's routes.
+ *  In:  R x y x y ... (a room outline)   C x y radius (a pillar)   Q radius fromX fromY toX toY
+ *  Out: one line per Q:  ok x y x y ...  or  none */
+static int Routes(const char* InPath, const char* OutPath)
+{
+	FILE* In = std::fopen(InPath, "r");
+	FILE* Out = std::fopen(OutPath, "w");
+	if (!In || !Out) return 2;
+	FDelveNav Nav;
+	char Line[65536];
+	while (std::fgets(Line, sizeof(Line), In))
+	{
+		char* P = Line + 1;
+		auto Next = [&](double& V) { char* E; V = std::strtod(P, &E); bool Ok = E != P; P = E; return Ok; };
+		if (Line[0] == 'R')
+		{
+			TArray<FVector2D> Outline; double X, Y;
+			while (Next(X) && Next(Y)) Outline.Add(FVector2D(X, Y));
+			Nav.SetOutline(Outline);
+		}
+		else if (Line[0] == 'C')
+		{
+			double X, Y, R; Next(X); Next(Y); Next(R);
+			Nav.AddCircle(FVector2D(X, Y), (float)R + 10.f, 8);
+		}
+		else if (Line[0] == 'Q')
+		{
+			double R, FX, FY, TX, TY; Next(R); Next(FX); Next(FY); Next(TX); Next(TY);
+			TArray<FVector2D> Path;
+			if (Nav.FindPath(FVector2D(FX, FY), FVector2D(TX, TY), (float)R, Path))
+			{
+				std::fprintf(Out, "ok");
+				for (const FVector2D& Q : Path) std::fprintf(Out, " %.1f %.1f", Q.X, Q.Y);
+				std::fprintf(Out, "\n");
+			}
+			else std::fprintf(Out, "none\n");
+		}
+	}
+	std::fclose(In); std::fclose(Out);
+	return 0;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rooms building themselves from their outlines (walls, doorways, torches, layouts, secrets), for every
+// room of a spread of floors: nothing crashes, walls go up, the light is there, and props never cut a
+// doorway off.
+
+static void TestRoomBuilding()
+{
+	int32 Rooms = 0, Slabs = 0, Torchless = 0, Props = 0;
+	std::map<int, int> ByType;
+	for (int32 Seed = 1; Seed <= 60; ++Seed)
+	{
+		const int32 Floor = 1 + (Seed % 20);
+		BuildFloorLayout(Floor, Seed * 104729 + 7);
+		const TArray<FDungeonNode>& N = GGen->Nodes;
+		for (int32 i = 0; i < N.Num(); ++i)
+		{
+			ADungeonRoom* Room = new ADungeonRoom();
+			GGen->Nodes[i].Room = Room;
+			Room->Setup(GGen, i, Floor, Seed % 8, N[i].Type == ERoomType::Boss ? 0 : INDEX_NONE);
+			++Rooms;
+			++ByType[(int)N[i].Type];
+			CHECK(Room->Nav.HasOutline(), "floor %d seed %d: room %d has no walkable area", Floor, Seed, i);
+			int32 Pieces = 0;
+			for (UInstancedStaticMeshComponent* S : Room->Slabs) Pieces += S ? S->GetInstanceCount() : 0;
+			Slabs += Pieces;
+			CHECK(Pieces >= N[i].Outline.Num(), "floor %d seed %d: room %d built %d wall pieces for %d walls", Floor, Seed, i, Pieces, N[i].Outline.Num());
+			// Every fixed piece is instanced: one mesh per shape, colour, surface and collision, never one per piece.
+			CHECK(Room->Slabs.Num() <= 90 && Room->Slabs.Num() * 3 <= Pieces + 60, "floor %d seed %d: room %d uses %d meshes for %d pieces", Floor, Seed, i, Room->Slabs.Num(), Pieces);
+			for (int32 a = 0; a < Room->SlabKeys.Num(); ++a)
+				for (int32 b = a + 1; b < Room->SlabKeys.Num(); ++b)
+				{
+					const ADungeonRoom::FSlabKey& KA = Room->SlabKeys[a];
+					const ADungeonRoom::FSlabKey& KB = Room->SlabKeys[b];
+					CHECK(!(KA.Mesh == KB.Mesh && KA.Color.Equals(KB.Color) && KA.Surface == KB.Surface && KA.bCollide == KB.bCollide && KA.bCastShadow == KB.bCastShadow),
+						"floor %d seed %d: room %d has two meshes for the same pieces", Floor, Seed, i);
+				}
+			Torchless += Room->TorchLightIndices.Num() == 0 && Room->RoomType != ERoomType::Hidden ? 1 : 0;
+			CHECK(Room->Lights.Num() >= 1, "floor %d seed %d: room %d is dark", Floor, Seed, i);
+			CHECK(Room->FloorMesh && Room->CeilingMesh, "floor %d seed %d: room %d has no floor or ceiling", Floor, Seed, i);
+			CHECK(Room->GetCeilingParts() > 0, "floor %d seed %d: room %d has a bare ceiling", Floor, Seed, i);
+			Props += Room->UsedSpots.Num();
+			// Every gap in the walls is a doorway or secret this room knows about.
+			int32 Expected = (N[i].Parent != INDEX_NONE && N[i].Type != ERoomType::Hidden ? 1 : 0) + N[i].Children.Num()
+				+ ((N[i].Secret == ESecretKind::CrackedWall || N[i].Secret == ESecretKind::HiddenEntrance) ? 1 : 0) + (N[i].Type == ERoomType::Hidden ? 1 : 0);
+			CHECK(Room->Gaps.Num() == Expected, "floor %d seed %d: room %d has %d openings, expected %d", Floor, Seed, i, Room->Gaps.Num(), Expected);
+			// With its pillars and props in, a big monster still gets from the middle to every doorway.
+			TArray<FVector2D> Path;
+			for (const FRoomWallGap& Gap : Room->Gaps)
+			{
+				if (Gap.bSecret) continue;
+				const FVector2D U = (Gap.B - Gap.A).GetSafeNormal();
+				const FVector2D Inside = (Gap.A + Gap.B) * 0.5 + FVector2D(-U.Y, U.X) * 150.0;
+				CHECK(Room->Nav.FindPath(FVector2D(0.0, 0.0), Inside, 110.f, Path), "floor %d seed %d: room %d: props cut off a doorway", Floor, Seed, i);
+			}
+		}
+	}
+	CHECK(Torchless <= Rooms / 50, "%d of %d rooms have no torches", Torchless, Rooms);
+	// The in-game self-test (DelveSelfTest) agrees, on a few whole floors.
+	for (int32 Seed = 1; Seed <= 10; ++Seed)
+	{
+		BuildFloorLayout(2 + Seed, Seed * 31337);
+		for (int32 i = 0; i < GGen->Nodes.Num(); ++i)
+		{
+			ADungeonRoom* Room = new ADungeonRoom();
+			GGen->Nodes[i].Room = Room;
+			Room->Setup(GGen, i, 2 + Seed, 1, GGen->Nodes[i].Type == ERoomType::Boss ? 0 : INDEX_NONE);
+		}
+		TArray<FString> Lines;
+		const int32 Problems = GGen->SelfTest(Lines);
+		// (No gates exist here - the test build spawns no actors - so those complaints are expected.)
+		int32 Real = 0;
+		for (const FString& L : Lines) Real += L.Contains(TEXT("no gate")) ? 0 : 1;
+		CHECK(Real == 0, "self-test on floor seed %d: %d problem(s), first: %s", Seed, Real, Lines.Num() ? Lines[0].S.c_str() : "");
+		(void)Problems;
+	}
+	std::printf("        %d rooms built (%d wall pieces, %.1f per room), %d with no torch, %.1f props and chests per room\n",
+		Rooms, Slabs, Slabs / (double)FMath::Max(1, Rooms), Torchless, Props / (double)FMath::Max(1, Rooms));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Where fights start: by the room's shape and where you come in. Every start is somewhere a big monster
+// fits, away from you, spread out; "far side" fights start further off than scattered ones, "hiding"
+// ones mostly out of sight, and in galleries the archers take the far end.
+
+static void TestEncounters()
+{
+	double FarSum = 0, ScatterSum = 0, RangedAlong = 0, MeleeAlong = 0;
+	int32 FarN = 0, ScatterN = 0, HiddenPicked = 0, HiddenTotal = 0, Galleries = 0, Rooms = 0, Close = 0, Crowded = 0, Picks = 0;
+	const FEnemyDef* Archer = nullptr;
+	const FEnemyDef* Brute = nullptr;
+	for (int32 r = 0; r < EnemyCatalog::Regulars().Num(); ++r)
+	{
+		const FEnemyDef& D = EnemyCatalog::Regulars()[r];
+		if (!Archer && D.Behavior == EEnemyBehavior::Ranged) Archer = &D;
+		if (!Brute && D.Behavior == EEnemyBehavior::Melee) Brute = &D;
+	}
+	CHECK(Archer && Brute, "no archer or brute in the catalogue");
+	if (!Archer || !Brute) return;
+	for (int32 Seed = 1; Seed <= 40; ++Seed)
+	{
+		BuildFloorLayout(3, Seed * 6007 + 11);
+		const TArray<FDungeonNode>& N = GGen->Nodes;
+		for (int32 i = 1; i < N.Num(); ++i)
+		{
+			if (N[i].Type != ERoomType::Normal) continue;
+			ADungeonRoom* Room = new ADungeonRoom();
+			GGen->Nodes[i].Room = Room;
+			Room->Setup(GGen, i, 3, 0, INDEX_NONE);
+			if (Room->SpawnSpots.Num() < 12) continue;
+			++Rooms;
+			// The player has just come through the doorway from the parent, facing in.
+			const FRoomWallGap& Entry = Room->Gaps[0];
+			const FVector2D U = (Entry.B - Entry.A).GetSafeNormal();
+			const FVector2D In(-U.Y, U.X);
+			const FVector2D At = (Entry.A + Entry.B) * 0.5 + In * 350.0;
+			const FVector PlayerAt(At.X, At.Y, 0.0), Facing(In.X, In.Y, 0.0);
+			auto Wave = [&](ERoomFormation F, const FEnemyDef& Def, int32 Count, TArray<FVector2D>& Out)
+			{
+				Room->LastPicks.Reset();
+				Out.Reset();
+				for (int32 k = 0; k < Count; ++k)
+				{
+					const FVector W = Room->PickSpawnSpot(Def, PlayerAt, Facing, F, false);
+					Out.Add(FVector2D(W.X, W.Y));
+				}
+			};
+			TArray<FVector2D> Spots;
+			for (ERoomFormation F : { ERoomFormation::FarSide, ERoomFormation::Scattered, ERoomFormation::Hiding })
+			{
+				Wave(F, *Brute, 6, Spots);
+				for (int32 a = 0; a < Spots.Num(); ++a)
+				{
+					++Picks;
+					CHECK(Room->Nav.CanStand(Spots[a], 100.f), "seed %d room %d: a monster starts where it can't stand", Seed, i);
+					const double D = FVector2D::Distance(Spots[a], At);
+					Close += D < 500.0 ? 1 : 0;
+					for (int32 b = 0; b < a; ++b) Crowded += FVector2D::Distance(Spots[a], Spots[b]) < 150.0 ? 1 : 0;
+					if (F == ERoomFormation::FarSide) { FarSum += D; ++FarN; }
+					if (F == ERoomFormation::Scattered) { ScatterSum += D; ++ScatterN; }
+					if (F == ERoomFormation::Hiding)
+					{
+						++HiddenTotal;
+						HiddenPicked += Room->Nav.IsClear(At, Spots[a], 5.f) ? 0 : 1;
+					}
+				}
+			}
+			if (Room->Shape.bGallery)
+			{
+				++Galleries;
+				const double From = At.X * Room->Shape.Axis.X + At.Y * Room->Shape.Axis.Y;
+				Room->LastPicks.Reset();
+				for (int32 k = 0; k < 6; ++k)
+				{
+					const bool bArcher = k % 2 == 0;
+					const FVector W = Room->PickSpawnSpot(bArcher ? *Archer : *Brute, PlayerAt, Facing, ERoomFormation::Gallery, false);
+					const double Along = FMath::Abs(W.X * Room->Shape.Axis.X + W.Y * Room->Shape.Axis.Y - From);
+					(bArcher ? RangedAlong : MeleeAlong) += Along;
+				}
+			}
+		}
+	}
+	CHECK(Rooms > 300, "only %d rooms tried", Rooms);
+	CHECK(Close <= Picks / 50, "%d of %d starts are right beside the player", Close, Picks);
+	CHECK(Crowded <= Picks / 100, "%d of %d starts on top of each other", Crowded, Picks);
+	CHECK(FarSum / FMath::Max(1, FarN) > ScatterSum / FMath::Max(1, ScatterN) * 1.1, "far-side fights don't start further off (%.0f vs %.0f)", FarSum / FMath::Max(1, FarN), ScatterSum / FMath::Max(1, ScatterN));
+	CHECK(Galleries == 0 || RangedAlong > MeleeAlong * 1.15, "gallery archers aren't at the far end (%.0f vs %.0f)", RangedAlong, MeleeAlong);
+	std::printf("        %d rooms: far-side starts %.0f m off, scattered %.0f m; hiding: %.0f%% out of sight; %d galleries (archers %.0f%% further down)\n",
+		Rooms, FarSum / FMath::Max(1, FarN) / 100.0, ScatterSum / FMath::Max(1, ScatterN) / 100.0, 100.0 * HiddenPicked / FMath::Max(1, HiddenTotal),
+		Galleries, Galleries ? 100.0 * (RangedAlong / FMath::Max(1.0, MeleeAlong) - 1.0) : 0.0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// How rooms sound: bigger rooms ring longer, galleries flutter, outdoors is nearly dry.
+
+static void TestAcoustics()
+{
+	double SmallDecay = 0, HugeDecay = 0, GalleryDiff = 0, OtherDiff = 0;
+	int32 Small = 0, Huge = 0, Gal = 0, Other = 0;
+	float LastArea = 0.f, LastDecay = 0.f;
+	bool bMonotonic = true;
+	for (float M2 = 200.f; M2 <= 1500.f; M2 += 50.f)
+	{
+		FRoomShape S;
+		S.Area = M2 * 1e4f; S.Span = FMath::Sqrt(S.Area) * 1.4f; S.Width = FMath::Sqrt(S.Area); S.Length = S.Width;
+		const UDelveAudio::FAcoustics A = UDelveAudio::AcousticsFor(&S);
+		if (LastArea > 0.f && A.DecayTime < LastDecay) bMonotonic = false;
+		LastArea = S.Area; LastDecay = A.DecayTime;
+		CHECK(A.DecayTime >= 0.5f && A.DecayTime <= 3.f && A.Gain > 0.f && A.Gain < 0.6f, "%.0f m2: odd echo (%.2f s, gain %.2f)", M2, A.DecayTime, A.Gain);
+	}
+	CHECK(bMonotonic, "a bigger room echoes for less time");
+	for (int32 Seed = 1; Seed <= 30; ++Seed)
+	{
+		BuildFloorLayout(5, Seed * 911 + 3);
+		for (const FDungeonNode& Node : GGen->Nodes)
+		{
+			const FRoomShape S = FFloorPlan::Analyse(Node.Outline, Node.Soft);
+			const UDelveAudio::FAcoustics A = UDelveAudio::AcousticsFor(&S);
+			if (S.SizeClass == 0) { SmallDecay += A.DecayTime; ++Small; }
+			if (S.SizeClass == 3) { HugeDecay += A.DecayTime; ++Huge; }
+			if (S.bGallery) { GalleryDiff += A.Diffusion; ++Gal; } else { OtherDiff += A.Diffusion; ++Other; }
+		}
+	}
+	const UDelveAudio::FAcoustics Out = UDelveAudio::AcousticsFor(nullptr);
+	CHECK(Out.Gain < 0.1f, "outdoors echoes (gain %.2f)", Out.Gain);
+	CHECK(Huge == 0 || HugeDecay / Huge > SmallDecay / FMath::Max(1, Small) + 0.6, "great halls don't ring longer than small rooms");
+	CHECK(Gal == 0 || GalleryDiff / Gal < OtherDiff / FMath::Max(1, Other), "galleries don't flutter");
+	std::printf("        echo: small rooms %.2f s, great halls %.2f s; galleries flutter (diffusion %.2f vs %.2f)\n",
+		SmallDecay / FMath::Max(1, Small), HugeDecay / FMath::Max(1, Huge), GalleryDiff / FMath::Max(1, Gal), OtherDiff / FMath::Max(1, Other));
+}
+
+/** For the room previews: builds every room of one floor and writes what they built (walls, lights, props). */
+static void DumpRooms(const char* Path, int32 Floor, int32 Seed)
+{
+	BuildFloorLayout(Floor, Seed);
+	FILE* F = std::fopen(Path, "w");
+	const TArray<FDungeonNode>& N = GGen->Nodes;
+	std::fprintf(F, "{\"rooms\": [\n");
+	for (int32 i = 0; i < N.Num(); ++i)
+	{
+		ADungeonRoom* Room = new ADungeonRoom();
+		GGen->Nodes[i].Room = Room;
+		Room->Setup(GGen, i, Floor, 3, N[i].Type == ERoomType::Boss ? 0 : INDEX_NONE);
+		const FVector2D H = N[i].Heart;
+		std::fprintf(F, "%s{\"type\": %d, \"secret\": %d, \"locked\": %s, \"lock\": %d, \"heart\": [%.1f, %.1f], \"outline\": [", i ? ",\n" : "", (int)N[i].Type, (int)N[i].Secret,
+			N[i].bLocked ? "true" : "false", N[i].LockKey, H.X, H.Y);
+		for (int32 k = 0; k < N[i].Outline.Num(); ++k) std::fprintf(F, "%s[%.1f, %.1f]", k ? ", " : "", N[i].Outline[k].X, N[i].Outline[k].Y);
+		std::fprintf(F, "], \"slabs\": [");
+		bool bFirst = true;
+		for (int32 c = 0; c < Room->Slabs.Num(); ++c)
+		{
+			if (Room->SlabKeys[c].Mesh != Dungeon::CubePath) continue;   // the map draws wall boxes only
+			for (const FTransform& T : Room->Slabs[c]->Instances)
+			{
+				const FLinearColor& Col = Room->SlabKeys[c].Color;
+				std::fprintf(F, "%s[%.1f, %.1f, %.1f, %.2f, %.1f, %.1f, %.1f, %d, %d, %d, %d]", bFirst ? "" : ", ", T.T.X + H.X, T.T.Y + H.Y, T.T.Z, T.R.Yaw, T.S.X * 100, T.S.Y * 100, T.S.Z * 100,
+					Room->Slabs[c]->GetCollisionEnabled() == ECollisionEnabled::NoCollision ? 0 : 1,
+					FMath::Clamp((int)(Col.R * 255 * 1.6f), 0, 255), FMath::Clamp((int)(Col.G * 255 * 1.6f), 0, 255), FMath::Clamp((int)(Col.B * 255 * 1.6f), 0, 255));
+				bFirst = false;
+			}
+		}
+		std::fprintf(F, "], \"lights\": [");
+		for (int32 l = 0; l < Room->Lights.Num(); ++l)
+		{
+			const FVector L = Room->Lights[l]->GetRelativeLocation();
+			std::fprintf(F, "%s[%.1f, %.1f, %.1f, %d]", l ? ", " : "", L.X + H.X, L.Y + H.Y, L.Z, Room->TorchLightIndices.Contains(l) ? 1 : 0);
+		}
+		std::fprintf(F, "], \"props\": [");
+		for (int32 o = 0; o < Room->Nav.Obstacles.Num(); ++o)
+		{
+			std::fprintf(F, "%s[", o ? ", " : "");
+			for (int32 k = 0; k < Room->Nav.Obstacles[o].Num(); ++k) std::fprintf(F, "%s[%.1f, %.1f]", k ? ", " : "", Room->Nav.Obstacles[o][k].X + H.X, Room->Nav.Obstacles[o][k].Y + H.Y);
+			std::fprintf(F, "]");
+		}
+		std::fprintf(F, "], \"spots\": [");
+		for (int32 u = 0; u < Room->UsedSpots.Num(); ++u) std::fprintf(F, "%s[%.1f, %.1f]", u ? ", " : "", Room->UsedSpots[u].X + H.X, Room->UsedSpots[u].Y + H.Y);
+		std::fprintf(F, "], \"door\": [%.1f, %.1f, %.3f, %.3f], \"parent\": %d}", N[i].DoorMid.X, N[i].DoorMid.Y, N[i].DoorDir.X, N[i].DoorDir.Y, N[i].Parent);
+	}
+	std::fprintf(F, "\n]}\n");
+	std::fclose(F);
+	std::printf("wrote %s\n", Path);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The keys: eight designs, each well made (every piece a proper convex shape, about 40 cm long), and
+// different enough in silhouette to tell apart without their colours.
+
+
+static bool ConvexCCW(const TArray<FVector2D>& P)
+{
+	if (P.Num() < 3) return false;
+	double Area = 0.0;
+	for (int32 i = 0; i < P.Num(); ++i)
+	{
+		const FVector2D& A = P[i]; const FVector2D& B = P[(i + 1) % P.Num()]; const FVector2D& C = P[(i + 2) % P.Num()];
+		const double Cross = (B.X - A.X) * (C.Y - B.Y) - (B.Y - A.Y) * (C.X - B.X);
+		if (Cross < -1.0) return false;
+		Area += A.X * B.Y - B.X * A.Y;
+	}
+	return Area > 0.0;
+}
+
+static void CheckTelegraph(const FEnemyDef& Def)
+{
+	for (const FEnemyAttack& Att : Def.Attacks)
+	{
+		TArray<float> Angles;
+		for (int32 i = 0; i < Att.Count; ++i) Angles.Add(i * 360.f / FMath::Max(1, Att.Count));
+		const DelveTelegraph::FShape S = DelveTelegraph::Build(Att, Def.Radius, 15.f, Angles);
+		CHECK(!S.IsEmpty(), "%s: attack kind %d paints nothing", Def.Name.S.c_str(), (int)Att.Kind);
+		for (const TArray<FVector2D>& Piece : S.Outline)
+			CHECK(ConvexCCW(Piece), "%s: attack kind %d has a bad outline piece", Def.Name.S.c_str(), (int)Att.Kind);
+		for (const TArray<FVector2D>& Piece : S.Fill)
+			CHECK(ConvexCCW(Piece), "%s: attack kind %d has a bad fill piece", Def.Name.S.c_str(), (int)Att.Kind);
+		if (Att.Kind == EAttackKind::Melee || Att.Kind == EAttackKind::Sweep)
+		{
+			// The painted area should reach as far as the blow does, give or take the outline's rim.
+			double Far = 0.0;
+			for (const TArray<FVector2D>& Piece : S.Fill) for (const FVector2D& V : Piece) Far = FMath::Max(Far, (double)V.Size());
+			const double Want = DelveTelegraph::Reach(Att.HitRange, Def.Radius);
+			CHECK(FMath::Abs(Far - Want) < 30.0, "%s: marks reach %.0f, blow reaches %.0f", Def.Name.S.c_str(), Far, Want);
+		}
+		CHECK(S.bOnPlayer == (Att.Kind == EAttackKind::Leap || Att.Kind == EAttackKind::Blink), "%s: kind %d anchored wrong", Def.Name.S.c_str(), (int)Att.Kind);
+	}
+}
+
+static void TestTelegraphs()
+{
+	for (const FEnemyDef& Def : EnemyCatalog::Regulars()) CheckTelegraph(Def);
+	for (int32 i = 0; i < EnemyCatalog::NumBosses(); ++i) CheckTelegraph(EnemyCatalog::Boss(i));
+}
+
+static double Loudness(const TArray<int16>& Pcm)
+{
+	double Sum = 0.0;
+	for (int16 V : Pcm) Sum += double(V) * V;
+	return Pcm.Num() ? FMath::Sqrt(Sum / Pcm.Num()) : 0.0;
+}
+
+static void TestAtmosphere()
+{
+	const int32 NumThemes = EnemyCatalog::Themes().Num();
+	CHECK(NumThemes == 10, "%d themes", NumThemes);
+	std::set<int> Seen;
+	for (int32 t = 0; t < NumThemes; ++t)
+	{
+		const EAmbience A = DelveSounds::AmbienceForTheme(t);
+		CHECK(A != EAmbience::None && A != EAmbience::Num, "theme %d has no ambience", t);
+		Seen.insert((int)A);
+		const TArray<int16> Pcm = DelveSounds::RenderAmbience(A);
+		CHECK(Pcm.Num() > 22050 * 4 && Loudness(Pcm) > 150.0, "theme %d ambience is silent or short (%d samples, rms %.0f)", t, Pcm.Num(), Loudness(Pcm));
+		const ESfx Step = DelveSounds::FootstepForTheme(t);
+		for (int32 v = 0; v < DelveSounds::NumVariants(Step); ++v)
+			CHECK(Loudness(DelveSounds::Render(Step, v)) > 300.0, "theme %d footstep take %d is silent", t, v);
+	}
+	CHECK((int)Seen.size() == NumThemes, "themes share ambience loops");
+	for (ESfx S : {ESfx::WindupSwing, ESfx::WindupSlam, ESfx::WindupDraw, ESfx::WindupCast, ESfx::WindupCharge, ESfx::WindupLeap, ESfx::Glint,
+		ESfx::FootstepGravel, ESfx::FootstepSoft, ESfx::FootstepWet, ESfx::FootstepHollow})
+		for (int32 v = 0; v < DelveSounds::NumVariants(S); ++v)
+			CHECK(Loudness(DelveSounds::Render(S, v)) > 300.0, "sound %d take %d is silent", (int)S, v);
+}
+
+// Torches: a proper sconce and torch, flames that lick about their base and sparks that rise and die,
+// every room's fires animated, and the lever torch built and moving exactly like the rest.
+static void TestTorches()
+{
+	using namespace DelveProps;
+	const FStyle Style = MakeStyle(EnemyCatalog::Themes()[0]);
+	const FProp Sconce = TorchSconce(Style), Handle = TorchHandle(Style, FLinearColor(1.f, 0.6f, 0.2f));
+	int32 Living = 0, Sparks = 0, Glowing = 0;
+	for (const FPart& P : Handle.Parts) { Living += IsLivingFlame(P) ? 1 : 0; Sparks += IsSpark(P) ? 1 : 0; Glowing += P.Surface == DelveSurfaces::ESurface::Flame ? 1 : 0; }
+	CHECK(Sconce.Parts.Num() >= 6 && Handle.Parts.Num() >= 10, "a sconce (%d parts) and a torch (%d)", Sconce.Parts.Num(), Handle.Parts.Num());
+	CHECK(Living >= 4 && Sparks >= 2 && Glowing > Living, "layered flames (%d), sparks (%d) and glowing embers", Living, Sparks);
+	for (const FPart& P : Sconce.Parts) CHECK(P.Location.X >= 0.f && P.Location.X < 40.f, "the sconce stands off the wall, not in it (%.1f)", P.Location.X);
+	CHECK(DelveSurfaces::Info(DelveSurfaces::ESurface::Flame).Glow > 1.f && DelveSurfaces::Info(DelveSurfaces::ESurface::Stone).Glow == 0.f, "fire glows; stone doesn't");
+	// A flame licks about its base: the base stays put (but for a little sway) while it stretches.
+	const FTransform Rest(FRotator::ZeroRotator, FVector(0.0, 0.0, 13.0), FVector(0.11, 0.11, 0.26));
+	float MinH = 1e9f, MaxH = 0.f;
+	for (float T = 0.f; T < 3.f; T += 0.05f)
+	{
+		const FTransform A = AnimateFlame(Rest, false, 0.3f, T);
+		const float H = (float)A.GetScale3D().Z * 100.f;
+		MinH = std::min(MinH, H); MaxH = std::max(MaxH, H);
+		CHECK(FMath::Abs((A.GetLocation().Z - H * 0.5f) - 0.0) < 0.01, "a flame's base stays on the torch");
+	}
+	CHECK(MaxH > MinH * 1.25f, "flames stretch and shrink (%.1f to %.1f cm)", MinH, MaxH);
+	const FTransform Spark(FRotator::ZeroRotator, FVector(0.0, 0.0, 30.0), FVector(0.018, 0.018, 0.018));
+	const FTransform Early = AnimateFlame(Spark, true, 0.f, 0.1f), Late = AnimateFlame(Spark, true, 0.f, 1.2f);
+	CHECK(Late.GetLocation().Z > Early.GetLocation().Z + 20.0 && Late.GetScale3D().X < Early.GetScale3D().X, "sparks rise and die away");
+	// Rooms animate their fires; the lever torch is built and moves like any torch.
+	int32 Rooms = 0, WithFlames = 0;
+	BuildFloorLayout(5, 4242);
+	for (int32 i = 0; i < GGen->Nodes.Num(); ++i)
+	{
+		ADungeonRoom* Room = new ADungeonRoom();
+		GGen->Nodes[i].Room = Room;
+		Room->Setup(GGen, i, 5, i % 10, GGen->Nodes[i].Type == ERoomType::Boss ? 0 : INDEX_NONE);
+		++Rooms;
+		WithFlames += (Room->TorchLightIndices.Num() == 0 || Room->Flames.Num() >= Room->TorchLightIndices.Num() * 4) ? 1 : 0;
+		const int32 Before = Room->Flames.Num() ? Room->Slabs[Room->Flames[0].Slab]->Instances[Room->Flames[0].Instance].S.Z * 1000 : 0;
+		(void)Before;
+	}
+	CHECK(WithFlames == Rooms, "every torch's flames are animated (%d of %d rooms)", WithFlames, Rooms);
+	ADungeonInteractable* Lever = new ADungeonInteractable();
+	Lever->Configure(nullptr, 0, false, false, FLinearColor(1.f, 0.5f, 0.2f));
+	Lever->Init(EInteractKind::LeverTorch, TEXT("Torch"), 170.f, true);
+	CHECK(Lever->Parts.Num() == Sconce.Parts.Num() + Handle.Parts.Num(), "the lever torch has a wall torch's pieces (%d vs %d)", Lever->Parts.Num(), Sconce.Parts.Num() + Handle.Parts.Num());
+	CHECK(Lever->FlameParts.Num() == Living, "and its flames move too (%d of %d)", Lever->FlameParts.Num(), Living);
+	CHECK(Lever->TorchBase == 380.f, "and its light is as bright as a torch's");
+}
+
+// Wear: every theme ages in its own way, the secret wall's hairline cracks stay the only cracks on a wall
+// (nothing is laid on or near it), and the floor's stains keep off the rune plates.
+static void TestWear()
+{
+	using namespace DelveProps;
+	const FLinearColor Blood = Dungeon::Opaque(FLinearColor(0.085f, 0.022f, 0.016f));
+	std::map<std::string, int> Moss, Damp, Bloods, Rime;
+	int32 NearSecret = 0, OnRunes = 0, Rooms = 0, SecretRooms = 0, BannerClash = 0, Banners = 0, FlagsByRunes = 0, OnFlats = 0;
+	for (int32 ThemeIndex = 0; ThemeIndex < EnemyCatalog::Themes().Num(); ++ThemeIndex)
+	{
+		const FDungeonTheme& T = EnemyCatalog::Themes()[ThemeIndex];
+		const FStyle Style = MakeStyle(T);
+		const FLinearColor GrimeC = Grime(Style), MossC = Dungeon::Opaque(Style.Plant * 0.6f);
+		const FLinearColor RimeC = Dungeon::Opaque(FMath::Lerp(Style.Stone, FLinearColor(0.85f, 0.92f, 1.f), 0.35f));
+		for (int32 Seed = 1; Seed <= 4; ++Seed)
+		{
+			BuildFloorLayout(3 + Seed * 2, Seed * 131 + ThemeIndex * 17);
+			for (int32 i = 0; i < GGen->Nodes.Num(); ++i)
+			{
+				ADungeonRoom* Room = new ADungeonRoom();
+				GGen->Nodes[i].Room = Room;
+				Room->Setup(GGen, i, 3 + Seed * 2, ThemeIndex, GGen->Nodes[i].Type == ERoomType::Boss ? 0 : INDEX_NONE);
+				++Rooms;
+				SecretRooms += Room->bHasSecretGap ? 1 : 0;
+				// Banners hang clear of where the ceiling's ribs and struts come down to the walls.
+				for (const FVector2D& B : Room->BannerSpots)
+					for (const FVector2D& Foot : Room->CeilingFeet) BannerClash += FVector2D::Distance(B, Foot) <= 125.0 ? 1 : 0;
+				Banners += Room->BannerSpots.Num();
+				// No flagstone by the rune plates (a lighter one there would pass for a plate).
+				for (int32 k = 0; k < Room->SlabKeys.Num(); ++k)
+					if (Room->Secret == ESecretKind::RunePlates && Room->SlabKeys[k].Surface == Room->FloorSurface)
+						for (const FTransform& X : Room->Slabs[k]->Instances)
+							FlagsByRunes += (FMath::Abs(X.T.Z - 0.6) < 0.01 && FMath::Abs(X.S.Z - 0.012) < 1e-4 && FVector2D(X.T.X, X.T.Y).Size() < 600.0 + X.S.X * 50.0) ? 1 : 0;
+				for (int32 k = 0; k < Room->SlabKeys.Num(); ++k)
+				{
+					const FLinearColor C = Room->SlabKeys[k].Color;
+					const bool bGrime = C.Equals(GrimeC), bMoss = C.Equals(MossC), bBlood = C.Equals(Blood), bRime = C.Equals(RimeC) && Room->SlabKeys[k].Surface == DelveSurfaces::ESurface::Plain;
+					const int32 Count = Room->Slabs[k]->GetInstanceCount();
+					Damp[T.Name.S] += bGrime ? Count : 0;
+					Moss[T.Name.S] += bMoss ? Count : 0;
+					Bloods[T.Name.S] += bBlood ? Count : 0;
+					Rime[T.Name.S] += bRime ? Count : 0;
+					if (!(bGrime || bMoss || bBlood)) continue;
+					for (const FTransform& X : Room->Slabs[k]->Instances)
+					{
+						const FVector2D P(X.T.X, X.T.Y);
+						if (Room->bHasSecretGap)
+						{
+							const FVector2D AB = Room->SecretB - Room->SecretA;
+							const double U = FMath::Clamp(((P - Room->SecretA).X * AB.X + (P - Room->SecretA).Y * AB.Y) / FMath::Max(1.0, AB.X * AB.X + AB.Y * AB.Y), 0.0, 1.0);
+							NearSecret += FVector2D::Distance(P, Room->SecretA + AB * U) < 120.0 ? 1 : 0;
+						}
+						OnRunes += (Room->Secret == ESecretKind::RunePlates && bBlood && P.Size() < 600.0) ? 1 : 0;
+						// Stains and cracks on the floor keep off rugs, puddles and ritual circles.
+						if ((bBlood || bGrime) && X.T.Z < 2.5)
+							for (const FVector& F : Room->FlatSpots) OnFlats += FVector2D::Distance(P, FVector2D(F.X, F.Y)) < F.Z ? 1 : 0;
+					}
+				}
+			}
+		}
+	}
+	CHECK(SecretRooms > 5, "secret walls were tried (%d)", SecretRooms);
+	CHECK(NearSecret == 0, "%d marks of wear on or by a secret wall (its cracks must stand out)", NearSecret);
+	CHECK(OnRunes == 0, "%d bloodstains over rune plates", OnRunes);
+	CHECK(Banners > 20 && BannerClash == 0, "%d of %d banners where a rib or strut comes down", BannerClash, Banners);
+	CHECK(FlagsByRunes == 0, "%d flagstones among the rune plates", FlagsByRunes);
+	CHECK(OnFlats == 0, "%d stains or cracks on a rug, puddle or ritual circle", OnFlats);
+	CHECK(Moss["Overgrown Halls"] > 50 && Moss["Fungal Caverns"] > 50 && Moss["Flooded Ruins"] > 30, "moss in the overgrown halls, fungal caves and flooded ruins (%d, %d, %d)", Moss["Overgrown Halls"], Moss["Fungal Caverns"], Moss["Flooded Ruins"]);
+	CHECK(Moss["Ember Forge"] == 0 && Moss["Frost Hollows"] == 0, "no moss in the forge or the frost");
+	CHECK(Rime["Frost Hollows"] > 20, "seeping water freezes in the frost (%d)", Rime["Frost Hollows"]);
+	CHECK(Bloods["Cultist Sanctum"] > Bloods["Fungal Caverns"], "more blood in the sanctum than the fungal caves (%d vs %d)", Bloods["Cultist Sanctum"], Bloods["Fungal Caverns"]);
+	CHECK(Damp["Flooded Ruins"] > Damp["Ember Forge"], "the flooded ruins are damper than the forge (%d vs %d)", Damp["Flooded Ruins"], Damp["Ember Forge"]);
+	// Wall pieces of wear keep to the wall face (no cracks among them: the walls' only cracks are the secret's).
+	const FStyle S0 = MakeStyle(EnemyCatalog::Themes()[0]);
+	for (const FProp& P : { DampPatch(S0, 200.f, true), Seep(S0, Dungeon::WallHeight, false), MissingStones(S0, Dungeon::WallHeight) })
+		for (const FPart& Part : P.Parts) CHECK(Part.Location.X > 0.f && Part.Location.Z < Dungeon::WallHeight, "a mark of wear inside the wall or above it");
+	// ...and round the plinth at its foot: nothing buried in it, so the moss and the damp show.
+	for (int32 Rep = 0; Rep < 40; ++Rep)
+		for (const FProp& P : { DampPatch(S0, 200.f, true), Seep(S0, Dungeon::WallHeight, Rep % 2 == 0), MissingStones(S0, Dungeon::WallHeight) })
+			for (const FPart& Part : P.Parts)
+			{
+				const FVector Lo = Part.Location - Part.Size * 0.5f, Hi = Part.Location + Part.Size * 0.5f;
+				const bool bBuried = Hi.X < PlinthDepth + 0.5f && Hi.Z < PlinthTop + 0.5f;
+				CHECK(!bBuried, "a mark of wear hidden inside the plinth (at %.0f, %.0f)", Part.Location.X, Part.Location.Z);
+				if (Part.Shape == EShape::Cube && Lo.X < PlinthDepth && Part.Size.X < 1.f) CHECK(Lo.Z > PlinthTop - 0.5f, "a stain on the wall running down behind the plinth");
+			}
+	// Water and paint on the floor lie over the flagstones (whose tops are at 1.2).
+	for (const EKind K : { EKind::Puddle, EKind::RitualCircle })
+		for (const FPart& Part : Make(K, S0).Parts)
+			if (Part.Size.Z < 2.f) CHECK(Part.Location.Z + Part.Size.Z * 0.5f > 1.5f, "a %s under the flagstones (top %.2f)", K == EKind::Puddle ? "puddle" : "ritual circle", Part.Location.Z + Part.Size.Z * 0.5f);
+	std::printf("        %d rooms; blood in the sanctum %d, moss in the overgrown halls %d, rime in the frost %d\n", Rooms, Bloods["Cultist Sanctum"], Moss["Overgrown Halls"], Rime["Frost Hollows"]);
+}
+
+// Town sounds: the smithy, the inn and the dock each loop seamlessly where they belong, and fade in town only.
+static void TestTownSounds()
+{
+	const TArray<FDelveSpot> Spots = ADelveTown::SoundSpots();
+	CHECK(Spots.Num() == 3, "three places make their own sounds (%d)", Spots.Num());
+	std::set<int> Tracks;
+	for (const FDelveSpot& S : Spots)
+	{
+		Tracks.insert((int)S.Track);
+		CHECK(FVector2D(S.Location.X, S.Location.Y).Size() < 5200.0, "track %d plays off the island", (int)S.Track);
+		CHECK(S.Radius >= 1200.f && S.Radius <= 3000.f && S.Volume > 0.f, "track %d: reach %.0f", (int)S.Track, S.Radius);
+		const TArray<int16> Pcm = DelveSounds::RenderAmbience(S.Track);
+		CHECK(Pcm.Num() >= 22050 * 15 && Loudness(Pcm) > 400.0, "track %d is silent or short (%d samples, rms %.0f)", (int)S.Track, Pcm.Num(), Loudness(Pcm));
+		// Seamless: the end runs into the start without a jump.
+		int32 Jump = 0;
+		if (Pcm.Num() > 1) Jump = std::abs((int32)Pcm[0] - (int32)Pcm[Pcm.Num() - 1]);
+		CHECK(Jump < 3000, "track %d clicks where it loops (%d)", (int)S.Track, Jump);
+		// Busy: something happens throughout (no long dead stretches) - count the loud half-seconds.
+		int32 Lively = 0, Halves = 0;
+		for (int32 i = 0; i + 11025 <= Pcm.Num(); i += 11025, ++Halves)
+		{
+			double E = 0.0;
+			for (int32 k = i; k < i + 11025; ++k) E += (double)Pcm[k] * Pcm[k];
+			Lively += std::sqrt(E / 11025.0) > 250.0 ? 1 : 0;
+		}
+		CHECK(Lively * 10 >= Halves * 9, "track %d goes quiet too often (%d of %d half-seconds)", (int)S.Track, Lively, Halves);
+	}
+	CHECK(Tracks.count((int)EAmbience::TownForge) && Tracks.count((int)EAmbience::TownInn) && Tracks.count((int)EAmbience::TownDock), "the forge, the inn and the dock");
+	auto Near = [&](EAmbience T, const FVector& P, double Reach)
+	{
+		for (const FDelveSpot& S : Spots) if (S.Track == T) return FVector::Dist2D(S.Location, P) < Reach;
+		return false;
+	};
+	CHECK(Near(EAmbience::TownForge, FVector(-2100.f, -1300.f, 0.f), 500.0) && Near(EAmbience::TownInn, FVector(0.f, -2400.f, 0.f), 600.0) && Near(EAmbience::TownDock, FVector(-5000.f, 0.f, 0.f), 600.0),
+		"each sound plays at its place");
+	// The fall-off: full volume close by, gone at the reach, muffled on the way.
+	USoundAttenuation* A = new USoundAttenuation();
+	UDelveAudio::ConfigureSpotAttenuation(A, 2000.f);
+	CHECK(A->Attenuation.bSpatialize && A->Attenuation.AttenuationShapeExtents.X + A->Attenuation.FalloffDistance == 2000.f, "a place sound fades out at its reach");
+	CHECK(A->Attenuation.bAttenuateWithLPF && A->Attenuation.LPFFrequencyAtMax < 3000.f, "and muffles as it fades");
+}
+
+static void TestMoves()
+{
+	const EItemType Weapons[] = { EItemType::ShortSword, EItemType::Longsword, EItemType::TwoHandedSword, EItemType::BattleAxe, EItemType::Halberd,
+		EItemType::Mace, EItemType::Warhammer, EItemType::TwoHandedWarhammer, EItemType::Trident };
+	const float BaseDps = (1.f + 1.f + 1.6f) / (0.55f + 0.55f + 0.75f);     // the old shared combo
+	const float BaseStamina = (10.f + 10.f + 14.f) / (0.55f + 0.55f + 0.75f);
+	std::set<std::string> Heavies;
+	for (EItemType W : Weapons)
+	{
+		const FMoveSet& Set = DelveMoves::ForWeapon(W);
+		const std::string WName = FString(Dungeon::TypeInfo(W).Name).S;
+		CHECK(Set.Light.Num() >= 2 && Set.Light.Num() <= 4, "%s: %d moves in the combo", WName.c_str(), Set.Light.Num());
+		TArray<FWeaponMove> All = Set.Light;
+		All.Add(Set.Heavy);
+		for (const FWeaponMove& M : All)
+		{
+			CHECK(0.f < M.ActiveStart && M.ActiveStart < M.ActiveEnd && M.ActiveEnd < M.Duration, "%s %s: bad timing", WName.c_str(), FString(M.Name).S.c_str());
+			CHECK(M.Hits >= 1 && M.Hits <= 3 && M.DamageMult > 0.f && M.StaminaCost > 0.f && M.Reach > 0.f && M.HalfArc > 0.f, "%s %s: bad numbers", WName.c_str(), FString(M.Name).S.c_str());
+			CHECK(M.Lunge == 0.f || (M.GetLungeStart() < M.ActiveEnd && M.Lunge <= 400.f), "%s %s: bad lunge", WName.c_str(), FString(M.Name).S.c_str());
+		}
+		// Keep the balance work valid: every combo deals about what the old one did, for about the same stamina.
+		const float Dps = DelveMoves::ComboDamagePerSecond(Set);
+		const float Stam = DelveMoves::ComboStaminaPerSecond(Set);
+		CHECK(FMath::Abs(Dps / BaseDps - 1.f) < 0.12f, "%s: combo damage %.2f/s vs %.2f/s", WName.c_str(), Dps, BaseDps);
+		CHECK(FMath::Abs(Stam / BaseStamina - 1.f) < 0.15f, "%s: combo stamina %.1f/s vs %.1f/s", WName.c_str(), Stam, BaseStamina);
+		// The heavy is worth its cost: well above an average light hit, and dearer.
+		float LightAvg = 0.f, LightCost = 0.f;
+		for (const FWeaponMove& M : Set.Light) { LightAvg += M.DamageMult * M.Hits / Set.Light.Num(); LightCost += M.StaminaCost / Set.Light.Num(); }
+		CHECK(Set.Heavy.DamageMult * Set.Heavy.Hits >= 1.7f * LightAvg && Set.Heavy.StaminaCost > LightCost * 1.5f, "%s: heavy too weak or too cheap", WName.c_str());
+		Heavies.insert(FString(Set.Heavy.Name).S);
+		// Scaling by the weapon's handling.
+		const FWeaponProfile Prof = Dungeon::WeaponProfile(W);
+		const FWeaponMove Sc = DelveMoves::Scaled(Set.Light[0], Prof, 1.f, 1.f);
+		CHECK(FMath::IsNearlyEqual(Sc.Duration, Set.Light[0].Duration / Prof.Speed, 0.001f) && FMath::IsNearlyEqual(Sc.Reach, Set.Light[0].Reach * Prof.Reach, 0.01f), "%s: scaling", WName.c_str());
+	}
+	CHECK((int)Heavies.size() == 9, "heavy attacks share names (%d distinct)", (int)Heavies.size());
+
+	// Shapes.
+	const FVector2D O(0.f, 0.f), F(1.f, 0.f);
+	FWeaponMove Arc; Arc.Shape = EMoveShape::Arc; Arc.Reach = 200.f; Arc.HalfArc = 60.f;
+	CHECK(DelveMoves::InShape(Arc, O, F, FVector2D(150.f, 50.f), 30.f), "arc: in front");
+	CHECK(!DelveMoves::InShape(Arc, O, F, FVector2D(-150.f, 0.f), 30.f), "arc: behind");
+	CHECK(!DelveMoves::InShape(Arc, O, F, FVector2D(300.f, 0.f), 30.f), "arc: too far");
+	FWeaponMove Line = Arc; Line.Shape = EMoveShape::Line; Line.HalfArc = 40.f; Line.Reach = 300.f;
+	CHECK(DelveMoves::InShape(Line, O, F, FVector2D(280.f, 50.f), 30.f), "line: along");
+	CHECK(!DelveMoves::InShape(Line, O, F, FVector2D(100.f, 120.f), 30.f), "line: off to the side");
+	CHECK(!DelveMoves::InShape(Line, O, F, FVector2D(-100.f, 0.f), 30.f), "line: behind");
+	FWeaponMove Spin = Arc; Spin.Shape = EMoveShape::Spin;
+	CHECK(DelveMoves::InShape(Spin, O, F, FVector2D(-150.f, 20.f), 30.f), "spin: behind");
+	FWeaponMove Slam = Arc; Slam.Shape = EMoveShape::Slam; Slam.Reach = 150.f; Slam.HalfArc = 200.f;
+	CHECK(DelveMoves::InShape(Slam, O, F, FVector2D(150.f, 220.f), 30.f), "slam: around the impact");
+	CHECK(!DelveMoves::InShape(Slam, O, F, FVector2D(-150.f, -200.f), 30.f), "slam: far from the impact");
+	FWeaponMove Flurry = Line; Flurry.ActiveStart = 0.2f; Flurry.ActiveEnd = 0.8f; Flurry.Hits = 3;
+	CHECK(DelveMoves::HitWindow(Flurry, 0.1f) == INDEX_NONE && DelveMoves::HitWindow(Flurry, 0.25f) == 0 && DelveMoves::HitWindow(Flurry, 0.5f) == 1 && DelveMoves::HitWindow(Flurry, 0.8f) == 2, "hit windows");
+}
+
+static void TestElements()
+{
+	using namespace DelveElements;
+	FTargetState Dry;
+	FTargetState Wet; Wet.bWet = true;
+	FTargetState Chilled; Chilled.bChilled = true;
+	FTargetState Burning; Burning.bBurning = true;
+	FTargetState Venom; Venom.PoisonStacks = 3;
+	FTargetState OneDose; OneDose.PoisonStacks = 1;
+	FTargetState Cut; Cut.bBleeding = true;
+	FTargetState Frozen; Frozen.bFrozen = true; Frozen.bWet = true;
+	FTargetState Thawed = Wet; Thawed.bCanFreeze = false;
+	FTargetState WetChilled = Wet; WetChilled.bChilled = true;
+
+	CHECK(Find(EEnchant::Fire, Chilled) == EElementCombo::Steam, "fire on chill: steam");
+	CHECK(Find(EEnchant::Ice, Burning) == EElementCombo::Steam, "frost on fire: steam");
+	CHECK(Find(EEnchant::Fire, WetChilled) == EElementCombo::Steam, "steam beats douse");
+	CHECK(Find(EEnchant::Fire, Frozen) == EElementCombo::Steam, "fire thaws the frozen with steam");
+	CHECK(Find(EEnchant::Ice, Wet) == EElementCombo::Freeze, "frost on wet: freeze");
+	CHECK(Find(EEnchant::Ice, Thawed) == EElementCombo::None, "no refreezing straight after a thaw");
+	CHECK(Find(EEnchant::Ice, Frozen) == EElementCombo::None, "already frozen");
+	CHECK(Find(EEnchant::Lightning, Wet) == EElementCombo::Conduct, "lightning on wet: conduct");
+	CHECK(Find(EEnchant::Lightning, Dry) == EElementCombo::None, "lightning on dry: nothing");
+	CHECK(Find(EEnchant::Fire, Wet) == EElementCombo::Douse, "fire on wet: douse");
+	CHECK(Find(EEnchant::Fire, Venom) == EElementCombo::Flare, "fire on venom: flare");
+	CHECK(Find(EEnchant::Fire, OneDose) == EElementCombo::None, "one dose isn't enough to flare");
+	CHECK(Find(EEnchant::Fire, Cut) == EElementCombo::Cauterise, "fire on a wound: cauterise");
+	CHECK(Find(EEnchant::Fire, Dry) == EElementCombo::None && Find(EEnchant::None, Chilled) == EElementCombo::None, "nothing to react with");
+	for (EEnchant E : { EEnchant::Poison, EEnchant::Bloody, EEnchant::Vampiric, EEnchant::Light })
+		CHECK(Find(E, Wet) == EElementCombo::None && Find(E, Burning) == EElementCombo::None && Find(E, Chilled) == EElementCombo::None, "element %d reacts", (int)E);
+	CHECK(Shatters(true, Frozen) && !Shatters(false, Frozen) && !Shatters(true, Wet), "shatter needs a heavy blow on ice");
+	CHECK(FromElement(EElement::Fire) == EEnchant::Fire && FromElement(EElement::Ice) == EEnchant::Ice && FromElement(EElement::Lightning) == EEnchant::Lightning
+		&& FromElement(EElement::Blood) == EEnchant::Bloody && FromElement(EElement::Shadow) == EEnchant::None, "monster elements");
+	CHECK(!KeepsStatus(EElementCombo::Steam) && !KeepsStatus(EElementCombo::Douse) && KeepsStatus(EElementCombo::Flare) && KeepsStatus(EElementCombo::Conduct), "which reactions keep the status");
+	for (int c = 1; c <= (int)EElementCombo::Douse; ++c)
+	{
+		CHECK(FString(Callout((EElementCombo)c)).Len() > 0 && FString(Describe((EElementCombo)c)).Len() > 10, "combo %d unnamed", c);
+		CHECK(Loudness(DelveSounds::Render(Delve::ComboSound((EElementCombo)c), 0)) > 300.0, "combo %d silent", c);
+	}
+	CHECK(EnemyCatalog::Themes()[5].Name.S.find("Flooded") != std::string::npos && IsFloodedTheme(5) && !IsFloodedTheme(4), "flooded theme index");
+	CHECK(EnemyCatalog::Regular(EnemyCatalog::BogCorpse).bWet && !EnemyCatalog::Regular(EnemyCatalog::Skeleton).bWet, "wet bodies");
+}
+
+static void TestTrade()
+{
+	// The schedule: every 3-5 floors early on, stretching deeper down.
+	for (int32 i = 0; i <= 100; ++i)
+	{
+		const float R = i / 100.f;
+		const int32 Early = DelveTrade::FloorsUntilNext(1, R);
+		CHECK(Early >= 3 && Early <= 5, "floor 1 gap %d", Early);
+		CHECK(DelveTrade::FirstFloor(R) >= 3 && DelveTrade::FirstFloor(R) <= 5, "first trader floor %d", DelveTrade::FirstFloor(R));
+		int32 Last = 0;
+		for (int32 F : { 1, 10, 31, 61, 100, 200 })
+		{
+			const int32 Gap = DelveTrade::FloorsUntilNext(F, R);
+			CHECK(Gap >= Last, "gap shrank going deeper (floor %d: %d < %d)", F, Gap, Last);
+			Last = Gap;
+		}
+		const int32 Deep = DelveTrade::FloorsUntilNext(31, R);
+		CHECK(Deep >= 6 && Deep <= 10, "floor 31 gap %d", Deep);
+		const int32 Stock = DelveTrade::RollStock(R);
+		CHECK(Stock >= 2 && Stock <= 4, "stock %d", Stock);
+	}
+	CHECK(DelveTrade::FloorsUntilNext(1, 0.f) == 3 && DelveTrade::FloorsUntilNext(1, 1.f) == 5, "gap ends");
+	// Over a long expedition, traders thin out with depth.
+	FRandomStream Rng(77);
+	int32 Shallow = 0, Deeper = 0, Trials = 400;
+	for (int32 t = 0; t < Trials; ++t)
+	{
+		for (int32 F = DelveTrade::FirstFloor(Rng.FRand()); F <= 150; F += DelveTrade::FloorsUntilNext(F, Rng.FRand()))
+		{
+			Shallow += F <= 30 ? 1 : 0;
+			Deeper += F > 120 && F <= 150 ? 1 : 0;
+		}
+	}
+	CHECK(Shallow > Deeper * 3, "traders don't thin out (%d shallow vs %d deep)", Shallow, Deeper);
+	CHECK(Shallow / (float)Trials > 5.5f && Shallow / (float)Trials < 8.5f, "%.1f traders in the first 30 floors", Shallow / (float)Trials);
+	// Prices.
+	CHECK(DelveTrade::DraughtPrice(20) == 30 && DelveTrade::DraughtPrice(21) == 32, "draught markup");
+	CHECK(DelveTrade::SellPrice(100) == 50 && DelveTrade::SellPrice(1) == 1 && DelveTrade::SellPrice(0) == 0, "half price");
+
+	// Placement: asked for, a floor gets exactly one camp, in a safe keyless room; otherwise none.
+	for (int32 Seed = 0; Seed < 300; ++Seed)
+	{
+		GGen = GGen ? GGen : new ADungeonGenerator();
+		GGen->SetWantTrader(Seed % 3 != 0);
+		BuildFloorLayout(1 + Seed % 60, 9000 + Seed);
+		int32 Camps = 0;
+		for (int32 i = 0; i < GGen->Nodes.Num(); ++i)
+		{
+			if (GGen->Nodes[i].Type == ERoomType::Trader)
+			{
+				++Camps;
+				CHECK(i != 0 && GGen->Nodes[i].Keys.Num() == 0, "seed %d: trader camp in room %d (start or holds keys)", Seed, i);
+			}
+		}
+		CHECK(Camps == (Seed % 3 != 0 ? 1 : 0), "seed %d: %d trader camps", Seed, Camps);
+		CHECK(GGen->HasTrader() == (Camps > 0), "HasTrader");
+	}
+	GGen->SetWantTrader(false);
+}
+
+static void TestIcons()
+{
+	std::set<std::string> Shapes;
+	for (int32 t = 1; t <= (int32)EItemType::Backpack; ++t)
+	{
+		const EItemType Type = (EItemType)t;
+		const std::string Name = FString(Dungeon::TypeInfo(Type).Name).S;
+		std::string Key;
+		for (int32 Variant = 1; Variant >= 0; --Variant)
+		{
+		const TArray<FIconPiece>& Pieces = DelveIcons::ForType(Type, Variant == 1);
+		CHECK(Pieces.Num() >= 3, "%s: icon has %d pieces", Name.c_str(), Pieces.Num());
+		bool bHasMetal = false;
+		Key.clear();
+		for (const FIconPiece& Piece : Pieces)
+		{
+			bHasMetal |= Piece.Mat == EIconMat::Metal || Piece.Mat == EIconMat::Hide || Piece.Mat == EIconMat::Mail;
+			if (Piece.Shape == EIconShape::Poly || Piece.Shape == EIconShape::Stroke)
+			{
+				CHECK(Piece.Points.Num() >= (Piece.Shape == EIconShape::Poly ? 3 : 2), "%s: shape with %d points", Name.c_str(), Piece.Points.Num());
+				CHECK(Piece.Shape == EIconShape::Poly || Piece.Radii.Num() == Piece.Points.Num(), "%s: stroke radii don't match its points", Name.c_str());
+				for (const FVector2D& A : Piece.Points)
+				{
+					CHECK(A.X >= -2.0 && A.X <= 102.0 && A.Y >= -2.0 && A.Y <= 102.0, "%s: point (%.1f, %.1f) outside the box", Name.c_str(), A.X, A.Y);
+				}
+				for (float Rr : Piece.Radii)
+				{
+					CHECK(Rr >= 0.f && Rr < 12.f, "%s: stroke radius %.1f", Name.c_str(), Rr);
+				}
+			}
+			else
+			{
+				CHECK(Piece.R0 > 0.f && (Piece.Shape != EIconShape::Annulus || Piece.R1 > Piece.R0), "%s: bad radius", Name.c_str());
+			}
+			char Buf[64];
+			std::snprintf(Buf, sizeof Buf, "%d%d:%.0f,%.0f;", (int)Piece.Shape, (int)Piece.Mat, Piece.Shape == EIconShape::Poly ? Piece.Points[0].X : Piece.A.X, Piece.Shape == EIconShape::Poly ? Piece.Points[0].Y : Piece.A.Y);
+			Key += Buf;
+		}
+		CHECK(bHasMetal, "%s: nothing in the tier colour", Name.c_str());
+		}
+		Shapes.insert(Key);
+
+		// Painted: a visible, mostly opaque picture in the middle, transparent corners, not one flat colour.
+		for (int32 Tier : { 0, 4, 7, 10 })
+		{
+			DelveIcons::FPaintInput In;
+			In.Type = Type;
+			In.TierColor = Dungeon::TierColor(Tier);
+			In.bLeather = Dungeon::TypeInfo(Type).bHide && (Tier == 0 || Tier == Dungeon::DragonTier);
+			TArray<uint8> Px;
+			DelveIcons::Paint(In, 48, Px);
+			CHECK(Px.Num() == 48 * 48 * 4, "%s: painted %d bytes", Name.c_str(), Px.Num());
+			int32 Opaque = 0, MinL = 255, MaxL = 0;
+			for (int32 i = 0; i < 48 * 48; ++i)
+			{
+				if (Px[i * 4 + 3] > 200)
+				{
+					++Opaque;
+					const int32 L = (Px[i * 4] + Px[i * 4 + 1] * 2 + Px[i * 4 + 2]) / 4;
+					MinL = FMath::Min(MinL, L);
+					MaxL = FMath::Max(MaxL, L);
+				}
+			}
+			CHECK(Opaque > 48 * 48 / 12, "%s tier %d: only %d opaque pixels", Name.c_str(), Tier, Opaque);
+			CHECK(Px[3] == 0 && Px[(48 * 48 - 1) * 4 + 3] < 140, "%s tier %d: corners not clear", Name.c_str(), Tier);
+			CHECK(MaxL - MinL > 60, "%s tier %d: flat shading (%d..%d)", Name.c_str(), Tier, MinL, MaxL);
+		}
+	}
+	CHECK((int)Shapes.size() == (int)EItemType::Backpack, "item icons repeat (%d distinct)", (int)Shapes.size());
+	CHECK(DelveIcons::ForType(EItemType::None).Num() == 0, "an empty slot draws no icon");
+}
+
+static void TestWeaponSounds()
+{
+	const EItemType Weapons[] = { EItemType::ShortSword, EItemType::Longsword, EItemType::TwoHandedSword, EItemType::BattleAxe, EItemType::Halberd,
+		EItemType::Mace, EItemType::Warhammer, EItemType::TwoHandedWarhammer, EItemType::Trident };
+	std::set<int> Used;
+	for (EItemType W : Weapons)
+	{
+		const FMoveSet& Set = DelveMoves::ForWeapon(W);
+		TArray<FWeaponMove> All = Set.Light;
+		All.Add(Set.Heavy);
+		for (int32 i = 0; i < All.Num(); ++i)
+		{
+			const bool bHeavy = i == All.Num() - 1;
+			const ESfx Swing = Delve::WeaponSwingSound(W, All[i], bHeavy);
+			const ESfx Hit = Delve::WeaponHitSound(W, All[i]);
+			CHECK(Swing != ESfx::Swing && Swing != ESfx::SwingHeavy && Swing != ESfx::Num, "weapon %d move %d uses the plain swing", (int)W, i);
+			CHECK(Hit != ESfx::Num, "weapon %d move %d has no hit layer", (int)W, i);
+			if (All[i].Spin > 0.f) CHECK(Swing == ESfx::SwingSpin, "spins whirl");
+			if (All[i].IsStab()) CHECK(Swing == ESfx::SwingThrust && Hit == ESfx::HitPierce, "stabs hiss and pierce");
+			Used.insert((int)Swing);
+			Used.insert((int)Hit);
+		}
+	}
+	CHECK(Delve::WeaponSwingSound(EItemType::Mace, DelveMoves::ForWeapon(EItemType::Mace).Light[0], false) != Delve::WeaponSwingSound(EItemType::Longsword, DelveMoves::ForWeapon(EItemType::Longsword).Light[0], false), "a mace and a sword sound alike");
+	CHECK(Delve::WeaponHitSound(EItemType::Warhammer, DelveMoves::ForWeapon(EItemType::Warhammer).Light[0]) == ESfx::HitBlunt, "hammers thud");
+	CHECK(Delve::WeaponHitSound(EItemType::None, DelveMoves::ForWeapon(EItemType::None).Light[0]) == ESfx::Num, "fists add no weapon layer");
+	CHECK((int)Used.size() >= 8, "only %d different weapon sounds in use", (int)Used.size());
+	for (ESfx S : { ESfx::SwingBlade, ESfx::SwingBladeHeavy, ESfx::SwingAxe, ESfx::SwingBlunt, ESfx::SwingBluntHeavy, ESfx::SwingThrust, ESfx::SwingSpin, ESfx::SwingRush, ESfx::ImpactSlam, ESfx::HitBlade, ESfx::HitBlunt, ESfx::HitPierce })
+		for (int32 v = 0; v < DelveSounds::NumVariants(S); ++v)
+			CHECK(Loudness(DelveSounds::Render(S, v)) > 300.0, "sound %d take %d is silent", (int)S, v);
+}
+
+static void TestReactiveMusic()
+{
+	// Every layer is exactly as long as the music under it, so they stay in step forever.
+	for (EMusic Base : { EMusic::Dungeon, EMusic::Boss })
+	{
+		const int32 BaseLen = DelveSounds::RenderMusic(Base).Num();
+		for (int32 Layer = 1; Layer <= 3; ++Layer)
+		{
+			const EMusic Over = UDelveAudio::LayerFor(Base, Layer);
+			if (Over == EMusic::None) continue;
+			const TArray<int16> Pcm = DelveSounds::RenderMusic(Over);
+			CHECK(Pcm.Num() == BaseLen, "layer %d over music %d is %d samples, the music %d", Layer, (int)Base, Pcm.Num(), BaseLen);
+			CHECK(Loudness(Pcm) > 400.0, "layer %d over music %d is silent", Layer, (int)Base);
+		}
+	}
+	CHECK(UDelveAudio::LayerFor(EMusic::Dungeon, 1) == EMusic::DungeonTension && UDelveAudio::LayerFor(EMusic::Dungeon, 2) == EMusic::DungeonCombat
+		&& UDelveAudio::LayerFor(EMusic::Dungeon, 3) == EMusic::DungeonDanger, "dungeon layers");
+	CHECK(UDelveAudio::LayerFor(EMusic::Boss, 1) == EMusic::None && UDelveAudio::LayerFor(EMusic::Boss, 3) == EMusic::BossDanger, "boss layers");
+	CHECK(UDelveAudio::LayerFor(EMusic::Town, 2) == EMusic::None, "town has no fight layers");
+	CHECK(Loudness(DelveSounds::Render(ESfx::MusicAlarm, 0)) > 400.0, "alarm sting");
+
+	// The score renders the same on worker threads (music is prewarmed in the background), side by side.
+	{
+		auto A = Async(EAsyncExecution::ThreadPool, [] { return DelveSounds::RenderMusic(EMusic::DungeonCombat); });
+		auto B = Async(EAsyncExecution::ThreadPool, [] { return DelveSounds::RenderMusic(EMusic::Dungeon); });
+		const TArray<int16> Combat = DelveSounds::RenderMusic(EMusic::DungeonCombat);
+		const TArray<int16>& Threaded = A.Get();
+		bool bSame = Threaded.Num() == Combat.Num();
+		for (int32 i = 0; bSame && i < Combat.Num(); ++i) bSame = Threaded[i] == Combat[i];
+		CHECK(bSame && B.Get().Num() == Combat.Num(), "background renders match");
+	}
+
+	// The mood: quiet when alone, tension with monsters about, combat only while fighting them,
+	// danger with low health (fainter when alone).
+	auto Mood = [](int32 Near, bool bFight, float Hp) { return Delve::FightMood(Near, bFight, Hp); };
+	CHECK(Mood(0, false, 1.f).Tension == 0.f && Mood(0, false, 1.f).Combat == 0.f && Mood(0, false, 1.f).Danger == 0.f, "alone and healthy: just the music");
+	CHECK(Mood(3, false, 1.f).Tension == 1.f && Mood(3, false, 1.f).Combat == 0.f, "monsters about: tension");
+	CHECK(Mood(3, true, 1.f).Combat == 1.f, "fighting: combat");
+	CHECK(Mood(0, true, 1.f).Combat == 0.f, "the last one's dead: the fight's over");
+	CHECK(Mood(2, true, 0.6f).Danger == 0.f && Mood(2, true, 0.3f).Danger > 0.5f && Mood(2, true, 0.15f).Danger == 1.f, "danger with low health");
+	CHECK(Mood(0, false, 0.15f).Danger == 0.5f, "alone and hurt: fainter");
+}
+
+static void TestThemeScores()
+{
+	using namespace DelveThemeScore;
+	TArray<TArray<int32>> FirstPhrases;
+	for (int32 Theme = 0; Theme < NumThemes; ++Theme)
+	{
+		const FStyle& S = Style(Theme);
+		const int32 Length = FMath::RoundToInt(LoopSeconds(Theme) * 22050.f);
+		TArray<int16> Parts[NumParts];
+		for (int32 Part = 0; Part < NumParts; ++Part)
+		{
+			Parts[Part] = RenderPart(Theme, Part);
+			CHECK(Parts[Part].Num() == Length, "theme %d part %d is %d samples, not %d", Theme, Part, Parts[Part].Num(), Length);
+			CHECK(Loudness(Parts[Part]) > 400.0, "theme %d part %d is silent", Theme, Part);
+			int32 Peak = 0;
+			for (int32 i = 0; i < Parts[Part].Num(); ++i) Peak = std::max(Peak, std::abs((int32)Parts[Part][i]));
+			CHECK(Peak < 26000, "theme %d part %d too hot (%d)", Theme, Part, Peak);
+		}
+		// Tunes land on a chord tone, stay in a singable range and actually move.
+		for (int32 Fight = 0; Fight < 2; ++Fight)
+		{
+			int32 Lo = 1000, Hi = -1000;
+			for (int32 c = 0; c < 12; ++c)
+			{
+				const TArray<int32> Notes = Tune(Theme, Fight == 1, c);
+				const int32 R = ((Notes.Last() - S.Chords[c]) % 7 + 7) % 7;
+				CHECK(R == 0 || R == 2 || R == 4, "theme %d chord %d: the phrase ends off the chord", Theme, c);
+				for (int32 N : Notes) { Lo = std::min(Lo, N); Hi = std::max(Hi, N); }
+				if (c == 0 && Fight == 0) FirstPhrases.Add(Notes);
+			}
+			CHECK(Hi - Lo >= 4 && Hi - Lo <= 14, "theme %d tune spans %d degrees", Theme, Hi - Lo);
+		}
+	}
+	int32 Same = 0;
+	for (int32 a = 0; a < FirstPhrases.Num(); ++a)
+		for (int32 b = a + 1; b < FirstPhrases.Num(); ++b)
+		{
+			bool bEq = FirstPhrases[a].Num() == FirstPhrases[b].Num();
+			for (int32 i = 0; bEq && i < FirstPhrases[a].Num(); ++i) bEq = FirstPhrases[a][i] - FirstPhrases[a][0] == FirstPhrases[b][i] - FirstPhrases[b][0];
+			Same += bEq;
+		}
+	CHECK(Same <= 2, "%d pairs of themes open with the same tune shape", Same);
+
+	// The audio player: each floor's dungeon music plays that theme's parts, renders ahead in the
+	// background, and only a few themes stay cached.
+	UDelveAudio* Audio = NewObject<UDelveAudio>();
+	CHECK(Audio->MusicCode(EMusic::Dungeon) == UDelveAudio::ThemeCodeBase, "no theme yet: the crypt's music");
+	Audio->SetMusicTheme(4);
+	CHECK(Audio->MusicCode(EMusic::Dungeon) == UDelveAudio::ThemeCodeBase + 40 && Audio->MusicCode(EMusic::DungeonCombat) == UDelveAudio::ThemeCodeBase + 42
+		&& Audio->MusicCode(EMusic::DungeonDanger) == UDelveAudio::ThemeCodeBase + 43, "frost's parts");
+	CHECK(Audio->MusicCode(EMusic::Boss) == (int32)EMusic::Boss && Audio->MusicCode(EMusic::Town) == (int32)EMusic::Town, "boss and town untouched");
+	Audio->PrewarmTheme(7);
+	const TArray<int16> Direct = RenderPart(7, 2);
+	const TArray<uint8>& Warm = Audio->LoopBytes(true, UDelveAudio::ThemeCodeBase + 72);
+	CHECK(Warm.Num() == Direct.Num() * 2, "the prewarmed crystal fight is the full loop (%d bytes)", Warm.Num());
+	Audio->LoopBytes(true, UDelveAudio::ThemeCodeBase + 40);
+	Audio->LoopBytes(true, UDelveAudio::ThemeCodeBase + 10);   // a theme nobody needs any more
+	Audio->EvictThemes();
+	CHECK(Audio->LoopCache.Find(UDelveAudio::ThemeCodeBase + 40) && Audio->LoopCache.Find(UDelveAudio::ThemeCodeBase + 72)
+		&& !Audio->LoopCache.Find(UDelveAudio::ThemeCodeBase + 10), "keeps the floor's and the next floor's music, drops the rest");
+}
+
+
+static void TestSurfaces()
+{
+	using namespace DelveSurfaces;
+	auto Linear = [](uint8 B) { const float X = B / 255.f; return X <= 0.04045f ? X / 12.92f : std::pow((X + 0.055f) / 1.055f, 2.4f); };
+	for (int32 s = 0; s < static_cast<int32>(ESurface::Num); ++s)
+	{
+		const ESurface Surface = static_cast<ESurface>(s);
+		const FSurfaceInfo& I = Info(Surface);
+		CHECK(I.Name && I.Roughness > 0.f && I.Roughness <= 1.f, "surface %d roughness %f", s, I.Roughness);
+		CHECK(I.Metallic == 0.f || I.Metallic == 1.f, "surface %d metallic", s);
+		CHECK(I.TileCm > 1.f && I.NormalStrength > 0.f, "surface %d tiling", s);
+		CHECK(I.bSkin == (Surface == ESurface::Skin), "only skin scatters light (%d)", s);
+
+		constexpr int32 N = 64;
+		TArray<uint8> D, Nm;
+		PaintDetail(Surface, N, D);
+		PaintNormal(Surface, N, Nm);
+		CHECK(D.Num() == N * N * 4 && Nm.Num() == N * N * 4, "surface %d sizes", s);
+		// Averages near x1, so a surface keeps the colour and roughness it was given.
+		double Tint = 0.0, Rough = 0.0, Tint2 = 0.0, NZ = 0.0;
+		for (int32 p = 0; p < N * N; ++p)
+		{
+			const float T = Linear(D[p * 4 + 1]) * 2.f;
+			Tint += T; Tint2 += T * T;
+			Rough += D[p * 4 + 3] / 255.0 * 2.0;
+			const float X = Nm[p * 4 + 2] / 127.5f - 1.f, Y = Nm[p * 4 + 1] / 127.5f - 1.f, Z = Nm[p * 4 + 0] / 127.5f - 1.f;
+			const float Len = std::sqrt(X * X + Y * Y + Z * Z);
+			CHECK(Len > 0.95f && Len < 1.05f, "surface %d normal length %f", s, Len);
+			CHECK(Z > 0.f, "surface %d normal faces out", s);
+			NZ += Z;
+		}
+		Tint /= N * N; Rough /= N * N; NZ /= N * N;
+		const double Spread = std::sqrt(std::max(0.0, Tint2 / (N * N) - Tint * Tint));
+		CHECK(Tint > 0.7 && Tint < 1.15, "surface %d average tint %f", s, Tint);
+		CHECK(Rough > 0.8 && Rough < 1.25, "surface %d average roughness x%f", s, Rough);
+		CHECK(NZ > 0.75, "surface %d isn't all bumps (%f)", s, NZ);
+		CHECK(Spread > (Surface == ESurface::Plain ? 0.002 : Surface == ESurface::Water ? -1.0 : 0.02), "surface %d has some pattern (%f)", s, Spread);
+		// Seamless: the step across the wrap is no bigger than steps inside the texture.
+		double Inside = 0.0, Across = 0.0;
+		for (int32 y = 0; y < N; ++y)
+		{
+			for (int32 x = 0; x + 1 < N; ++x)
+			{
+				Inside += std::abs(D[(y * N + x) * 4 + 1] - D[(y * N + x + 1) * 4 + 1]);
+			}
+			Across += std::abs(D[(y * N + N - 1) * 4 + 1] - D[(y * N) * 4 + 1]);
+		}
+		Inside /= N * (N - 1); Across /= N;
+		CHECK(Across <= Inside * 2.5 + 1.0, "surface %d tiles seamlessly (across %f, inside %f)", s, Across, Inside);
+		// Mips: half size, normals still unit length.
+		TArray<uint8> Half;
+		Downsample(Nm, N, true, Half);
+		CHECK(Half.Num() == (N / 2) * (N / 2) * 4, "surface %d mip size", s);
+		const float HX = Half[2] / 127.5f - 1.f, HY = Half[1] / 127.5f - 1.f, HZ = Half[0] / 127.5f - 1.f;
+		CHECK(std::abs(std::sqrt(HX * HX + HY * HY + HZ * HZ) - 1.f) < 0.05f, "surface %d mip normals", s);
+	}
+	// The same surface paints the same texture every time (the game makes them on any machine).
+	TArray<uint8> A, B;
+	PaintDetail(ESurface::Stone, 32, A);
+	PaintDetail(ESurface::Stone, 32, B);
+	bool bSame = true;
+	for (int32 i = 0; i < A.Num(); ++i) bSame &= A[i] == B[i];
+	CHECK(bSame, "textures are deterministic");
+
+	CHECK(GuessFromColor(FLinearColor(0.3f, 0.3f, 0.32f)) == ESurface::Stone, "greys are stone");
+	CHECK(GuessFromColor(FLinearColor(0.35f, 0.22f, 0.12f)) == ESurface::Wood, "browns are wood");
+	CHECK(GuessFromColor(FLinearColor(1.f, 0.8f, 0.3f)) == ESurface::Plain, "bright glows stay plain");
+	CHECK(ForMonster(TEXT("Skeleton Archer")) == ESurface::Bone, "skeletons are bone");
+	CHECK(ForMonster(TEXT("Stone Golem")) == ESurface::Stone, "golems are stone");
+	CHECK(ForMonster(TEXT("Giant Rat")) == ESurface::Hair, "rats are furry");
+	CHECK(ForMonster(TEXT("Bat Matriarch")) == ESurface::Hair, "bats are furry");
+	CHECK(ForMonster(TEXT("Grave Knight")) == ESurface::Metal, "knights are armour");
+	CHECK(ForMonster(TEXT("Mimic")) == ESurface::Wood, "mimics are chests");
+	CHECK(ForMonster(TEXT("Slime Monarch")) == ESurface::Plain, "slimes are smooth");
+	CHECK(ForMonster(TEXT("Zombie")) == ESurface::Skin, "zombies are skin");
+	CHECK(ForMonster(TEXT("Rotting Abomination")) == ESurface::Skin, "abominations are skin");
+	for (const FEnemyDef& Def : EnemyCatalog::Regulars())
+	{
+		const FModelPalette P = DelveModels::EnemyPalette(Def);
+		CHECK(P.Surface(EModelRole::Body) == ForMonster(Def.Name), "%s body surface", Def.Name.S.c_str());
+		CHECK(P.Surface(EModelRole::Metal) == ESurface::Metal, "monster weapons are metal");
+	}
+	const FModelPalette Hero = DelveModels::AdventurerPalette();
+	CHECK(Hero.Surface(EModelRole::Body) == ESurface::Cloth, "the gambeson is cloth");
+	CHECK(Hero.Surface(EModelRole::Skin) == ESurface::Skin && Hero.Surface(EModelRole::Hair) == ESurface::Hair, "hero skin and hair");
+	CHECK(Hero.Surface(EModelRole::Leather) == ESurface::Leather && Hero.Surface(EModelRole::Grip) == ESurface::Leather, "hero leather");
+
+	// Runtime textures: a full mip chain, linear for normals.
+	UTexture2D* Detail = Texture(ESurface::Wood, false);
+	UTexture2D* Bumps = Texture(ESurface::Wood, true);
+	CHECK(Detail && Bumps && Detail != Bumps, "textures made");
+	if (Detail && Bumps)
+	{
+		CHECK(Detail->GetPlatformData()->Mips.Num() == 9, "256 down to 1 is 9 mips (%d)", Detail->GetPlatformData()->Mips.Num());
+		CHECK(Detail->GetPlatformData()->Mips[8].BulkData.Bytes.size() == 4, "last mip is one texel");
+		CHECK(Detail->SRGB && !Bumps->SRGB, "detail sRGB, normals linear");
+		CHECK(Texture(ESurface::Wood, false) == Detail, "textures are made once");
+	}
+	// No master materials in the mock: no material, no crash.
+	CHECK(Dungeon::ApplySurface(nullptr, FLinearColor::White, ESurface::Stone) == nullptr, "null component");
+	UStaticMeshComponent Mesh;
+	CHECK(Dungeon::ApplySurface(&Mesh, FLinearColor::White, ESurface::Skin, 0, true, false) == nullptr, "falls back quietly");
+}
+
+
+// Room pieces: every theme dresses its rooms with its own kit, nothing blocks a doorway, pieces stay
+// inside the room, lights stay within budget, and instancing keeps the mesh count down.
+static void TestRoomDressing()
+{
+	using namespace DelveProps;
+	// Every piece builds, with sensible parts.
+	FDungeonTheme Theme = EnemyCatalog::Themes()[0];
+	const FStyle Style = MakeStyle(Theme);
+	for (int32 k = 0; k < static_cast<int32>(EKind::Num); ++k)
+	{
+		for (int32 Rep = 0; Rep < 20; ++Rep)
+		{
+			const FProp P = Make(static_cast<EKind>(k), Style);
+			CHECK(P.Parts.Num() >= 1 && P.Parts.Num() <= 400, "%s has %d parts", Name(static_cast<EKind>(k)), P.Parts.Num());
+			for (const FPart& Part : P.Parts)
+			{
+				CHECK(Part.Size.X > 0.f && Part.Size.Y > 0.f && Part.Size.Z > 0.f, "%s: a part with no size", Name(P.Kind));
+				CHECK(Part.Location.Z > -20.f && Part.Location.Z < Dungeon::WallHeight, "%s: a part below the floor or above the ceiling (%.0f)", Name(P.Kind), Part.Location.Z);
+			}
+			CHECK(P.HalfDepth > 0.f && P.HalfWidth > 0.f, "%s has no footprint", Name(P.Kind));
+		}
+	}
+	// Placing: a part placed with yaw 90 swings its position round.
+	FPart Part;
+	Part.Location = FVector(10.0, 0.0, 5.0);
+	const FTransform T = PlacePart(Part, FVector(100.0, 0.0, 0.0), 90.f);
+	CHECK(FMath::Abs(T.T.X - 100.0) < 0.01 && FMath::Abs(T.T.Y - 10.0) < 0.01 && FMath::Abs(T.R.Yaw - 90.0) < 0.01, "placing turns parts with the piece");
+	const FVector Up = RotateBy(FRotator(90.0, 0.0, 0.0), FVector(1.0, 0.0, 0.0));
+	CHECK(FMath::Abs(Up.Z - 1.0) < 1e-6, "pitch lifts the nose");
+	const FVector Right = RotateBy(FRotator(0.0, 90.0, 0.0), FVector(1.0, 0.0, 0.0));
+	CHECK(FMath::Abs(Right.Y - 1.0) < 1e-6, "yaw turns right");
+
+	// Whole floors in every theme.
+	std::map<std::string, std::set<std::string>> ByTheme;
+	std::map<std::string, int> Webs, Banners;
+	int32 Rooms = 0, Pieces = 0, Parts = 0, NormalRooms = 0, SetPieces = 0, SetPieceFull = 0, ChapelsAndLibraries = 0, Runners = 0, RunesUnderRugs = 0;
+	std::set<int> SetPieceKinds;
+	for (int32 ThemeIndex = 0; ThemeIndex < EnemyCatalog::Themes().Num(); ++ThemeIndex)
+	{
+		for (int32 Seed = 1; Seed <= 6; ++Seed)
+		{
+			const int32 Floor = 2 + Seed * 3;
+			BuildFloorLayout(Floor, Seed * 7919 + ThemeIndex * 31);
+			const TArray<FDungeonNode>& N = GGen->Nodes;
+			for (int32 i = 0; i < N.Num(); ++i)
+			{
+				ADungeonRoom* Room = new ADungeonRoom();
+				GGen->Nodes[i].Room = Room;
+				Room->Setup(GGen, i, Floor, ThemeIndex, N[i].Type == ERoomType::Boss ? 0 : INDEX_NONE);
+				++Rooms;
+				Pieces += Room->PropNames.Num();
+				if (N[i].Type == ERoomType::Normal) { ++NormalRooms; if (Room->SetPiece != ESetPiece::None) { ++SetPieces; SetPieceKinds.insert((int)Room->SetPiece);
+					auto Count = [&](const char* Kind) { int32 C = 0; for (const FString& S : Room->PropNames) C += S.S == Kind ? 1 : 0; return C; };
+					switch (Room->SetPiece)
+					{
+					case ESetPiece::Library: SetPieceFull += Count("Bookshelf") >= 3 ? 1 : 0; break;
+					case ESetPiece::Chapel: case ESetPiece::FloodedChapel: SetPieceFull += Count("Pew") >= 3 ? 1 : 0; break;
+					case ESetPiece::MessHall: SetPieceFull += Count("Long table") >= 1 ? 1 : 0; break;
+					case ESetPiece::Armoury: SetPieceFull += Count("Weapon rack") + Count("Armour stand") >= 3 ? 1 : 0; break;
+					case ESetPiece::BoneVault: SetPieceFull += Count("Skull niche") + Count("Bones") >= 5 ? 1 : 0; break;
+					default: SetPieceFull += Room->PropNames.Num() >= 6 ? 1 : 0; break;
+					} } }
+				const std::string ThemeName = EnemyCatalog::Themes()[ThemeIndex].Name.S;
+				for (const FString& Name : Room->PropNames)
+				{
+					ByTheme[ThemeName].insert(Name.S);
+					Webs[ThemeName] += Name.S == "Cobweb" ? 1 : 0;
+					Banners[ThemeName] += Name.S == "Banner" ? 1 : 0;
+				}
+				const bool bRug = std::find_if(Room->PropNames.V.begin(), Room->PropNames.V.end(), [](const FString& S) { return S.S == "Rug"; }) != Room->PropNames.V.end();
+				if (Room->SetPiece == ESetPiece::Chapel || Room->SetPiece == ESetPiece::Library) { ++ChapelsAndLibraries; Runners += bRug ? 1 : 0; }
+				RunesUnderRugs += bRug && Room->Secret == ESecretKind::RunePlates ? 1 : 0;
+				CHECK(Room->PropLights <= 2, "room has %d piece lights", Room->PropLights);
+				int32 Instances = 0;
+				for (UInstancedStaticMeshComponent* S : Room->Slabs) Instances += S ? S->GetInstanceCount() : 0;
+				Parts += Instances;
+				// Every instance sits inside the room's outline (grown by the wall's thickness).
+				const TArray<FVector2D>& O = Room->Outline;
+				auto InRoom = [&O](const FVector2D& P)
+				{
+					if (FFloorPlan::PointInPolygon(P, O)) return true;
+					for (int32 e = 0; e < O.Num(); ++e)
+					{
+						const FVector2D A = O[e], B = O[(e + 1) % O.Num()], AB = B - A;
+						const double T = FMath::Clamp(((P - A).X * AB.X + (P - A).Y * AB.Y) / FMath::Max(1e-9, AB.X * AB.X + AB.Y * AB.Y), 0.0, 1.0);
+						if (FVector2D::Distance(P, A + AB * T) < Dungeon::WallThickness + 5.0) return true;
+					}
+					return false;
+				};
+				int32 Outside = 0, UnderWalls = 0;
+				for (UInstancedStaticMeshComponent* S : Room->Slabs)
+					for (const FTransform& X : S->Instances)
+					{
+						Outside += InRoom(FVector2D(X.T.X, X.T.Y)) ? 0 : 1;
+						// Thin marks on the floor (stains, cracks, soot, puddles): wholly on the floor,
+						// never running in under a wall, judged by the far reach of each piece.
+						if (X.T.Z > 1.3 && X.T.Z < 2.5 && X.S.Z < 0.0065 && Room->Secret != ESecretKind::CrackedWall && Room->Secret != ESecretKind::HiddenEntrance)
+						{
+							const double Far = FMath::Max(X.S.X, X.S.Y) * 50.0;
+							double Near = 1e30;
+							for (int32 e = 0; e < O.Num(); ++e)
+							{
+								const FVector2D A = O[e], B = O[(e + 1) % O.Num()], AB = B - A, P(X.T.X, X.T.Y);
+								const double T = FMath::Clamp(((P - A).X * AB.X + (P - A).Y * AB.Y) / FMath::Max(1e-9, AB.X * AB.X + AB.Y * AB.Y), 0.0, 1.0);
+								Near = FMath::Min(Near, FVector2D::Distance(P, A + AB * T));
+							}
+							const bool bUnder = !FFloorPlan::PointInPolygon(FVector2D(X.T.X, X.T.Y), O) || Near - Far < Dungeon::WallThickness * 0.5 - 6.0;
+							UnderWalls += bUnder ? 1 : 0;
+							if (bUnder && getenv("DELVE_DEBUG")) printf("UNDER at %.0f %.0f %.1f size %.2f %.2f %.3f (near %.0f)\n", X.T.X, X.T.Y, X.T.Z, X.S.X, X.S.Y, X.S.Z, Near);
+						}
+					}
+				CHECK(Outside == 0 || Room->Secret == ESecretKind::CrackedWall, "theme %d floor %d room %d: %d pieces outside the room", ThemeIndex, Floor, i, Outside);   // (the secret alcove lies beyond its wall)
+				CHECK(UnderWalls == 0, "theme %d floor %d room %d: %d marks on the floor run in under a wall", ThemeIndex, Floor, i, UnderWalls);
+				// Doorways stay reachable for a big monster.
+				TArray<FVector2D> Path;
+				for (const FRoomWallGap& Gap : Room->Gaps)
+				{
+					if (Gap.bSecret) continue;
+					const FVector2D U = (Gap.B - Gap.A).GetSafeNormal();
+					const FVector2D Inside = (Gap.A + Gap.B) * 0.5 + FVector2D(-U.Y, U.X) * 150.0;
+					CHECK(Room->Nav.FindPath(FVector2D(0.0, 0.0), Inside, 110.f, Path), "theme %d floor %d room %d: pieces cut off a doorway", ThemeIndex, Floor, i);
+				}
+			}
+		}
+	}
+	CHECK(Pieces >= Rooms * 4, "rooms are sparsely dressed: %d pieces in %d rooms", Pieces, Rooms);
+	CHECK(ByTheme["Fungal Caverns"].count("Mushrooms") && ByTheme["Frost Hollows"].count("Icicles") && ByTheme["Crystal Grotto"].count("Crystals")
+		&& ByTheme["Bone Ossuary"].count("Bones") && ByTheme["Ember Forge"].count("Anvil") && ByTheme["Forgotten Crypt"].count("Sarcophagus")
+		&& ByTheme["Cultist Sanctum"].count("Altar") && ByTheme["Overgrown Halls"].count("Roots") && ByTheme["Flooded Ruins"].count("Puddle")
+		&& ByTheme["Rat Warrens"].count("Hay"), "every theme shows its own pieces");
+	CHECK(!ByTheme["Fungal Caverns"].count("Pilaster") && ByTheme["Forgotten Crypt"].count("Pilaster"), "caves have rough walls, halls have pilasters");
+	CHECK(SetPieces > NormalRooms / 6 && SetPieces < NormalRooms / 3, "about a quarter of combat rooms are set pieces (%d of %d)", SetPieces, NormalRooms);
+	CHECK((int)SetPieceKinds.size() == static_cast<int32>(ESetPiece::Num) - 1, "every set piece turns up (%d kinds)", (int)SetPieceKinds.size());
+	CHECK(SetPieceFull >= SetPieces * 8 / 10, "set pieces are properly furnished (%d of %d)", SetPieceFull, SetPieces);
+	std::printf("        %d of %d combat rooms were set pieces, %d fully furnished\n", SetPieces, NormalRooms, SetPieceFull);
+	// Finishing touches: cobwebs where spiders would live, banners everywhere, runners down chapels and libraries.
+	CHECK(Webs["Forgotten Crypt"] > 20 && Webs["Bone Ossuary"] > 20 && Webs["Rat Warrens"] > 10, "cobwebs in the crypt, ossuary and warrens (%d, %d, %d)", Webs["Forgotten Crypt"], Webs["Bone Ossuary"], Webs["Rat Warrens"]);
+	CHECK(Webs["Ember Forge"] == 0 && Webs["Frost Hollows"] == 0 && Webs["Crystal Grotto"] == 0, "no spiders in the forge, the frost or the crystal halls");
+	for (const auto& KV : Banners) CHECK(KV.second > 10, "%s hangs banners (%d)", KV.first.c_str(), KV.second);
+	CHECK(ChapelsAndLibraries == 0 || Runners * 10 >= ChapelsAndLibraries * 7, "runners down most chapels and libraries (%d of %d)", Runners, ChapelsAndLibraries);
+	CHECK(RunesUnderRugs == 0, "%d rugs hide rune plates", RunesUnderRugs);
+	std::printf("        cobwebs: %d in the crypt, %d in the ossuary; runners in %d of %d chapels and libraries\n", Webs["Forgotten Crypt"], Webs["Bone Ossuary"], Runners, ChapelsAndLibraries);
+	int32 Kinds = 0;
+	for (auto& KV : ByTheme) Kinds = std::max<int32>(Kinds, (int32)KV.second.size());
+	std::printf("        %d rooms dressed with %d pieces (%.1f a room, %.0f instanced parts a room)\n", Rooms, Pieces, Pieces / (double)Rooms, Parts / (double)Rooms);
+}
+
+
+
+// --surfaces DIR: the surface textures as raw BGRA (s<surface>_<0 detail, 1 normal>.raw), for the previews.
+static void DumpSurfaces(const char* Dir)
+{
+	using namespace DelveSurfaces;
+	for (int32 k = 0; k < static_cast<int32>(ESurface::Num); ++k)
+	{
+		for (int32 n = 0; n < 2; ++n)
+		{
+			TArray<uint8> B;
+			if (n) PaintNormal(static_cast<ESurface>(k), TextureSize, B); else PaintDetail(static_cast<ESurface>(k), TextureSize, B);
+			const std::string Path = std::string(Dir) + "/s" + std::to_string(k) + "_" + std::to_string(n) + ".raw";
+			FILE* F = std::fopen(Path.c_str(), "wb");
+			if (!F) return;
+			for (int32 i = 0; i < B.Num(); ++i) std::fputc(B[i], F);
+			std::fclose(F);
+		}
+	}
+}
+
+// --pieces: every room piece on its own, for the catalogue sheet.
+static void DumpPieces(const char* Path)
+{
+	using namespace DelveProps;
+	FILE* F = std::fopen(Path, "w");
+	std::fprintf(F, "{\"pieces\": [\n");
+	FMath::Gen().seed(77);
+	for (int32 k = 0; k < static_cast<int32>(EKind::Num); ++k)
+	{
+		const EKind Kind = static_cast<EKind>(k);
+		// Each piece in a theme that uses it.
+		int32 ThemeIndex = 0;
+		const char* Prefer = Kind == EKind::Mushrooms ? "Fungal" : Kind == EKind::Crystals ? "Crystal" : Kind == EKind::Icicles ? "Frost" : Kind == EKind::Roots ? "Overgrown"
+			: Kind == EKind::Altar || Kind == EKind::RitualCircle ? "Cultist" : Kind == EKind::Anvil || Kind == EKind::Brazier || Kind == EKind::Workbench ? "Ember"
+			: Kind == EKind::Puddle ? "Flooded" : Kind == EKind::Hay || Kind == EKind::Sacks ? "Rat" : Kind == EKind::Bones || Kind == EKind::SkullNiche ? "Ossuary" : "Crypt";
+		for (int32 t = 0; t < EnemyCatalog::Themes().Num(); ++t) if (EnemyCatalog::Themes()[t].Name.S.find(Prefer) != std::string::npos) ThemeIndex = t;
+		const FDungeonTheme& Theme = EnemyCatalog::Themes()[ThemeIndex];
+		const FProp P = Make(Kind, MakeStyle(Theme));
+		std::fprintf(F, "%s{\"name\": \"%s\", \"place\": %d, \"wall\": [%.3f, %.3f, %.3f], \"floor\": [%.3f, %.3f, %.3f], \"torch\": [%.3f, %.3f, %.3f], \"depth\": %.1f, \"width\": %.1f, \"parts\": [",
+			k ? ",\n" : "", Name(Kind), (int)PlaceOf(Kind), Theme.Wall.R, Theme.Wall.G, Theme.Wall.B, Theme.Floor.R, Theme.Floor.G, Theme.Floor.B, Theme.Torch.R, Theme.Torch.G, Theme.Torch.B, P.HalfDepth, P.HalfWidth);
+		for (int32 i = 0; i < P.Parts.Num(); ++i)
+		{
+			const FPart& Q = P.Parts[i];
+			std::fprintf(F, "%s[%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d]", i ? "," : "", (int)Q.Shape, Q.Location.X, Q.Location.Y, Q.Location.Z,
+				Q.Rotation.Pitch, Q.Rotation.Yaw, Q.Rotation.Roll, Q.Size.X / 100.0, Q.Size.Y / 100.0, Q.Size.Z / 100.0, Q.Color.R, Q.Color.G, Q.Color.B, (int)Q.Surface);
+		}
+		std::fprintf(F, "]}");
+	}
+	std::fprintf(F, "\n]}\n");
+	std::fclose(F);
+}
+
+
+static void WriteRoom3D(FILE* F, ADungeonRoom* Room, int32 ThemeIndex, bool bFirstRoom, const char* Label);
+
+// --setpieces: one room of each set piece, for the previews.
+static void DumpSetPieces(const char* Path)
+{
+	using namespace DelveProps;
+	FILE* F = std::fopen(Path, "w");
+	std::fprintf(F, "{\"rooms\": [\n");
+	bool bFirstRoom = true;
+	for (int32 P = 1; P < static_cast<int32>(ESetPiece::Num); ++P)
+	{
+		bool bDone = false;
+		for (int32 ThemeIndex = 0; ThemeIndex < EnemyCatalog::Themes().Num() && !bDone; ++ThemeIndex)
+		{
+			if (!SetPiecesFor(EnemyCatalog::Themes()[ThemeIndex].Name).Contains(static_cast<ESetPiece>(P))) continue;
+			for (int32 Seed = 1; Seed < 60 && !bDone; ++Seed)
+			{
+				BuildFloorLayout(6, Seed * 977 + ThemeIndex);
+				const TArray<FDungeonNode>& N = GGen->Nodes;
+				for (int32 i = 0; i < N.Num() && !bDone; ++i)
+				{
+					ADungeonRoom* Room = new ADungeonRoom();
+					GGen->Nodes[i].Room = Room;
+					Room->Setup(GGen, i, 6, ThemeIndex, N[i].Type == ERoomType::Boss ? 0 : INDEX_NONE);
+					const double A = FFloorPlan::Analyse(N[i].Outline, TArray<bool>()).Area;
+					if (Room->SetPiece == static_cast<ESetPiece>(P) && A < 2.6e6 && Room->PropNames.Num() >= 8)
+					{
+						WriteRoom3D(F, Room, ThemeIndex, bFirstRoom, std::string(SetPieceName(Room->SetPiece)).c_str());
+						bFirstRoom = false;
+						bDone = true;
+					}
+				}
+			}
+		}
+	}
+	std::fprintf(F, "\n]}\n");
+	std::fclose(F);
+}
+
+// --room3d: rooms of every theme, every instance, for the 3D previews.
+static double DoorOpenness = 1.0;
+
+static void WriteRoom3D(FILE* F, ADungeonRoom* Room, int32 ThemeIndex, bool bFirstRoom, const char* Label)
+{
+	std::fprintf(F, "%s{\"theme\": \"%s\", \"label\": \"%s\", \"floor\": [%.3f, %.3f, %.3f], \"outline\": [", bFirstRoom ? "" : ",\n", EnemyCatalog::Themes()[ThemeIndex].Name.S.c_str(), Label,
+		Room->RoomFloorColor.R, Room->RoomFloorColor.G, Room->RoomFloorColor.B);
+	for (int32 k = 0; k < Room->Outline.Num(); ++k) std::fprintf(F, "%s[%.1f, %.1f]", k ? ", " : "", Room->Outline[k].X, Room->Outline[k].Y);
+	std::fprintf(F, "], \"pieces\": [");
+	for (int32 k = 0; k < Room->PropNames.Num(); ++k) std::fprintf(F, "%s\"%s\"", k ? ", " : "", Room->PropNames[k].S.c_str());
+	const FDungeonTheme& Th = EnemyCatalog::Themes()[ThemeIndex];
+	std::fprintf(F, "], \"floorSurf\": %d, \"ceiling\": [%.3f, %.3f, %.3f], \"ceilSurf\": %d", (int)Room->FloorSurface, Th.Ceiling.R, Th.Ceiling.G, Th.Ceiling.B, (int)Room->CeilingSurface);
+	std::fprintf(F, ", \"torch\": [%.3f, %.3f, %.3f], \"parts\": [", Room->RoomTorchColor.R, Room->RoomTorchColor.G, Room->RoomTorchColor.B);
+	bool bFirst = true;
+	// Doors in this room's doorways, opening into it (built here, since the test world spawns no actors).
+	const double Openness = DoorOpenness;
+	std::vector<std::array<double, 4>> DoorMarks;
+	for (const FRoomWallGap& Gap : Room->Gaps)
+	{
+		if (Gap.bSecret) continue;
+		ADungeonDoor* Door = new ADungeonDoor();
+		Door->Setup(Room, Room, INDEX_NONE);
+		const FVector2D U = (Gap.B - Gap.A).GetSafeNormal();
+		DoorMarks.push_back({ (Gap.A.X + Gap.B.X) * 0.5, (Gap.A.Y + Gap.B.Y) * 0.5, -U.Y, U.X });
+		const FVector2D In(-U.Y, U.X);
+		const float DoorYaw = FMath::RadiansToDegrees(FMath::Atan2(In.Y, In.X));
+		const FVector DoorAt((Gap.A.X + Gap.B.X) * 0.5, (Gap.A.Y + Gap.B.Y) * 0.5, Dungeon::DoorHeight * 0.5f);
+		const float Ease = Openness * Openness * (3.0 - 2.0 * Openness);
+		for (int32 c = 0; c < Door->LeafParts.Num(); ++c)
+		{
+			const bool bLeft = Door->PartSide[c] == 0;
+			USceneComponent* Hinge = bLeft ? Door->HingeL.Get() : Door->HingeR.Get();
+			const float HingeYaw = (bLeft ? -1.f : 1.f) * ADungeonDoor::OpenAngle * Ease;
+			const FVector HingeAt = DelveProps::PlacePoint(Hinge->GetRelativeLocation(), FVector::ZeroVector, DoorYaw) + DoorAt;
+			const FLinearColor Col = Door->PartColor[c];
+			const int Shape = Door->PartMesh[c];
+			for (const FTransform& X : Door->LeafParts[c]->Instances)
+			{
+				const FVector P = DelveProps::PlacePoint(DelveProps::PlacePoint(X.T, FVector::ZeroVector, HingeYaw), HingeAt, DoorYaw);
+				std::fprintf(F, "%s[%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d]", bFirst ? "" : ",", Shape, P.X, P.Y, P.Z,
+					X.R.Pitch, X.R.Yaw + HingeYaw + DoorYaw, X.R.Roll, X.S.X, X.S.Y, X.S.Z, Col.R, Col.G, Col.B, Door->PartSurface[c]);
+				bFirst = false;
+			}
+		}
+	}
+	for (int32 c = 0; c < Room->Slabs.Num(); ++c)
+	{
+		const ADungeonRoom::FSlabKey& K = Room->SlabKeys[c];
+		const int Shape = K.Mesh == Dungeon::CubePath ? 0 : K.Mesh == Dungeon::CylinderPath ? 1 : K.Mesh == Dungeon::SpherePath ? 2 : 3;
+		for (const FTransform& X : Room->Slabs[c]->Instances)
+		{
+			std::fprintf(F, "%s[%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d]", bFirst ? "" : ",", Shape, X.T.X, X.T.Y, X.T.Z, X.R.Pitch, X.R.Yaw, X.R.Roll,
+				X.S.X, X.S.Y, X.S.Z, K.Color.R, K.Color.G, K.Color.B, (int)K.Surface);
+			bFirst = false;
+		}
+	}
+	std::fprintf(F, "], \"doors\": [");
+	for (size_t k = 0; k < DoorMarks.size(); ++k) std::fprintf(F, "%s[%.1f, %.1f, %.3f, %.3f]", k ? ", " : "", DoorMarks[k][0], DoorMarks[k][1], DoorMarks[k][2], DoorMarks[k][3]);
+	std::fprintf(F, "], \"lights\": [");
+	for (int32 l = 0; l < Room->Lights.Num(); ++l)
+	{
+		const FVector L = Room->Lights[l]->GetRelativeLocation();
+		std::fprintf(F, "%s[%.1f, %.1f, %.1f]", l ? ", " : "", L.X, L.Y, L.Z);
+	}
+	std::fprintf(F, "]}");
+}
+
+
+static void DumpRooms3D(const char* Path)
+{
+	FILE* F = std::fopen(Path, "w");
+	std::fprintf(F, "{\"rooms\": [\n");
+	bool bFirstRoom = true;
+	for (int32 ThemeIndex = 0; ThemeIndex < EnemyCatalog::Themes().Num(); ++ThemeIndex)
+	{
+		BuildFloorLayout(6, 4242 + ThemeIndex * 17);
+		const TArray<FDungeonNode>& N = GGen->Nodes;
+		int32 Best = -1;
+		double BestArea = 1e30;
+		for (int32 i = 0; i < N.Num(); ++i)
+		{
+			if (N[i].Type != ERoomType::Normal) continue;
+			const double A = FFloorPlan::Analyse(N[i].Outline, TArray<bool>()).Area;
+			if (FMath::Abs(A - 1.8e6) < BestArea) { BestArea = FMath::Abs(A - 1.8e6); Best = i; }   // a middling room, about 180 square metres
+		}
+		for (int32 i = 0; i < N.Num(); ++i)
+		{
+			ADungeonRoom* Room = new ADungeonRoom();
+			GGen->Nodes[i].Room = Room;
+			Room->Setup(GGen, i, 6, ThemeIndex, N[i].Type == ERoomType::Boss ? 0 : INDEX_NONE);
+			if (i != Best) continue;
+			WriteRoom3D(F, Room, ThemeIndex, bFirstRoom, "");
+			bFirstRoom = false;
+		}
+	}
+	std::fprintf(F, "\n]}\n");
+	std::fclose(F);
+}
+
+
+// Save backups: three slots in rotation, the newest good one restored.
+static void TestSaveBackups()
+{
+	CHECK(UDelveSaveGame::NumBackups == 3, "three backups kept");
+	std::set<std::string> Names;
+	for (int32 i = 0; i < UDelveSaveGame::NumBackups; ++i) Names.insert(UDelveSaveGame::BackupSlot(i).S);
+	CHECK((int32)Names.size() == 3 && !Names.count(UDelveSaveGame::SlotName.S), "each backup has its own slot, apart from the main save");
+	// Writing round the slots: 0, 1, 2, 0, 1...
+	int32 Next = 0;
+	std::vector<int32> Order;
+	for (int32 k = 0; k < 7; ++k) { Order.push_back(Next); Next = UDelveSaveGame::NextBackupAfter(Next); }
+	CHECK((Order == std::vector<int32>{ 0, 1, 2, 0, 1, 2, 0 }), "backups rotate, overwriting the oldest");
+	CHECK(UDelveSaveGame::NextBackupAfter(-5) == 1 && UDelveSaveGame::NextBackupAfter(2) == 0, "a bad index can't escape the slots");
+	// Restoring: the newest that exists and reads.
+	CHECK(UDelveSaveGame::NewestBackup({ 0, 0, 0 }) == INDEX_NONE, "no backups: nothing to restore");
+	CHECK(UDelveSaveGame::NewestBackup({ 100, 300, 200 }) == 1, "newest backup chosen");
+	CHECK(UDelveSaveGame::NewestBackup({ 500, 0, 200 }) == 0, "a missing or broken backup is skipped");
+	CHECK(UDelveSaveGame::NewestBackup({ 0, 0, 7 }) == 2, "even an old backup beats none");
+}
+
+
+// Doors and room colours: wooden doors in every archway; walls, floors and ceilings each their own.
+static void TestDoorsAndRoomColours()
+{
+	ADungeonDoor* Open = new ADungeonDoor();
+	Open->Setup(nullptr, nullptr, INDEX_NONE);
+	CHECK(Open->LeafParts.Num() >= 8, "two leaves of planks, battens, iron and round iron (%d parts)", Open->LeafParts.Num());
+	int32 Instances = 0;
+	for (UInstancedStaticMeshComponent* C : Open->LeafParts) Instances += C ? C->GetInstanceCount() : 0;
+	CHECK(Instances >= 80, "the doors are properly built up (%d pieces)", Instances);
+	CHECK(Open->GetOpenness() == 1.f && Open->GetTargetOpenness() == 1.f, "an unlocked door starts open");
+	CHECK(ADungeonDoor::OpenAngle > 150.f && ADungeonDoor::OpenAngle < 180.f, "open doors stand back against the wall");
+	ADungeonDoor* Locked = new ADungeonDoor();
+	Locked->Setup(nullptr, nullptr, 2);
+	CHECK(Locked->IsLocked() && Locked->GetOpenness() == 0.f, "a locked door starts shut");
+	Locked->Unlock();
+	CHECK(Locked->GetTargetOpenness() == 1.f, "unlocking swings it open");
+	Locked->Tick(0.1f);
+	CHECK(Locked->GetOpenness() == 1.f, "and it gets there");
+
+	std::set<std::string> DoorLooks;
+	for (const FDungeonTheme& T : EnemyCatalog::Themes())
+	{
+		const ADungeonDoor::FDoorLook L = ADungeonDoor::LookFor(T.Name);
+		char Key[96];
+		std::snprintf(Key, sizeof(Key), "%.2f %.2f %.2f %d%d%d%d%d%d%d%d", L.Wood.R, L.Wood.G, L.Wood.B, L.bMoss, L.bIcicles, L.bSigil, L.bBoneStuds, L.bBroken, L.bVines, L.bHeavyIron, L.bAlgae);
+		DoorLooks.insert(Key);
+	}
+	CHECK(DoorLooks.size() == (size_t)EnemyCatalog::Themes().Num(), "every floor has its own doors (%d looks)", (int)DoorLooks.size());
+	CHECK(ADungeonDoor::LookFor(TEXT("Frost Hollows")).bIcicles && ADungeonDoor::LookFor(TEXT("Ember Forge")).bHeavyIron && ADungeonDoor::LookFor(TEXT("Cultist Sanctum")).bSigil, "frosted, iron-clad and painted doors");
+	for (const FDungeonTheme& T : EnemyCatalog::Themes())
+	{
+		auto Lum = [](const FLinearColor& C) { return C.R * 0.3f + C.G * 0.59f + C.B * 0.11f; };
+		const float W = Lum(T.Wall), F = Lum(T.Floor), C = Lum(T.Ceiling);
+		CHECK(C < W && C < F, "%s: the ceiling is the darkest", T.Name.S.c_str());
+		CHECK(FMath::Abs(W - F) > 0.012f || T.WallSurface != T.FloorSurface, "%s: floor and walls look different", T.Name.S.c_str());
+		CHECK(T.WallSurface != T.FloorSurface, "%s: floor and walls are different materials", T.Name.S.c_str());
+		const bool bCave = T.Name.Contains(TEXT("Fungal")) || T.Name.Contains(TEXT("Frost")) || T.Name.Contains(TEXT("Crystal"));
+		CHECK(bCave == (T.WallSurface == DelveSurfaces::ESurface::Rock), "%s: caves are rough rock, halls dressed masonry", T.Name.S.c_str());
+	}
+}
+
+
+// Ceilings: beams, ribs or stalactites in every theme, all inside the room, up near the ceiling, clear of
+// heads (and of a boss's), and no rib foot hanging down into a doorway.
+static bool InsidePoly(const TArray<FVector2D>& O, const FVector2D& P)
+{
+	bool bIn = false;
+	for (int32 i = 0, j = O.Num() - 1; i < O.Num(); j = i++)
+		if ((O[i].Y > P.Y) != (O[j].Y > P.Y) && P.X < (O[j].X - O[i].X) * (P.Y - O[i].Y) / (O[j].Y - O[i].Y) + O[i].X) bIn = !bIn;
+	return bIn;
+}
+
+static void TestCeilings()
+{
+	using namespace DelveProps;
+	// The line clipper: an L-shaped room cut through both wings gives two spans.
+	const TArray<FVector2D> L = { FVector2D(0, 0), FVector2D(1000, 0), FVector2D(1000, 400), FVector2D(400, 400), FVector2D(400, 1000), FVector2D(0, 1000) };
+	const TArray<TPair<double, double>> Cut = InsideAlong(L, FVector2D(-100, 200), FVector2D(1, 0));
+	CHECK(Cut.Num() == 1 && FMath::Abs(Cut[0].Key - 100.0) < 0.01 && FMath::Abs(Cut[0].Value - 1100.0) < 0.01, "a line across one wing: one span");
+	const TArray<FVector2D> U = { FVector2D(0, 0), FVector2D(1200, 0), FVector2D(1200, 1000), FVector2D(800, 1000), FVector2D(800, 400), FVector2D(400, 400), FVector2D(400, 1000), FVector2D(0, 1000) };
+	CHECK(InsideAlong(U, FVector2D(-50, 700), FVector2D(1, 0)).Num() == 2, "a line across both arms of a U: two spans");
+	CHECK(CeilingFor(TEXT("Forgotten Crypt")) == ECeiling::Ribs && CeilingFor(TEXT("Ember Forge")) == ECeiling::Beams && CeilingFor(TEXT("Frost Hollows")) == ECeiling::Icicles
+		&& CeilingFor(TEXT("Crystal Grotto")) == ECeiling::CrystalSpires && CeilingFor(TEXT("Fungal Caverns")) == ECeiling::Stalactites, "each theme its own ceiling");
+
+	const float H = Dungeon::WallHeight;
+	std::map<int, int> PartsByKind, RoomsByKind;
+	int32 Outside = 0, Low = 0, DoorClash = 0, Rooms = 0, TorchClash = 0;
+	for (int32 Seed = 1; Seed <= 30; ++Seed)
+	{
+		const int32 Floor = 1 + (Seed % 20);
+		BuildFloorLayout(Floor, Seed * 7919 + 3);
+		for (int32 i = 0; i < GGen->Nodes.Num(); ++i)
+		{
+			const int32 Theme = (Seed + i) % EnemyCatalog::Themes().Num();
+			ADungeonRoom* Room = new ADungeonRoom();
+			GGen->Nodes[i].Room = Room;
+			Room->Setup(GGen, i, Floor, Theme, GGen->Nodes[i].Type == ERoomType::Boss ? 0 : INDEX_NONE);
+			const FDungeonTheme& T = EnemyCatalog::Themes()[Theme];
+			TArray<TPair<FVector2D, FVector2D>> Doors;
+			for (const FRoomWallGap& G : Room->GetGaps()) Doors.Add(TPair<FVector2D, FVector2D>(G.A, G.B));
+			const bool bBoss = Room->RoomType == ERoomType::Boss;
+			const ECeiling Kind = CeilingFor(T.Name);
+			const FProp C = Ceiling(Kind, Room->GetOutline(), Room->GetShape().Axis, Doors, Dungeon::WallThickness * 0.5f, H, MakeStyle(T), bBoss, Room->TorchSpots);
+			++Rooms;
+			// Nothing of the ceiling comes down onto a torch's flame (corbels and struts keep off the torches).
+			for (const FPart& P : C.Parts)
+				for (const FVector2D& Torch : Room->TorchSpots)
+					TorchClash += (P.Location.Z - P.Size.Z * 0.5f < 360.f && FVector2D::Distance(FVector2D(P.Location.X, P.Location.Y), Torch) < 100.0) ? 1 : 0;
+			++RoomsByKind[(int)Kind];
+			PartsByKind[(int)Kind] += C.Parts.Num();
+			for (const FPart& P : C.Parts)
+			{
+				Outside += InsidePoly(Room->GetOutline(), FVector2D(P.Location.X, P.Location.Y)) ? 0 : 1;
+				// Corbels and struts sit against the walls; anything out over the floor stays well up. Long
+				// members are checked at both ends, each against its own distance from the wall.
+				const TArray<FVector2D>& O = Room->GetOutline();
+				auto ToWall = [&](const FVector& Q)
+				{
+					float Best = 1e9f;
+					for (int32 e = 0; e < O.Num(); ++e)
+					{
+						const FVector2D A = O[e], AB = O[(e + 1) % O.Num()] - A;
+						const double T2 = FMath::Clamp(((Q.X - A.X) * AB.X + (Q.Y - A.Y) * AB.Y) / FMath::Max(1.0, AB.X * AB.X + AB.Y * AB.Y), 0.0, 1.0);
+						Best = FMath::Min(Best, static_cast<float>(FVector2D::Distance(FVector2D(Q.X, Q.Y), A + AB * T2)));
+					}
+					return Best;
+				};
+				TArray<FVector> Ends;
+				if (P.Shape == EShape::Cube)
+				{
+					const FVector Half = RotateBy(P.Rotation, FVector(P.Size.X * 0.5f, 0.f, 0.f));
+					Ends.Add(P.Location + Half);
+					Ends.Add(P.Location - Half);
+				}
+				else Ends.Add(P.Location);
+				const float Hang = P.Shape == EShape::Cone ? P.Size.Z * 0.5f : P.Size.Z * 0.5f;
+				for (const FVector& E : Ends)
+				{
+					const float Bottom = E.Z - Hang;
+					const bool bLow = (Bottom < (bBoss ? 420.f : 360.f) && ToWall(E) > 110.f) || Bottom < 280.f;
+					Low += bLow ? 1 : 0;
+					if (bLow && getenv("CEILDUMP")) std::printf("low: kind %d boss %d shape %d z %.0f size %.0f %.0f %.0f pitch %.0f bottom %.0f wall %.0f\n", (int)Kind, bBoss, (int)P.Shape, E.Z, P.Size.X, P.Size.Y, P.Size.Z, P.Rotation.Pitch, Bottom, ToWall(E));
+				}
+				if (P.Location.Z < Dungeon::DoorHeight + 70.f)
+					for (const TPair<FVector2D, FVector2D>& D : Doors)
+					{
+						const FVector2D AB = D.Value - D.Key;
+						const double T2 = FMath::Clamp(((P.Location.X - D.Key.X) * AB.X + (P.Location.Y - D.Key.Y) * AB.Y) / FMath::Max(1.0, AB.X * AB.X + AB.Y * AB.Y), 0.0, 1.0);
+						DoorClash += FVector2D::Distance(FVector2D(P.Location.X, P.Location.Y), D.Key + AB * T2) < 60.0 ? 1 : 0;
+					}
+			}
+			CHECK(C.Parts.Num() >= 8, "seed %d room %d (%s): a sparse ceiling (%d parts)", Seed, i, T.Name.S.c_str(), C.Parts.Num());
+		}
+	}
+	CHECK(Outside == 0, "%d ceiling parts outside their rooms", Outside);
+	CHECK(Low == 0, "%d ceiling parts hang low enough to hit", Low);
+	CHECK(DoorClash == 0, "%d ceiling parts hang down into a doorway", DoorClash);
+	CHECK(TorchClash == 0, "%d corbels or struts come down onto a torch", TorchClash);
+	for (const auto& K : RoomsByKind) CHECK(K.second > 20, "ceiling kind %d seen in %d rooms", K.first, K.second);
+	std::printf("        %d rooms: about %d beam, %d rib, %d stalactite, %d icicle and %d crystal parts a room\n", Rooms,
+		PartsByKind[1] / FMath::Max(1, RoomsByKind[1]), PartsByKind[2] / FMath::Max(1, RoomsByKind[2]), PartsByKind[3] / FMath::Max(1, RoomsByKind[3]),
+		PartsByKind[4] / FMath::Max(1, RoomsByKind[4]), PartsByKind[5] / FMath::Max(1, RoomsByKind[5]));
+}
+
+// The town: built from instanced pieces, everything on the island, the houses properly made.
+static void TestTown()
+{
+	ADelveTown* Town = new ADelveTown();
+	Town->BuildScenery();
+	int32 Instances = 0, Outside = 0;
+	for (int32 c = 0; c < Town->Scenery.Num(); ++c)
+		for (const FTransform& X : Town->Scenery[c]->Instances)
+		{
+			++Instances;
+			const double R = FVector2D(X.T.X, X.T.Y).Size();
+			const bool bDock = X.T.X < -4300.0 && FMath::Abs(X.T.Y) < 800.0;
+			Outside += (R > 5900.0 && !bDock) ? 1 : 0;   // (the shore shelves away under the water to 58 m)
+		}
+	// The shore: flat on the island, sloping down through the grass bank and the beach into the sea, the
+	// slabs' top faces lying on that slope, and the invisible walls out in the shallows.
+	CHECK(ADelveTown::ShoreHeight(0.f) == 0.f && ADelveTown::ShoreHeight(3900.f) == 0.f, "the island is flat");
+	float PrevH = 1.f;
+	for (float R = 3800.f; R < 6000.f; R += 25.f)
+	{
+		const float H = ADelveTown::ShoreHeight(R);
+		CHECK(H <= PrevH + 1e-3f, "the shore never climbs on the way out (%.0f at %.0f m)", H, R / 100.f);
+		CHECK(PrevH > 0.5f || PrevH - H < 25.f * 0.2f, "no cliffs (%.1f cm down in 25 cm at %.0f)", PrevH - H, R);
+		PrevH = H;
+	}
+	CHECK(ADelveTown::ShoreHeight(4600.f) > -60.f && ADelveTown::ShoreHeight(5100.f) < -60.f, "the beach runs down under the water");
+	CHECK(ADelveTown::ShoreHeight(5250.f) > -150.f, "you can wade out to the bounds, no deeper than your waist");
+	int32 Slabs = 0, OffSlope = 0;
+	for (int32 c = 0; c < Town->Scenery.Num(); ++c)
+	{
+		if (Town->SceneryKeys[c].Mesh != Dungeon::CubePath) continue;
+		for (const FTransform& X : Town->Scenery[c]->Instances)
+		{
+			const double R = FVector2D(X.T.X, X.T.Y).Size();
+			if (R < 4050.0 || R > 5800.0 || FMath::Abs(X.R.Pitch) < 0.5f || X.S.Y < 1.f || (X.T.X < -4300.0 && FMath::Abs(X.T.Y) < 600.0)) continue;
+			++Slabs;
+			const FVector Up = DelveProps::RotateBy(X.R, FVector(0.f, 0.f, X.S.Z * 50.0));
+			const FVector Top = X.T + Up;
+			OffSlope += FMath::Abs(Top.Z - ADelveTown::ShoreHeight((float)FVector2D(Top.X, Top.Y).Size())) > 4.0 ? 1 : 0;
+		}
+	}
+	CHECK(Slabs >= 300, "the shore is built of sloping slabs (%d)", Slabs);
+	CHECK(OffSlope == 0, "%d shore slabs whose top isn't on the slope", OffSlope);
+	CHECK(Instances > 2000, "the town is richly built (%d pieces)", Instances);
+	CHECK(Town->Scenery.Num() < 160, "instanced: %d meshes for %d pieces", Town->Scenery.Num(), Instances);
+	CHECK(Outside == 0, "%d pieces off the island", Outside);
+	for (int32 a = 0; a < Town->SceneryKeys.Num(); ++a)
+		for (int32 b = a + 1; b < Town->SceneryKeys.Num(); ++b)
+		{
+			const auto& KA = Town->SceneryKeys[a];
+			const auto& KB = Town->SceneryKeys[b];
+			CHECK(!(std::string(KA.Mesh) == KB.Mesh && KA.Color.Equals(KB.Color) && KA.Surface == KB.Surface && KA.bCollide == KB.bCollide && KA.bMoving == KB.bMoving), "two meshes for the same town pieces");
+		}
+	// Whatever moves each frame sits in meshes of its own, holding nothing that stands still (so animating it never
+	// re-uploads the still town), and nothing that moves is solid.
+	{
+		TMap<int32, int32> Movers;
+		int32 Refs = 0, Stray = 0;
+		auto Count = [&](int32 Mesh) { ++Refs; Stray += Town->SceneryKeys[Mesh].bMoving ? 0 : 1; Movers.FindOrAdd(Mesh) += 1; };
+		for (const auto& F : Town->Foam) Count(F.Ref.Mesh);
+		for (const auto& F : Town->Floaters) for (const auto& R : F.Parts) Count(R.Mesh);
+		for (const auto& W : Town->Swingers) for (const auto& R : W.Parts) Count(R.Mesh);
+		for (const auto& S : Town->Smoke) for (const auto& R : S.Puffs) Count(R.Mesh);
+		for (const auto& F : Town->Flames) Count(F.Mesh);
+		CHECK(Refs > 100 && Stray == 0, "%d of %d moving pieces share a mesh with still ones", Stray, Refs);
+		int32 Mixed = 0, Solid = 0;
+		for (int32 c = 0; c < Town->SceneryKeys.Num(); ++c)
+		{
+			if (!Town->SceneryKeys[c].bMoving) continue;
+			const int32* N = Movers.Find(c);
+			Mixed += (N && *N == (int32)Town->Scenery[c]->Instances.size()) ? 0 : 1;
+			Solid += Town->SceneryKeys[c].bCollide ? 1 : 0;
+		}
+		CHECK(Mixed == 0 && Solid == 0, "moving meshes hold only moving pieces (%d mixed, %d solid)", Mixed, Solid);
+	}
+	// The invisible ring is closed right up to the dock's rails: nowhere beside the dock to walk off into the sea.
+	{
+		TArray<FTransform> Walls;
+		for (int32 c = 0; c < Town->SceneryKeys.Num(); ++c)
+			if (Town->SceneryKeys[c].Color.Equals(FLinearColor(1.f, 0.f, 1.f)))
+				for (const FTransform& X : Town->Scenery[c]->Instances) Walls.Add(X);
+		auto Blocked = [&](const FVector& P)
+		{
+			for (const FTransform& W : Walls)
+			{
+				const float Yaw = FMath::DegreesToRadians(W.R.Yaw);
+				const FVector D = P - W.T;
+				const float LX = D.X * FMath::Cos(Yaw) + D.Y * FMath::Sin(Yaw), LY = -D.X * FMath::Sin(Yaw) + D.Y * FMath::Cos(Yaw);
+				if (FMath::Abs(LX) <= 50.f * W.S.X + 1.f && FMath::Abs(LY) <= 50.f * W.S.Y + 1.f) return true;
+			}
+			return false;
+		};
+		int32 Holes = 0;
+		for (const float Side : { -1.f, 1.f })
+			for (float Y = 180.f; Y <= 900.f; Y += 10.f)
+			{
+				// Walk straight out to sea along x at this y: some wall must stop you before 5600.
+				bool bStopped = false;
+				for (float X = -5000.f; X >= -5600.f && !bStopped; X -= 10.f) bStopped = Blocked(FVector(X, Side * Y, 50.f));
+				Holes += bStopped ? 0 : 1;
+			}
+		CHECK(Holes == 0, "%d gaps in the ring beside the dock", Holes);
+	}
+	// A house has its parts: walls, frame, door, windows, roof, chimney.
+	DelveTownKit::FHouse H;
+	const DelveProps::FProp House = DelveTownKit::House(H);
+	CHECK(House.Parts.Num() > 80, "a house is built up properly (%d parts)", House.Parts.Num());
+	int32 High = 0;
+	for (const DelveProps::FPart& P : House.Parts) High += P.Location.Z > H.WallHeight ? 1 : 0;
+	CHECK(High >= 5, "the house has a roof and chimney");
+	for (int32 Roof = 0; Roof < 3; ++Roof)
+	{
+		H.Roof = static_cast<DelveTownKit::ERoof>(Roof);
+		H.bStone = Roof == 1;
+		CHECK(DelveTownKit::House(H).Parts.Num() > 30, "house with roof %d builds", Roof);
+	}
+	std::printf("        the town: %d pieces in %d instanced meshes, %d lights\n", Instances, Town->Scenery.Num(), Town->Lights.Num());
+	// Nothing stands across the way from the plaza to any door: stalls, lanterns, barrels and benches keep
+	// to the gaps between the paths. (The last few metres before a door are its own: the trader's stall
+	// is meant to stand before the trading post.)
+	{
+		ADelveTown* Built = new ADelveTown();
+		Built->Build();
+		for (const FVector2D& D : ADelveTown::PathTargets())
+		{
+			TArray<FVector2D> Way = ADelveTown::PathRoute(D);
+			Way.Insert(Way[0].GetSafeNormal() * 650.0, 0);   // from the inner ring of the plaza
+			for (int32 k = 1; k < Way.Num(); ++k)
+			{
+				FVector2D From = Way[k - 1], To = Way[k];
+				if (k == Way.Num() - 1)
+				{
+					const FVector2D Dir = (To - From).GetSafeNormal();
+					if (FVector2D::Distance(From, To) <= 450.0) continue;
+					To = To - Dir * 450.0;
+				}
+				const float Clear = Built->Planner.Clearance(From, To);
+				CHECK(Clear > 60.f, "something stands in the way to (%.0f, %.0f), leg %d: %.0f cm clear", D.X, D.Y, k, Clear);
+			}
+		}
+		// Roofs slope down and out on both sides: the ridge is the highest point of every roof slab.
+		using DelveProps::FProp; using DelveProps::FPart; using DelveProps::RotateBy;
+		const FProp House = DelveTownKit::House(DelveTownKit::FHouse());
+		int32 Slabs = 0;
+		for (const FPart& P : House.Parts)
+		{
+			if (FMath::Abs(FMath::Abs(P.Rotation.Roll) - 45.f) > 0.1f || P.Size.Y < 200.f || FMath::Abs(P.Location.Y) < 1.f) continue;   // (not the gable fill)
+			++Slabs;
+			// Its outer edge (away from the middle) must be lower than its inner edge.
+			const FVector Half = RotateBy(P.Rotation, FVector(0.f, P.Size.Y * 0.5f, 0.f));
+			const FVector Outer = P.Location + (P.Location.Y * Half.Y > 0.f ? Half : -Half), Inner = P.Location + (P.Location.Y * Half.Y > 0.f ? -Half : Half);
+			CHECK(Outer.Z < Inner.Z - 50.f, "a roof slab slopes up and out (outer %.0f, inner %.0f)", Outer.Z, Inner.Z);
+		}
+		CHECK(Slabs == 2, "a house has two roof slabs (%d)", Slabs);
+		// A market stall's awning is high at the back and low over the counter (+Y).
+		const FProp Stall = DelveTownKit::MarketStall(FLinearColor(0.5f, 0.1f, 0.1f), 1);
+		for (const FPart& P : Stall.Parts)
+		{
+			if (P.Surface != DelveSurfaces::ESurface::Cloth || FMath::Abs(P.Rotation.Roll) < 1.f) continue;
+			const FVector Front = P.Location + RotateBy(P.Rotation, FVector(0.f, P.Size.Y * 0.5f, 0.f));
+			CHECK(Front.Z < P.Location.Z, "a stall's awning rises over the counter");
+		}
+	}
+
+}
+
+// Townsfolk: every walk between posts and places is clear of everything solid, they go out and come
+// back, never share a spot, sit on benches and hurry home to greet you.
+static void TestTownsfolk()
+{
+	using namespace DelveTownsfolk;
+	ADelveTown* Town = new ADelveTown();
+	Town->Build();
+	int32 Keepers = 0, Kids = 0;
+	for (const FPerson& P : Town->Folk) { Keepers += P.bVillager ? 0 : 1; Kids += P.Doing == EActivity::Playing ? 1 : 0; }
+	CHECK(Keepers == 4 && Town->Folk.Num() == 8 && Town->NPCAnchors.Num() == 8 && Kids == 2, "four keepers, a fisherman, a gardener and two children (%d in all)", Town->Folk.Num());
+	const FPlanner& Plan = Town->Planner;
+	CHECK(Town->Blocks.Num() > 100, "the town's solid footprints are known (%d)", Town->Blocks.Num());
+	const TArray<FSpot>& Spots = Plan.GetSpots();
+	CHECK(Spots.Num() >= 10, "places to go (%d)", Spots.Num());
+	std::set<int> Kinds;
+	for (const FSpot& S : Spots) Kinds.insert((int)S.Activity);
+	CHECK(Kinds.count((int)EActivity::Browsing) && Kinds.count((int)EActivity::Sitting) && Kinds.count((int)EActivity::AtWell) && Kinds.count((int)EActivity::LookingAbout), "browsing, sitting, the well and looking about");
+	// Every way there and back is clear (but for a step at either end: posts stand at counters, seats in benches).
+	auto CheckWay = [&](const TArray<FVector2D>& Way, const char* What, int32 a, int32 b)
+	{
+		CHECK(Way.Num() >= 2, "%s %d -> %d: no way", What, a, b);
+		float Worst = 1e9f;
+		float Done = 0.f, Total = 0.f;
+		for (int32 k = 1; k < Way.Num(); ++k) Total += (float)FVector2D::Distance(Way[k - 1], Way[k]);
+		for (int32 k = 1; k < Way.Num(); ++k)
+		{
+			const float L = (float)FVector2D::Distance(Way[k - 1], Way[k]);
+			for (float d = 0.f; d <= L; d += 10.f)
+			{
+				const float At = Done + d;
+				if (At < 60.f || At > Total - 60.f) continue;
+				Worst = std::min(Worst, Plan.Clearance(Way[k - 1] + (Way[k] - Way[k - 1]) * (L > 0.f ? d / L : 0.f)));
+			}
+			Done += L;
+		}
+		CHECK(Worst >= FPlanner::Keep - 4.f, "%s %d -> %d: passes %.0f cm from something solid", What, a, b, Worst);
+		for (const FVector2D& P : Way) CHECK(P.Size() < 5600.0, "%s %d -> %d: off the island", What, a, b);
+	};
+	for (int32 p = 0; p < Town->Folk.Num(); ++p)
+		for (int32 s2 = 0; s2 < Spots.Num(); ++s2)
+		{
+			if (Town->Folk[p].bHomebody || Town->Folk[p].Doing == EActivity::Playing) continue;
+			CheckWay(Plan.Route(Town->Folk[p].Post, Spots[s2].Approach), "post to spot", p, s2);
+			CheckWay(Plan.Route(Spots[s2].Approach, Town->Folk[p].Post), "spot to post", s2, p);
+		}
+	for (const FSpot& S : Spots)
+		if (S.Activity != EActivity::Sitting) CHECK(Plan.Clearance(S.Stand) > FPlanner::BodyRadius, "a spot to stand in something solid (%.0f, %.0f)", S.Stand.X, S.Stand.Y);
+
+	// A day with you away: everyone goes out, they never share a spot, and they keep out of the walls.
+	TArray<FPerson>& Folk = Town->Folk;
+	FRandomStream Rng(99);
+	std::set<int> Done;
+	std::vector<int> Outings(Folk.Num(), 0);
+	int32 Shared = 0, Inside = 0;
+	for (int32 Step = 0; Step < 20 * 600; ++Step)
+	{
+		Plan.Step(Folk, 0.05f, nullptr, Rng);
+		for (int32 i = 0; i < Folk.Num(); ++i)
+		{
+			const FPerson& P = Folk[i];
+			Done.insert((int)P.Doing);
+			if (P.Doing != EActivity::AtPost && P.Doing != EActivity::Walking && Step % 20 == 0) ++Outings[i];
+			for (int32 j = i + 1; j < Folk.Num(); ++j) Shared += (P.Spot != INDEX_NONE && P.Spot == Folk[j].Spot) ? 1 : 0;
+			// (The step onto or off a seat, or up to a counter, is let off.)
+			bool bNearEnd = FVector2D::Distance(P.Location, P.Post) < 70.0;
+			for (const FSpot& S : Spots) bNearEnd |= FVector2D::Distance(P.Location, S.Stand) < 100.0 || FVector2D::Distance(P.Location, S.Approach) < 70.0;
+			if (!bNearEnd && Plan.Clearance(P.Location) < FPlanner::BodyRadius)
+			{
+				++Inside;
+				if (getenv("FOLKDEBUG") && Inside < 30) std::printf("inside: person %d at (%.0f, %.0f) doing %d spot %d leg %d/%d clear %.0f\n", i, P.Location.X, P.Location.Y, (int)P.Doing, P.Spot, P.Leg, P.Route.Num(), Plan.Clearance(P.Location));
+			}
+		}
+	}
+	for (int32 i = 0; i < Folk.Num(); ++i) if (!Folk[i].bHomebody) CHECK(Outings[i] > 0, "townsperson %d never leaves their post", i);
+	CHECK(Done.count((int)EActivity::Sitting) && Done.count((int)EActivity::Browsing) && Done.count((int)EActivity::Walking), "they sit, browse and walk");
+	CHECK(Shared == 0, "two people at one spot %d times", Shared);
+	CHECK(Inside == 0, "someone walked into something solid %d times", Inside);
+
+	// You come near: each keeper heads home and turns to greet you.
+	for (int32 i = 0; i < Folk.Num(); ++i)
+	{
+		if (Folk[i].bVillager) continue;
+		const FVector2D You = Folk[i].Post + FVector2D(250.0, 120.0);
+		for (int32 Step = 0; Step < 20 * 40; ++Step) Plan.Step(Folk, 0.05f, &You, Rng);
+		CHECK(Folk[i].Doing == EActivity::AtPost && FVector2D::Distance(Folk[i].Location, Folk[i].Post) < 1.0, "townsperson %d comes back to their post", i);
+		CHECK(Folk[i].bGreeting, "townsperson %d turns to greet you", i);
+		CHECK(FMath::Abs(FRotator::NormalizeAxis(Folk[i].Yaw - (float)FMath::RadiansToDegrees(FMath::Atan2(You.Y - Folk[i].Post.Y, You.X - Folk[i].Post.X)))) < 5.f, "townsperson %d faces you", i);
+	}
+	// However the town's loose pieces fall (barrels and benches vary a little each time), every keeper can
+	// still get everywhere.
+	for (uint32 Seed = 1; Seed <= 6; ++Seed)
+	{
+		FMath::Gen().seed(Seed * 7777);
+		ADelveTown* Other = new ADelveTown();
+		Other->Build();
+		int32 Missing = 0;
+		for (const FPerson& P : Other->Folk)
+		{
+			if (P.bHomebody || P.Doing == EActivity::Playing) continue;
+			for (const FSpot& S : Other->Planner.GetSpots()) Missing += (Other->Planner.Route(P.Post, S.Approach).Num() < 2 || Other->Planner.Route(S.Approach, P.Post).Num() < 2) ? 1 : 0;
+		}
+		CHECK(Missing == 0, "town %u: %d walks with no way", Seed, Missing);
+	}
+	// Poses: seated is lower, walking swings the legs.
+	FPerson Sitter;
+	Sitter.Doing = EActivity::Sitting;
+	Sitter.SitBlend = 1.f;
+	CHECK(PoseOf(Sitter, 0.f).Location.Z < -35.f && PoseOf(Sitter, 0.f).LegL > 70.f, "seated: lower, thighs forward");
+	FPerson Walker;
+	Walker.Doing = EActivity::Walking;
+	Walker.Speed = FPlanner::StrollSpeed;
+	Walker.WalkPhase = 1.2f;
+	CHECK(FMath::Abs(PoseOf(Walker, 0.f).LegL) > 15.f && !PoseOf(Walker, 0.f).bSolid, "walking: legs swing, and you can pass");
+	// The villagers: the fisherman fishes (and sometimes strolls), the gardener tends his patch, the children run round the well.
+	int32 Fishing = 0, Gardening = 0, ChildOff = 0, ChildMoved = 0;
+	const FVector2D KidStart = Folk[6].Location;
+	for (int32 Step = 0; Step < 20 * 600; ++Step)
+	{
+		Plan.Step(Folk, 0.05f, nullptr, Rng);
+		Fishing += Folk[4].Doing == EActivity::Fishing ? 1 : 0;
+		Gardening += Folk[5].Doing == EActivity::Gardening ? 1 : 0;
+		for (int32 k = 6; k < 8; ++k) ChildOff += FMath::Abs((float)FVector2D::Distance(Folk[k].Location, Folk[k].OrbitCentre) - Folk[k].OrbitRadius) > 1.f ? 1 : 0;
+	}
+	ChildMoved = FVector2D::Distance(KidStart, Folk[6].Location) > 1.0 ? 1 : 0;
+	CHECK(Fishing > 20 * 300 && Gardening == 20 * 600, "the fisherman fishes, the gardener gardens (%d, %d)", Fishing, Gardening);
+	CHECK(ChildOff == 0 && ChildMoved, "the children chase round the well");
+	CHECK(Plan.Clearance(Folk[5].Post) > FPlanner::BodyRadius && Plan.Clearance(Folk[4].Post) > FPlanner::BodyRadius, "the gardener and the fisherman stand in the clear");
+	for (float A = 0.f; A < 2.f * PI; A += 0.1f) CHECK(Plan.Clearance(Folk[6].OrbitCentre + FVector2D(FMath::Cos(A), FMath::Sin(A)) * Folk[6].OrbitRadius) > 20.f, "the children's ring runs into something at %.1f", A);
+	std::printf("        %d waypoints, %d places; of ten minutes, the four keepers spent %d, %d, %d and %d seconds out and about\n", Plan.NumNodes(), Spots.Num(), Outings[0], Outings[1], Outings[2], Outings[3]);
+}
+
+// --folk PATH: the townsfolk's network (blocks, waypoints, links, spots, posts) and a day of their walks, for the map.
+static void DumpFolk(const char* Path)
+{
+	using namespace DelveTownsfolk;
+	ADelveTown* Town = new ADelveTown();
+	Town->Build();
+	const FPlanner& Plan = Town->Planner;
+	FILE* F = std::fopen(Path, "w");
+	std::fprintf(F, "{\"blocks\": [");
+	for (int32 i = 0; i < Plan.GetBlocks().Num(); ++i) { const FBlock& B = Plan.GetBlocks()[i]; std::fprintf(F, "%s[%.1f,%.1f,%.1f,%.1f,%.1f]", i ? "," : "", B.Centre.X, B.Centre.Y, B.Half.X, B.Half.Y, B.Yaw); }
+	std::fprintf(F, "], \"nodes\": [");
+	for (int32 i = 0; i < Plan.GetNodes().Num(); ++i) std::fprintf(F, "%s[%.1f,%.1f]", i ? "," : "", Plan.GetNodes()[i].X, Plan.GetNodes()[i].Y);
+	std::fprintf(F, "], \"links\": [");
+	bool bFirst = true;
+	for (int32 a = 0; a < Plan.GetLinks().Num(); ++a) for (const int32 b : Plan.GetLinks()[a]) if (b > a) { std::fprintf(F, "%s[%d,%d]", bFirst ? "" : ",", a, b); bFirst = false; }
+	std::fprintf(F, "], \"spots\": [");
+	for (int32 i = 0; i < Plan.GetSpots().Num(); ++i) { const FSpot& S = Plan.GetSpots()[i]; std::fprintf(F, "%s[%.1f,%.1f,%.1f,%d,%.1f,%.1f]", i ? "," : "", S.Stand.X, S.Stand.Y, S.Yaw, (int)S.Activity, S.Approach.X, S.Approach.Y); }
+	std::fprintf(F, "], \"posts\": [");
+	for (int32 i = 0; i < Town->Folk.Num(); ++i) std::fprintf(F, "%s[%.1f,%.1f]", i ? "," : "", Town->Folk[i].Post.X, Town->Folk[i].Post.Y);
+	std::fprintf(F, "], \"trails\": [");
+	FRandomStream Rng(7);
+	TArray<FPerson>& Folk = Town->Folk;
+	for (int32 i = 0; i < Folk.Num(); ++i) { Folk[i].Timer = 2.f + i; }
+	std::vector<std::string> Trails(Folk.Num());
+	for (int32 Step = 0; Step < 20 * 300; ++Step)
+	{
+		Plan.Step(Folk, 0.05f, nullptr, Rng);
+		if (Step % 10 == 0) for (int32 i = 0; i < Folk.Num(); ++i) { char Buf[64]; std::snprintf(Buf, sizeof(Buf), "%s[%.0f,%.0f,%d]", Trails[i].empty() ? "" : ",", Folk[i].Location.X, Folk[i].Location.Y, (int)Folk[i].Doing); Trails[i] += Buf; }
+	}
+	for (int32 i = 0; i < Folk.Num(); ++i) std::fprintf(F, "%s[%s]", i ? "," : "", Trails[i].c_str());
+	std::fprintf(F, "]}\n");
+	std::fclose(F);
+}
+
+// Day and night: the clock, a sky that changes smoothly through the day, lamps lit after dusk, villagers
+// indoors at night and keepers staying at their stations.
+static void TestDayNight()
+{
+	using namespace DelveDayNight;
+	CHECK(FMath::Abs(HourAt(0.0) - StartHour) < 1e-4f && FMath::Abs(HourAt(SecondsPerHour) - (StartHour + 1.f)) < 1e-3f, "the clock starts in the morning and runs an hour a minute");
+	CHECK(FMath::Abs(HourAt(SecondsPerHour * 24.0 * 3.0 + SecondsPerHour * 2.0) - (StartHour + 2.f)) < 1e-2f, "and wraps round each day");
+	const FSky Noon = SkyAt(12.f), Midnight = SkyAt(0.f), Dusk = SkyAt(18.3f), Dawn = SkyAt(6.2f);
+	CHECK(!Noon.bMoon && Noon.LightIntensity > 7.f && Noon.LightPitch < -55.f && Noon.Lamps < 0.01f, "noon: a high bright sun, lamps out");
+	CHECK(Midnight.bMoon && Midnight.LightIntensity < 1.f && Midnight.Lamps > 0.99f && Midnight.ExposureBias < -0.8f && Midnight.LightColor.B > Midnight.LightColor.R, "midnight: a cool moon, lamps lit, darker");
+	CHECK(Dusk.Lamps > 0.5f && Dawn.LightColor.R > Dawn.LightColor.B * 1.5f, "lamps come on at dusk; dawn is golden");
+	CHECK(Noon.LightYaw > SkyAt(9.f).LightYaw && SkyAt(15.f).LightYaw > Noon.LightYaw, "the sun moves across the sky");
+	// Smooth: no jumps from one moment to the next, all day round.
+	float WorstLight = 0.f, WorstLamps = 0.f, WorstFog = 0.f;
+	FSky Prev = SkyAt(0.f);
+	for (float H = 0.02f; H <= 24.f; H += 0.02f)
+	{
+		const FSky S = SkyAt(H);
+		WorstLight = std::max(WorstLight, FMath::Abs(S.LightIntensity - Prev.LightIntensity));
+		WorstLamps = std::max(WorstLamps, FMath::Abs(S.Lamps - Prev.Lamps));
+		WorstFog = std::max(WorstFog, FMath::Abs(S.FogColor.R - Prev.FogColor.R) + FMath::Abs(S.FogColor.B - Prev.FogColor.B));
+		Prev = S;
+	}
+	CHECK(WorstLight < 0.25f && WorstLamps < 0.05f && WorstFog < 0.05f, "the light changes smoothly (worst steps %.3f, %.3f, %.3f)", WorstLight, WorstLamps, WorstFog);
+	CHECK(FString(PartOfDay(8.f)) == TEXT("Morning") && FString(PartOfDay(19.f)) == TEXT("Evening") && FString(PartOfDay(2.f)) == TEXT("Night"), "parts of the day");
+
+	// The town by the hour.
+	ADelveTown* Town = new ADelveTown();
+	Town->Build();
+	CHECK(Town->NightLights.Num() >= 6 + 8, "lanterns and doorway lights burn after dark (%d)", Town->NightLights.Num());
+	Town->ApplyHour(23.f);
+	int32 Indoors = 0;
+	for (const DelveTownsfolk::FPerson& P : Town->Folk) Indoors += P.bIndoors ? 1 : 0;
+	CHECK(Indoors == 4, "at night the four villagers are indoors (%d)", Indoors);
+	FRandomStream Rng(5);
+	int32 Wandered = 0;
+	for (int32 Step = 0; Step < 20 * 300; ++Step)
+	{
+		Town->Planner.Step(Town->Folk, 0.05f, nullptr, Rng, KeepersWander(23.f));
+		for (const DelveTownsfolk::FPerson& P : Town->Folk) Wandered += (!P.bVillager && !P.IsAtPost()) ? 1 : 0;
+	}
+	CHECK(Wandered == 0, "keepers stay at their stations at night");
+	Town->ApplyHour(10.f);
+	Indoors = 0;
+	for (const DelveTownsfolk::FPerson& P : Town->Folk) Indoors += P.bIndoors ? 1 : 0;
+	CHECK(Indoors == 0, "and in the morning everyone's out again");
+	CHECK(VillagerOut(EVillager::Fisherman, 5.5f) && !VillagerOut(EVillager::Child, 5.5f) && !VillagerOut(EVillager::Gardener, 20.f), "the fisherman's up first; the children and gardener keep shorter days");
+}
+
+// Water: its own rippling surface on the sea, the well and puddles; foam running up and down the beach at
+// the waterline; boats rocking together as one.
+static void TestWater()
+{
+	using DelveSurfaces::ESurface;
+	CHECK(DelveSurfaces::Info(ESurface::Water).bWater && DelveSurfaces::Info(ESurface::Water).Roughness < 0.15f, "water is glossy and uses the water material");
+	const DelveProps::FStyle S = DelveProps::MakeStyle(EnemyCatalog::Themes()[5]);
+	int32 WellWater = 0, PuddleWater = 0;
+	for (const DelveProps::FPart& P : DelveProps::Make(DelveProps::EKind::Well, S).Parts) WellWater += P.Surface == ESurface::Water ? 1 : 0;
+	for (const DelveProps::FPart& P : DelveProps::Make(DelveProps::EKind::Puddle, S).Parts) PuddleWater += P.Surface == ESurface::Water ? 1 : 0;
+	CHECK(WellWater == 1 && PuddleWater > 0, "the well and puddles hold water (%d, %d)", WellWater, PuddleWater);
+
+	ADelveTown* Town = new ADelveTown();
+	Town->Build();
+	const float Line = ADelveTown::ShoreLine();
+	CHECK(Line > 4500.f && Line < 5000.f, "the sea meets the sand on the beach (%.0f)", Line);
+	CHECK(Town->Foam.Num() >= 90, "foam all round the island (%d)", Town->Foam.Num());
+	CHECK(Town->Floaters.Num() == 2 && Town->Floaters[1].Parts.Num() > 10, "two boats ride the water");
+	float MinR = 1e9f, MaxR = 0.f;
+	int32 Under = 0, Apart = 0, Moved = 0;
+	auto Pos = [&](const ADelveTown::FInstanceRef& R) { return Town->Scenery[R.Mesh]->Instances[R.Instance].T; };
+	const FVector A0 = Pos(Town->Floaters[1].Parts[0]), B0 = Pos(Town->Floaters[1].Parts[5]);
+	for (float T = 0.f; T < 20.f; T += 0.25f)
+	{
+		Town->AnimateWater(T);
+		for (const ADelveTown::FFoam& F : Town->Foam)
+		{
+			const FVector P = Pos(F.Ref);
+			const float R = (float)FVector2D(P.X, P.Y).Size();
+			MinR = std::min(MinR, R); MaxR = std::max(MaxR, R);
+			Under += (P.Z < -60.f || P.Z < ADelveTown::ShoreHeight(R)) ? 1 : 0;
+		}
+		const FVector A = Pos(Town->Floaters[1].Parts[0]), B = Pos(Town->Floaters[1].Parts[5]);
+		Apart += FMath::Abs((A - B).Size() - (A0 - B0).Size()) > 2.0 ? 1 : 0;
+		Moved += (A - A0).Size() > 0.5 ? 1 : 0;
+	}
+	CHECK(MaxR - MinR > 100.f && MinR > Line - 200.f && MaxR < Line + 50.f, "foam runs up the sand and back at the waterline (%.0f to %.0f)", MinR, MaxR);
+	CHECK(Under == 0, "foam never sinks under the water or the sand (%d)", Under);
+	CHECK(Moved > 40 && Apart == 0, "the boat rocks, all of a piece (%d, %d)", Moved, Apart);
+}
+
+// Signs and small life: four shop signs swinging on their rings; hens that keep to their gardens and
+// scatter from you; birds that take off as you come near and come back; a cat that watches you; smoke
+// rising from every chimney.
+static void TestTownLife()
+{
+	using namespace DelveTownLife;
+	ADelveTown* Town = new ADelveTown();
+	Town->Build();
+	auto Pos = [&](const ADelveTown::FInstanceRef& R) { return Town->Scenery[R.Mesh]->Instances[R.Instance].T; };
+	// Signs: one at each shop, its board swinging but never leaving its hinge.
+	CHECK(Town->Swingers.Num() == 4, "signs at the inn, smithy, trading post and bank (%d)", Town->Swingers.Num());
+	int32 Detached = 0, Swung = 0;
+	std::vector<double> Rest;
+	for (const auto& Sw : Town->Swingers) for (const auto& P : Sw.Parts) Rest.push_back((Pos(P) - Sw.Hinge).Size());
+	for (float T = 0.3f; T < 6.f; T += 0.3f)
+	{
+		Town->AnimateWater(T);
+		size_t k = 0;
+		for (const auto& Sw : Town->Swingers)
+			for (const auto& P : Sw.Parts)
+			{
+				Detached += FMath::Abs((Pos(P) - Sw.Hinge).Size() - Rest[k]) > 0.5 ? 1 : 0;
+				Swung += (Pos(P) - P.Rest.GetLocation()).Size() > 0.5 ? 1 : 0;
+				++k;
+			}
+	}
+	CHECK(Detached == 0 && Swung > 0, "signs swing on their hinges (%d moved, %d came loose)", Swung, Detached);
+	for (const DelveTownKit::ESign E : { DelveTownKit::ESign::Tankard, DelveTownKit::ESign::Anvil, DelveTownKit::ESign::CoinPurse, DelveTownKit::ESign::Coins })
+		CHECK(DelveTownKit::HangingSign(FLinearColor(0.3f, 0.2f, 0.1f), E).Parts.Num() >= 12, "sign %d has a carved emblem", (int)E);
+
+	// Hens.
+	CHECK(Town->Hens.Num() == 5 && Town->HenRigs.Num() == 5, "five hens (%d)", Town->Hens.Num());
+	FRandomStream Rng(3);
+	int32 Strayed = 0, Pecked = 0;
+	for (int32 Step = 0; Step < 20 * 120; ++Step)
+	{
+		StepHens(Town->Hens, 0.05f, nullptr, Rng);
+		for (const FHen& H : Town->Hens) { Strayed += FVector2D::Distance(H.Pos, H.Home) > H.Radius + 1.f ? 1 : 0; Pecked += H.Peck > 0.5f ? 1 : 0; }
+	}
+	CHECK(Strayed == 0 && Pecked > 100, "hens keep to their gardens and peck (%d strays, %d pecks)", Strayed, Pecked);
+	const FVector2D Near = Town->Hens[0].Pos + FVector2D(100.0, 0.0);
+	const float Before = (float)FVector2D::Distance(Town->Hens[0].Pos, Near);
+	for (int32 Step = 0; Step < 20; ++Step) StepHens(Town->Hens, 0.05f, &Near, Rng);
+	CHECK(FVector2D::Distance(Town->Hens[0].Pos, Near) > Before + 30.0 || FVector2D::Distance(Town->Hens[0].Pos, Town->Hens[0].Home) > Town->Hens[0].Radius - 5.0, "a hen scatters from you");
+
+	// Birds.
+	CHECK(Town->Birds.Num() == 5, "birds on the ridges (%d)", Town->Birds.Num());
+	for (const FBird& B : Town->Birds) CHECK(B.Perch.Z > 550.f, "a bird perched up on a roof (%.0f)", B.Perch.Z);
+	const FVector Below = Town->Birds[0].Perch - FVector(200.f, 0.f, Town->Birds[0].Perch.Z);
+	for (int32 Step = 0; Step < 10; ++Step) StepBirds(Town->Birds, 0.05f, &Below, Rng);
+	CHECK(Town->Birds[0].State == EBirdState::Flying && Town->Birds[0].Pos.Z > Town->Birds[0].Perch.Z, "birds take off as you come near");
+	const FVector FarAway(-9000.f, 9000.f, 0.f);
+	float Lowest = 1e9f;
+	for (int32 Step = 0; Step < 20 * 60; ++Step)
+	{
+		StepBirds(Town->Birds, 0.05f, &FarAway, Rng);
+		for (const FBird& B : Town->Birds)
+			if (B.State == EBirdState::Landing) Lowest = FMath::Min(Lowest, (float)(B.Pos.Z - B.Perch.Z));
+	}
+	CHECK(Lowest > -1.f && Lowest < 1e8f, "birds glide down onto the ridge, never up through the roof (lowest %.0f)", Lowest);
+	CHECK(Town->Birds[0].State == EBirdState::Perched && (Town->Birds[0].Pos - Town->Birds[0].Perch).Size() < 1.0, "and come back to their perch once you're gone");
+
+	// The cat watches you, and dozes when no one's about.
+	CHECK(Town->CatRig != nullptr && Town->Cat.Sill.Z > 50.f, "a cat on a windowsill");
+	FCat& Cat = Town->Cat;
+	const FVector Side = Cat.Sill + FVector(FMath::Cos(FMath::DegreesToRadians(Cat.Yaw + 60.f)), FMath::Sin(FMath::DegreesToRadians(Cat.Yaw + 60.f)), 0.f) * 400.f - FVector(0.f, 0.f, Cat.Sill.Z);
+	for (int32 Step = 0; Step < 40; ++Step) StepCat(Cat, 0.05f, &Side, Step * 0.05f);
+	CHECK(FMath::Abs(Cat.HeadYaw - 60.f) < 8.f, "the cat turns its head to watch you (%.0f)", Cat.HeadYaw);
+	for (int32 Step = 0; Step < 20 * 40; ++Step) StepCat(Cat, 0.05f, nullptr, Step * 0.05f);
+	CHECK(Cat.bDozing, "and dozes when no one's about");
+
+	// Smoke: every chimney, rising above it and drifting off.
+	CHECK(Town->Smoke.Num() == Town->Houses.Num() && Town->Houses.Num() == 8, "smoke from all eight chimneys");
+	for (float T = 0.f; T < 20.f; T += 0.5f)
+		for (int32 k = 0; k < PuffsPerChimney; ++k)
+		{
+			const FTransform P = SmokePuff(FVector(0.f, 0.f, 1000.f), k, T, 0.2f);
+			CHECK(P.GetLocation().Z >= 1000.f && P.GetLocation().Z < 1400.f && P.GetScale3D().X < 1.5f, "smoke rises from the chimney pot and thins away");
+		}
+}
+
+// --town: every piece of the town, for the previews.
+static void DumpTown(const char* Path)
+{
+	ADelveTown* Town = new ADelveTown();
+	Town->Build();
+	Town->FolkTime = 4.f;
+	Town->AnimateWater(2.f);           // foam and boats mid-swell, signs mid-swing
+	Town->AnimateLife(0.05f, nullptr); // smoke on its way up
+	FILE* F = std::fopen(Path, "w");
+	std::fprintf(F, "{\"sky\": {");
+	bool bFirstHour = true;
+	for (const float H : { 7.f, 12.f, 17.6f, 23.f })
+	{
+		const DelveDayNight::FSky S = DelveDayNight::SkyAt(H);
+		std::fprintf(F, "%s\"%.1f\": [%.2f, %.2f, %.3f, %.3f, %.3f, %.3f, %.3f, %.3f, %.3f, %.3f, %.3f, %d]", bFirstHour ? "" : ", ", H, S.LightPitch, S.LightYaw, S.LightIntensity,
+			S.LightColor.R, S.LightColor.G, S.LightColor.B, S.SkyIntensity, S.FogColor.R, S.FogColor.G, S.FogColor.B, S.Lamps, S.bMoon ? 1 : 0);
+		bFirstHour = false;
+	}
+	std::fprintf(F, "}, \"folk\": [");
+	for (int32 i = 0; i < Town->Folk.Num(); ++i)
+	{
+		const DelveTownsfolk::FPerson& P = Town->Folk[i];
+		std::fprintf(F, "%s[%.1f, %.1f, %.2f, %d, %.1f, %d]", i ? ", " : "", P.Location.X, P.Location.Y, P.Scale, (int)P.Doing, P.Yaw, (int)Town->VillagerKinds[i]);
+	}
+	std::fprintf(F, "], \"window\": [%.3f, %.3f, %.3f]", DelveTownKit::WindowGlow().R, DelveTownKit::WindowGlow().G, DelveTownKit::WindowGlow().B);
+	std::fprintf(F, ", \"parts\": [");
+	bool bFirst = true;
+	for (int32 c = 0; c < Town->Scenery.Num(); ++c)
+	{
+		const auto& K = Town->SceneryKeys[c];
+		const int Shape = K.Mesh == Dungeon::CubePath ? 0 : K.Mesh == Dungeon::CylinderPath ? 1 : K.Mesh == Dungeon::SpherePath ? 2 : 3;
+		for (const FTransform& X : Town->Scenery[c]->Instances)
+		{
+			std::fprintf(F, "%s[%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d]", bFirst ? "" : ",", Shape, X.T.X, X.T.Y, X.T.Z, X.R.Pitch, X.R.Yaw, X.R.Roll,
+				X.S.X, X.S.Y, X.S.Z, K.Color.R, K.Color.G, K.Color.B, (int)K.Surface);
+			bFirst = false;
+		}
+	}
+	// The little creatures (components, not instances): their pieces, placed where they are.
+	auto Emit = [&](const DelveProps::FProp& P, const FVector& At, float Yaw)
+	{
+		for (const DelveProps::FPart& Part : P.Parts)
+		{
+			const FTransform X = DelveProps::PlacePart(Part, At, Yaw);
+			const int Shape = Part.Shape == DelveProps::EShape::Cube ? 0 : Part.Shape == DelveProps::EShape::Cylinder ? 1 : Part.Shape == DelveProps::EShape::Sphere ? 2 : 3;
+			std::fprintf(F, ",[%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d]", Shape, X.T.X, X.T.Y, X.T.Z, X.R.Pitch, X.R.Yaw, X.R.Roll, X.S.X, X.S.Y, X.S.Z,
+				Part.Color.R, Part.Color.G, Part.Color.B, (int)Part.Surface);
+		}
+	};
+	for (const DelveTownLife::FHen& H : Town->Hens) Emit(DelveTownKit::Hen(FLinearColor(0.86f, 0.82f, 0.74f)), FVector(H.Pos.X, H.Pos.Y, ADelveTown::GroundHeight(H.Pos)), H.Yaw);
+	for (const DelveTownLife::FBird& B : Town->Birds)
+	{
+		Emit(DelveTownKit::BirdBody(FLinearColor(0.1f, 0.1f, 0.12f)), B.Perch, B.PerchYaw);
+		for (const float Side : { -1.f, 1.f }) Emit(DelveTownKit::BirdWing(FLinearColor(0.1f, 0.1f, 0.12f), Side), DelveProps::PlacePoint(DelveTownKit::BirdShoulder(Side), B.Perch, B.PerchYaw), B.PerchYaw);
+	}
+	if (Town->CatRig)
+	{
+		const FLinearColor Fur(0.72f, 0.4f, 0.14f);
+		Emit(DelveTownKit::CatBody(Fur), Town->Cat.Sill, Town->Cat.Yaw);
+		Emit(DelveTownKit::CatHead(Fur), DelveProps::PlacePoint(DelveTownKit::CatNeck(), Town->Cat.Sill, Town->Cat.Yaw), Town->Cat.Yaw + 30.f);
+		Emit(DelveTownKit::CatTail(Fur), DelveProps::PlacePoint(DelveTownKit::CatTailRoot(), Town->Cat.Sill, Town->Cat.Yaw), Town->Cat.Yaw);
+	}
+	std::fprintf(F, "], \"lights\": [");
+	for (int32 l = 0; l < Town->Lights.Num(); ++l)
+	{
+		const FVector L = Town->Lights[l]->GetRelativeLocation();
+		const bool bNight = Town->NightLights.Contains(Town->Lights[l]);
+		std::fprintf(F, "%s[%.1f, %.1f, %.1f, %d]", l ? ", " : "", L.X, L.Y, L.Z, bNight ? 1 : 0);
+	}
+	std::fprintf(F, "]}\n");
+	std::fclose(F);
+}
+
+static void TestKeys()
+{
+	std::vector<std::vector<char>> Masks;
+	const double Cell = 0.5, X0 = -22.0, Y0 = -12.0;
+	const int32 W = 88, H = 48;
+	std::set<std::string> Names;
+	for (int32 k = 0; k < DelveKeys::NumDesigns; ++k)
+	{
+		Names.insert(Dungeon::KeyName(k).S);
+		const FBox2D Box = DelveKeys::Bounds(k);
+		CHECK(FMath::Abs(Box.GetSize().X - 40.0) < 0.5, "key %d is %.1f cm long", k, Box.GetSize().X);
+		CHECK(Box.GetSize().Y > 8.0 && Box.GetSize().Y < 24.0, "key %d is %.1f cm tall", k, Box.GetSize().Y);
+		std::vector<char> Mask(W * H, 0);
+		for (const TArray<FVector2D>& P : DelveKeys::Silhouette(k))
+		{
+			CHECK(P.Num() >= 3 && FFloorPlan::PolygonArea(P) > 0.f, "key %d has a broken piece", k);
+			for (int32 i = 0; i < P.Num(); ++i)
+			{
+				const FVector2D A = P[i], B = P[(i + 1) % P.Num()], C = P[(i + 2) % P.Num()];
+				CHECK((B - A).X * (C - B).Y - (B - A).Y * (C - B).X >= -1e-6, "key %d has a piece that isn't convex", k);
+			}
+			for (int32 y = 0; y < H; ++y) for (int32 x = 0; x < W; ++x)
+			{
+				if (FFloorPlan::PointInPolygon(FVector2D(X0 + (x + 0.5) * Cell, Y0 + (y + 0.5) * Cell), P)) Mask[y * W + x] = 1;
+			}
+		}
+		Masks.push_back(Mask);
+		TArray<FVector> V, N;
+		TArray<int32> T;
+		DelveKeys::BuildSolid(k, 1.f, 2.f, V, T, N);
+		CHECK(T.Num() % 3 == 0 && V.Num() == N.Num() && T.Num() > 0, "key %d's solid is broken", k);
+	}
+	CHECK((int32)Names.size() == DelveKeys::NumDesigns, "two keys share a name");
+	// Every pair differs over a good share of their combined silhouette.
+	double Closest = 1.0;
+	for (int32 a = 0; a < DelveKeys::NumDesigns; ++a)
+	{
+		for (int32 b = a + 1; b < DelveKeys::NumDesigns; ++b)
+		{
+			int32 Both = 0, Either = 0;
+			for (int32 i = 0; i < W * H; ++i) { Both += Masks[a][i] && Masks[b][i]; Either += Masks[a][i] || Masks[b][i]; }
+			const double Differ = 1.0 - Both / (double)FMath::Max(1, Either);
+			Closest = FMath::Min(Closest, Differ);
+			CHECK(Differ > 0.25, "keys %d and %d look too alike (%.0f%% different)", a, b, Differ * 100.0);
+		}
+	}
+	std::printf("        8 key designs; the two most alike still differ over %.0f%% of their silhouettes\n", Closest * 100.0);
+}
+
+/** For the key sheet: every key design's silhouette. */
+static void DumpKeys(const char* Path)
+{
+	FILE* F = std::fopen(Path, "w");
+	std::fprintf(F, "[\n");
+	for (int32 k = 0; k < DelveKeys::NumDesigns; ++k)
+	{
+		std::fprintf(F, "%s {\"name\": \"%s\", \"colour\": \"%s\", \"pieces\": [", k ? ",\n" : "", FString(DelveKeys::DesignName(k)).S.c_str(), Dungeon::KeyName(k).S.c_str());
+		const auto& Pieces = DelveKeys::Silhouette(k);
+		for (int32 p = 0; p < Pieces.Num(); ++p)
+		{
+			std::fprintf(F, "%s[", p ? ", " : "");
+			for (int32 v = 0; v < Pieces[p].Num(); ++v) std::fprintf(F, "%s[%.2f, %.2f]", v ? ", " : "", Pieces[p][v].X, Pieces[p][v].Y);
+			std::fprintf(F, "]");
+		}
+		std::fprintf(F, "]}");
+	}
+	std::fprintf(F, "\n]\n");
+	std::fclose(F);
+	std::printf("wrote %s\n", Path);
+}
+
+static void DumpIcons(const char* Path)
+{
+	// Painted icons, exactly as the HUD paints them: each type large in steel, and at cell size in
+	// several tiers. Raw BGRA after a JSON index (the .bin file sits beside the .json).
+	const std::string BinPath = std::string(Path) + ".bin";
+	FILE* F = std::fopen(Path, "w");
+	FILE* B = std::fopen(BinPath.c_str(), "wb");
+	long Offset = 0;
+	std::fprintf(F, "[\n");
+	const int Tiers[] = { 4, 0, 3, 6, 7, 10 };
+	for (int32 t = 1; t <= (int32)EItemType::Backpack; ++t)
+	{
+		std::fprintf(F, "%s {\"name\": \"%s\", \"short\": \"%s\", \"images\": [", t > 1 ? ",\n" : "", FString(Dungeon::TypeInfo((EItemType)t).Name).S.c_str(), Dungeon::ItemShortName((EItemType)t).S.c_str());
+		bool bFirst = true;
+		for (int k = 0; k < 6; ++k)
+		{
+			for (int32 Size : { 160, 40, 56 })
+			{
+				const bool bArmour = Dungeon::TypeInfo((EItemType)t).bHide && (EItemType)t != EItemType::Backpack;
+				if (k == 0 ? Size != 160 && Size != 56 : (Size == 160 && !(k == 1 && bArmour))) continue;
+				DelveIcons::FPaintInput In;
+				In.Type = (EItemType)t;
+				In.TierColor = Dungeon::TierColor(Tiers[k]);
+				In.bLeather = Dungeon::TypeInfo((EItemType)t).bHide && (Tiers[k] == 0 || Tiers[k] == Dungeon::DragonTier);
+				TArray<uint8> Px;
+				DelveIcons::Paint(In, Size, Px);
+				for (int32 i = 0; i < Px.Num(); ++i) std::fputc(Px[i], B);
+				const FLinearColor T = In.TierColor;
+				std::fprintf(F, "%s{\"tier\": %d, \"rgb\": [%.3f, %.3f, %.3f], \"size\": %d, \"offset\": %ld}", bFirst ? "" : ", ", Tiers[k], T.R, T.G, T.B, Size, Offset);
+				Offset += Px.Num();
+				bFirst = false;
+			}
+		}
+		std::fprintf(F, "]}");
+	}
+	std::fprintf(F, "\n]\n");
+	std::fclose(F);
+	std::fclose(B);
+	std::printf("wrote %s\n", Path);
+}
+
+static void DumpThemes(const char* Dir)
+{
+	// Every theme's four parts as raw 22,050 Hz mono 16-bit PCM, for the preview mixes.
+	for (int32 Theme = 0; Theme < DelveThemeScore::NumThemes; ++Theme)
+	{
+		for (int32 Part = 0; Part < DelveThemeScore::NumParts; ++Part)
+		{
+			const auto Started = std::chrono::steady_clock::now();
+			const TArray<int16> Pcm = DelveThemeScore::RenderPart(Theme, Part);
+			int32 Peak = 0;
+			for (int32 i = 0; i < Pcm.Num(); ++i) Peak = std::max(Peak, std::abs((int32)Pcm[i]));
+			const std::string Path = std::string(Dir) + "/theme" + std::to_string(Theme) + "_" + std::to_string(Part) + ".pcm";
+			FILE* F = std::fopen(Path.c_str(), "wb");
+			for (int32 i = 0; i < Pcm.Num(); ++i) { const int16 V = Pcm[i]; std::fwrite(&V, 2, 1, F); }
+			std::fclose(F);
+			std::printf("theme %d part %d: %.1f s, peak %d, %.2f s\n", Theme, Part, Pcm.Num() / 22050.0, Peak,
+				std::chrono::duration<double>(std::chrono::steady_clock::now() - Started).count());
+		}
+	}
+}
+
+static void DumpMusic(const char* Dir)
+{
+	// The dungeon music and its fight layers as raw 22,050 Hz mono 16-bit PCM (the demo script mixes them).
+	for (EMusic M : { EMusic::Town, EMusic::Dungeon, EMusic::DungeonTension, EMusic::DungeonCombat, EMusic::DungeonDanger, EMusic::Boss, EMusic::BossDanger })
+	{
+		const auto Started = std::chrono::steady_clock::now();
+		const TArray<int16> Pcm = DelveSounds::RenderMusic(M);
+		int32 Peak = 0;
+		for (int32 i = 0; i < Pcm.Num(); ++i) Peak = std::max(Peak, std::abs((int32)Pcm[i]));
+		std::printf("music %d: %.1f s, peak %d, rendered in %.2f s\n", (int)M, Pcm.Num() / 22050.0, Peak, std::chrono::duration<double>(std::chrono::steady_clock::now() - Started).count());
+		const std::string Path = std::string(Dir) + "/music_" + std::to_string((int)M) + ".pcm";
+		FILE* F = std::fopen(Path.c_str(), "wb");
+		for (int32 i = 0; i < Pcm.Num(); ++i) { const int16 V = Pcm[i]; std::fwrite(&V, 2, 1, F); }
+		std::fclose(F);
+	}
+	const TArray<int16> Sting = DelveSounds::Render(ESfx::MusicAlarm, 0);
+	FILE* F = std::fopen((std::string(Dir) + "/alarm.pcm").c_str(), "wb");
+	for (int32 i = 0; i < Sting.Num(); ++i) { const int16 V = Sting[i]; std::fwrite(&V, 2, 1, F); }
+	std::fclose(F);
+	std::printf("wrote music to %s\n", Dir);
+}
+
+// --townsounds DIR: the town's place sounds as raw PCM (town_<track>.pcm), for the walk-through preview.
+static void DumpTownSounds(const char* Dir)
+{
+	for (const FDelveSpot& Spot : ADelveTown::SoundSpots())
+	{
+		const TArray<int16> Pcm = DelveSounds::RenderAmbience(Spot.Track);
+		const std::string Path = std::string(Dir) + "/town_" + std::to_string((int)Spot.Track) + ".pcm";
+		FILE* F = std::fopen(Path.c_str(), "wb");
+		for (int32 i = 0; i < Pcm.Num(); ++i) { const int16 V = Pcm[i]; std::fwrite(&V, 2, 1, F); }
+		std::fclose(F);
+		std::printf("%d %.1f %.1f %.1f %.0f %.2f\n", (int)Spot.Track, Spot.Location.X, Spot.Location.Y, Spot.Location.Z, Spot.Radius, Spot.Volume);
+	}
+	const TArray<int16> Shore = DelveSounds::RenderAmbience(EAmbience::Shore);   // the bed under it all
+	FILE* F = std::fopen((std::string(Dir) + "/town_shore.pcm").c_str(), "wb");
+	for (int32 i = 0; i < Shore.Num(); ++i) { const int16 V = Shore[i]; std::fwrite(&V, 2, 1, F); }
+	std::fclose(F);
+}
+
+int main(int argc, char** argv)
+{
+	if (argc > 2 && std::string(argv[1]) == "--folk")
+	{
+		DumpFolk(argv[2]);
+		return 0;
+	}
+	if (argc > 2 && std::string(argv[1]) == "--townsounds")
+	{
+		DumpTownSounds(argv[2]);
+		return 0;
+	}
+	if (argc > 2 && std::string(argv[1]) == "--themes")
+	{
+		DumpThemes(argv[2]);
+		return 0;
+	}
+	if (argc > 2 && std::string(argv[1]) == "--music")
+	{
+		DumpMusic(argv[2]);
+		return 0;
+	}
+	if (argc > 2 && std::string(argv[1]) == "--icons")
+	{
+		DumpIcons(argv[2]);
+		return 0;
+	}
+	if (argc > 2 && std::string(argv[1]) == "--keys")
+	{
+		DumpKeys(argv[2]);
+		return 0;
+	}
+	if (argc > 2 && std::string(argv[1]) == "--surfaces")
+	{
+		DumpSurfaces(argv[2]);
+		return 0;
+	}
+	if (argc > 2 && std::string(argv[1]) == "--pieces")
+	{
+		DumpPieces(argv[2]);
+		return 0;
+	}
+	if (argc > 2 && std::string(argv[1]) == "--town")
+	{
+		DumpTown(argv[2]);
+		return 0;
+	}
+	if (argc > 2 && std::string(argv[1]) == "--setpieces")
+	{
+		DumpSetPieces(argv[2]);
+		return 0;
+	}
+	if (argc > 2 && std::string(argv[1]) == "--room3d")
+	{
+		if (argc > 3) DoorOpenness = std::atof(argv[3]);
+		DumpRooms3D(argv[2]);
+		return 0;
+	}
+	if (argc > 2 && std::string(argv[1]) == "--rooms")
+	{
+		DumpRooms(argv[2], 8, 1337);
+		return 0;
+	}
+	if (argc > 3 && std::string(argv[1]) == "--routes")
+	{
+		return Routes(argv[2], argv[3]);
+	}
+	if (argc > 2 && std::string(argv[1]) == "--dump")
+	{
+		Dump(argv[2]);
+		return 0;
+	}
+	std::printf("Delve logic tests\n");
+	Run("Floor generation (1,500 floors)", TestGenerator);
+	Run("Items, prices and stats", TestItems);
+	Run("Armour and scaling maths", TestCombatMaths);
+	Run("Upgrade cap and echo drops", TestUpgradesAndEchoes);
+	Run("Monster and boss catalogue", TestCatalogue);
+	Run("Settings save and load", TestSettings);
+	Run("Save backups", TestSaveBackups);
+	Run("Expedition stats", TestRunStats);
+	Run("Pathfinding (2,000 random rooms)", TestNavigation);
+	Run("Rooms building from their shapes", TestRoomBuilding);
+	Run("Room pieces", TestRoomDressing);
+	Run("Doors and room colours", TestDoorsAndRoomColours);
+	Run("Ceilings", TestCeilings);
+	Run("The town", TestTown);
+	Run("Townsfolk", TestTownsfolk);
+	Run("Day and night", TestDayNight);
+	Run("Water", TestWater);
+	Run("Signs and small life", TestTownLife);
+	Run("Where fights start", TestEncounters);
+	Run("Room echo", TestAcoustics);
+	Run("Keys", TestKeys);
+	Run("Telegraphs", TestTelegraphs);
+	Run("Atmosphere", TestAtmosphere);
+	Run("Town sounds", TestTownSounds);
+	Run("Torches", TestTorches);
+	Run("Wear", TestWear);
+	Run("Moves", TestMoves);
+	Run("Elements", TestElements);
+	Run("Trade", TestTrade);
+	Run("Icons", TestIcons);
+	Run("Weapon sounds", TestWeaponSounds);
+	Run("Reactive music", TestReactiveMusic);
+	Run("Theme music", TestThemeScores);
+	Run("Surfaces", TestSurfaces);
+	std::printf("\n%d checks, %d failed\n", GChecks, GFailures);
+	return GFailures == 0 ? 0 : 1;
+}
