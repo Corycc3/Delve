@@ -460,8 +460,10 @@ void ADungeonHUD::DrawVitals(ADungeonCharacter* Player, float S)
 	DrawBar(X, Y, W, 16.f * S, Player->GetStamina() / Player->GetMaxStamina(), bFail ? FLinearColor(1.f, 0.3f, 0.1f) : FLinearColor(0.95f, 0.75f, 0.15f));
 	Y += 24.f * S;
 
-	DrawShadowText(FString::Printf(TEXT("Dmg %.0f   Armour %.0f   Block %.0f   Draughts %d [Q]"),
-		Player->GetDamage(), Player->GetArmor(), Player->GetBlockPower(), Player->GetDraughts()),
+	const ADungeonGameMode* GM = GetWorld()->GetAuthGameMode<ADungeonGameMode>();
+	const FString DrinkKey = GM ? DelveInput::Hint(GM->GetSettings(), EDelveAction::Drink) : FString(TEXT("Q"));
+	DrawShadowText(FString::Printf(TEXT("Dmg %.0f   Armour %.0f   Block %.0f   Draughts %d [%s]"),
+		Player->GetDamage(), Player->GetArmor(), Player->GetBlockPower(), Player->GetDraughts(), *DrinkKey),
 		FLinearColor(0.8f, 0.8f, 0.8f), X, Y, Small, S);
 	Y += 20.f * S;
 	if (Player->GetBlessing() != EBlessing::None)
@@ -536,13 +538,12 @@ void ADungeonHUD::DrawInfoPanel(ADungeonCharacter* Player, ADungeonGameMode* GM,
 	{
 		Worn += Player->GetEquippedItem(static_cast<EGearSlot>(i)).IsEmpty() ? 0 : 1;
 	}
-	DrawShadowText(FString::Printf(TEXT("Gear %d/%d slots     Pack %d/%d     [I] inventory"), Worn, Dungeon::NumGearSlots, Player->GetPackCount(), Player->GetPackCapacity()),
+	DrawShadowText(FString::Printf(TEXT("Gear %d/%d slots     Pack %d/%d     [%s] inventory"), Worn, Dungeon::NumGearSlots, Player->GetPackCount(), Player->GetPackCapacity(),
+		*DelveInput::Hint(GM->GetSettings(), EDelveAction::Inventory)),
 		Player->IsPackFull() ? FLinearColor(1.f, 0.6f, 0.4f) : FLinearColor(0.75f, 0.75f, 0.75f), X, Y + 4.f * S, Small, S);
 
 	}
-	const FString Controls = GM->IsInTown()
-		? TEXT("WASD move   Shift run   E talk / use   I inventory")
-		: TEXT("LMB attack   MMB/F heavy   RMB block (tap to parry)   Space+RMB / Alt dodge   Shift sprint   C switch weapons   Q draught   E use   I inventory");
+	const FString Controls = DelveInput::ControlsLine(GM->GetSettings(), GM->IsInTown());   // follows your bindings
 	float TW = 0.f, TH = 0.f;
 	GetTextSize(Controls, TW, TH, Small, S);
 	DrawShadowText(Controls, FLinearColor(0.7f, 0.7f, 0.7f, 0.75f), Canvas->ClipX - TW - 24.f * S, Canvas->ClipY - 32.f * S, Small, S);
