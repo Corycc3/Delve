@@ -1,21 +1,9 @@
 {
- "_note": "Proposed boss tuning, NOT applied to the game. Scale factors on EnemyCatalog's archetype and variant multipliers (health, damage, stagger). Try it: python3 boss_sim.py --tuning proposed_tuning.json",
+ "_note": "Remaining proposed boss tuning, NOT applied: the buffs, held back until projectile danger can be judged in Unreal. The nerfs to the hard archetypes and to the Ancient, Smouldering, Bloodsoaked and Venomous variants went into EnemyCatalog in December 2026. Scale factors on the current multipliers; try: python3 boss_sim.py --tuning proposed_tuning.json",
  "archetypes": {
-  "Rotting Abomination": {
-   "health": 0.8077,
-   "damage": 0.8
-  },
-  "Broodmother": {
-   "health": 0.9,
-   "damage": 0.9
-  },
   "Rat King": {
    "health": 1.0556,
    "damage": 1.0556
-  },
-  "Goblin Warchief": {
-   "health": 0.95,
-   "damage": 0.9545
   },
   "High Cultist": {
    "health": 1.2353,
@@ -25,10 +13,6 @@
    "health": 1.4118,
    "damage": 1.4
   },
-  "Fungal Behemoth": {
-   "health": 0.7692,
-   "damage": 0.8
-  },
   "Mire Serpent": {
    "health": 1.15,
    "damage": 1.15
@@ -36,10 +20,6 @@
   "Pestilent Herald": {
    "health": 1.1053,
    "damage": 1.1
-  },
-  "Iron Juggernaut": {
-   "health": 0.9259,
-   "damage": 0.913
   },
   "Hollow Monk": {
    "health": 1.2778,
@@ -52,31 +32,9 @@
   "Dusk Moth Queen": {
    "health": 1.5556,
    "damage": 1.55
-  },
-  "Ooze Tyrant": {
-   "health": 0.9615,
-   "damage": 0.95
-  },
-  "Headsman": {
-   "health": 0.8182,
-   "damage": 0.8
   }
  },
  "variants": {
-  "Ancient": {
-   "health": 0.8667,
-   "damage": 0.9091,
-   "stagger": 0.9231
-  },
-  "Smouldering": {
-   "damage": 0.8182
-  },
-  "Bloodsoaked": {
-   "damage": 0.8636
-  },
-  "Venomous": {
-   "health": 0.9
-  },
   "Frostbound": {
    "damage": 1.05
   },

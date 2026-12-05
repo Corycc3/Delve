@@ -380,15 +380,15 @@ namespace
 		TArray<FBossArchetype> A;
 		A.Add({ TEXT("Bone Colossus"), EBodyShape::Brute, 110.f, 220.f, FLinearColor(0.85f, 0.82f, 0.70f), FLinearColor(0.2f, 0.9f, 0.6f), 1.1f, 1.f, 240.f, true, true, FVector(2.4f, 0.3f, 0.3f), EElement::None,
 			{ SweepA(0.9f, 1.f, 330.f), SlamA(1.3f, 1.3f, 380.f, 12), SummonA(1.f, 3) }, { Skeleton, SkeletonArcher } });
-		A.Add({ TEXT("Rotting Abomination"), EBodyShape::Brute, 130.f, 200.f, FLinearColor(0.38f, 0.45f, 0.30f), FLinearColor(0.6f, 0.2f, 0.2f), 1.3f, 1.f, 200.f, true, false, NoWeapon, EElement::Poison,
+		A.Add({ TEXT("Rotting Abomination"), EBodyShape::Brute, 130.f, 200.f, FLinearColor(0.38f, 0.45f, 0.30f), FLinearColor(0.6f, 0.2f, 0.2f), 1.05f, 0.8f, 200.f, true, false, NoWeapon, EElement::Poison,
 			{ MeleeA(1.f, 1.2f, 300.f, 70.f), SlamA(1.4f, 1.4f, 400.f), NovaA(1.1f, 0.7f, 14), SummonA(1.f, 3) }, { Zombie, BogCorpse } });
 		A.Add({ TEXT("Slime Monarch"), EBodyShape::Blob, 140.f, 150.f, FLinearColor(0.30f, 0.80f, 0.40f), FLinearColor(1.f, 0.85f, 0.2f), 1.2f, 1.f, 260.f, false, false, NoWeapon, EElement::None,
 			{ LeapA(1.f, 1.3f, 380.f, 10), NovaA(1.f, 0.7f, 16), SummonA(0.9f, 4), MeleeA(0.8f, 1.f, 300.f, 80.f) }, { Slimeling, Slime } });
-		A.Add({ TEXT("Broodmother"), EBodyShape::Beast, 130.f, 120.f, FLinearColor(0.15f, 0.12f, 0.12f), FLinearColor(0.9f, 0.1f, 0.1f), 1.f, 1.f, 330.f, false, false, NoWeapon, EElement::Poison,
+		A.Add({ TEXT("Broodmother"), EBodyShape::Beast, 130.f, 120.f, FLinearColor(0.15f, 0.12f, 0.12f), FLinearColor(0.9f, 0.1f, 0.1f), 0.9f, 0.9f, 330.f, false, false, NoWeapon, EElement::Poison,
 			{ ChargeA(0.8f, 1.2f, 1.1f, 1700.f), VolleyA(0.9f, 0.8f, 5, 14.f), SummonA(1.f, 3), MeleeA(0.6f, 1.f, 260.f) }, { Spider } });
 		A.Add({ TEXT("Rat King"), EBodyShape::Beast, 100.f, 110.f, FLinearColor(0.40f, 0.30f, 0.22f), FLinearColor(1.f, 0.85f, 0.2f), 0.9f, 0.9f, 380.f, false, false, NoWeapon, EElement::None,
 			{ ChargeA(0.7f, 1.f, 1.f, 1800.f), SummonA(0.9f, 5), BarrageA(0.7f, 0.6f, 8, 1.6f), MeleeA(0.5f, 1.f, 220.f) }, { GiantRat } });
-		A.Add({ TEXT("Goblin Warchief"), EBodyShape::Humanoid, 80.f, 160.f, FLinearColor(0.35f, 0.55f, 0.20f), FLinearColor(0.6f, 0.15f, 0.1f), 1.f, 1.1f, 320.f, false, true, FVector(1.8f, 0.15f, 0.4f), EElement::None,
+		A.Add({ TEXT("Goblin Warchief"), EBodyShape::Humanoid, 80.f, 160.f, FLinearColor(0.35f, 0.55f, 0.20f), FLinearColor(0.6f, 0.15f, 0.1f), 0.95f, 1.05f, 320.f, false, true, FVector(1.8f, 0.15f, 0.4f), EElement::None,
 			{ MeleeA(0.6f, 1.1f, 260.f, 70.f), ChargeA(0.8f, 1.3f, 0.9f, 1600.f), SummonA(1.f, 4), W(SweepA(0.9f, 1.f, 300.f), 0.6f) }, { Goblin } });
 		A.Add({ TEXT("High Cultist"), EBodyShape::Humanoid, 60.f, 150.f, FLinearColor(0.40f, 0.06f, 0.10f), FLinearColor(0.95f, 0.8f, 0.3f), 0.85f, 1.f, 280.f, false, false, NoWeapon, EElement::Fire,
 			{ VolleyA(0.8f, 0.9f, 7, 10.f), SpiralA(1.f, 0.6f, 3.f), BlinkA(0.5f), NovaA(1.f, 0.8f, 16), SummonA(1.f, 2) }, { Cultist } });
@@ -398,7 +398,7 @@ namespace
 			{ BlinkA(0.4f), SpiralA(0.9f, 0.7f, 3.f), BarrageA(0.7f, 0.7f, 10, 2.f), MeleeA(0.6f, 1.f, 240.f) }, { Wraith } });
 		A.Add({ TEXT("Ember Fiend"), EBodyShape::Flyer, 90.f, 170.f, FLinearColor(0.85f, 0.30f, 0.08f), FLinearColor(0.2f, 0.05f, 0.02f), 0.95f, 1.f, 340.f, false, false, NoWeapon, EElement::Fire,
 			{ BarrageA(0.7f, 0.7f, 10, 1.8f), NovaA(1.f, 0.8f, 18), LeapA(1.f, 1.2f, 350.f, 8), SummonA(1.f, 3) }, { Imp } });
-		A.Add({ TEXT("Fungal Behemoth"), EBodyShape::Brute, 130.f, 200.f, FLinearColor(0.75f, 0.25f, 0.20f), FLinearColor(0.95f, 0.9f, 0.8f), 1.3f, 1.f, 210.f, false, false, NoWeapon, EElement::Poison,
+		A.Add({ TEXT("Fungal Behemoth"), EBodyShape::Brute, 130.f, 200.f, FLinearColor(0.75f, 0.25f, 0.20f), FLinearColor(0.95f, 0.9f, 0.8f), 1.f, 0.8f, 210.f, false, false, NoWeapon, EElement::Poison,
 			{ NovaA(1.f, 0.8f, 16, 550.f), SlamA(1.3f, 1.3f, 380.f), SummonA(1.f, 3), MeleeA(0.9f, 1.1f, 300.f) }, { Mushroom, Slime } });
 		A.Add({ TEXT("Grave Knight"), EBodyShape::Humanoid, 75.f, 170.f, FLinearColor(0.25f, 0.27f, 0.30f), FLinearColor(0.3f, 0.9f, 0.7f), 1.1f, 1.1f, 330.f, true, true, FVector(2.6f, 0.1f, 0.3f), EElement::None,
 			{ MeleeA(0.6f, 1.1f, 280.f, 60.f), W(MeleeA(1.f, 1.7f, 300.f, 50.f), 0.6f), ChargeA(0.8f, 1.3f, 1.f, 1700.f), SweepA(0.9f, 1.1f, 320.f) }, { Skeleton } });
@@ -408,7 +408,7 @@ namespace
 			{ BarrageA(0.8f, 0.7f, 12, 2.f), NovaA(1.f, 0.8f, 20), SlamA(1.3f, 1.3f, 380.f, 10) }, {} });
 		A.Add({ TEXT("Pestilent Herald"), EBodyShape::Humanoid, 70.f, 160.f, FLinearColor(0.50f, 0.55f, 0.25f), FLinearColor(0.2f, 0.2f, 0.15f), 0.95f, 1.f, 300.f, false, false, NoWeapon, EElement::Poison,
 			{ VolleyA(0.8f, 0.8f, 5, 14.f), SummonA(1.f, 5), BlinkA(0.5f), NovaA(1.f, 0.7f, 12) }, { CaveBat } });
-		A.Add({ TEXT("Iron Juggernaut"), EBodyShape::Brute, 120.f, 210.f, FLinearColor(0.38f, 0.38f, 0.42f), FLinearColor(1.f, 0.5f, 0.1f), 1.35f, 1.15f, 230.f, false, false, NoWeapon, EElement::None,
+		A.Add({ TEXT("Iron Juggernaut"), EBodyShape::Brute, 120.f, 210.f, FLinearColor(0.38f, 0.38f, 0.42f), FLinearColor(1.f, 0.5f, 0.1f), 1.25f, 1.05f, 230.f, false, false, NoWeapon, EElement::None,
 			{ ChargeA(0.8f, 1.4f, 1.3f, 1800.f), SlamA(1.3f, 1.4f, 400.f), SweepA(1.f, 1.2f, 340.f) }, {} });
 		A.Add({ TEXT("Bat Matriarch"), EBodyShape::Flyer, 90.f, 170.f, FLinearColor(0.25f, 0.15f, 0.30f), FLinearColor(0.9f, 0.1f, 0.2f), 0.9f, 0.95f, 380.f, false, false, NoWeapon, EElement::Blood,
 			{ BarrageA(0.6f, 0.6f, 10, 1.6f), SummonA(0.8f, 5), BlinkA(0.4f), MeleeA(0.5f, 1.f, 230.f) }, { CaveBat } });
@@ -424,9 +424,9 @@ namespace
 			{ SweepA(0.9f, 1.2f, 340.f), SlamA(1.4f, 1.6f, 400.f), ChargeA(0.9f, 1.2f, 1.f, 1500.f), MeleeA(0.7f, 1.1f, 300.f) }, { Goblin } });
 		A.Add({ TEXT("Dusk Moth Queen"), EBodyShape::Flyer, 100.f, 170.f, FLinearColor(0.45f, 0.40f, 0.55f), FLinearColor(0.95f, 0.85f, 0.5f), 0.9f, 1.f, 340.f, false, false, NoWeapon, EElement::Shadow,
 			{ SpiralA(0.9f, 0.6f, 3.f), VolleyA(0.8f, 0.7f, 9, 10.f), BlinkA(0.4f), SummonA(1.f, 4) }, { CaveBat } });
-		A.Add({ TEXT("Ooze Tyrant"), EBodyShape::Blob, 150.f, 150.f, FLinearColor(0.50f, 0.20f, 0.60f), FLinearColor(0.95f, 0.9f, 0.3f), 1.3f, 1.f, 240.f, false, false, NoWeapon, EElement::None,
+		A.Add({ TEXT("Ooze Tyrant"), EBodyShape::Blob, 150.f, 150.f, FLinearColor(0.50f, 0.20f, 0.60f), FLinearColor(0.95f, 0.9f, 0.3f), 1.25f, 0.95f, 240.f, false, false, NoWeapon, EElement::None,
 			{ LeapA(1.1f, 1.4f, 420.f, 14), SummonA(0.9f, 4), NovaA(1.f, 0.8f, 18), MeleeA(0.8f, 1.1f, 300.f, 80.f) }, { Slime, Slimeling } });
-		A.Add({ TEXT("Headsman"), EBodyShape::Humanoid, 80.f, 170.f, FLinearColor(0.12f, 0.10f, 0.10f), FLinearColor(0.7f, 0.1f, 0.1f), 1.1f, 1.25f, 300.f, false, true, FVector(2.4f, 0.2f, 0.5f), EElement::Blood,
+		A.Add({ TEXT("Headsman"), EBodyShape::Humanoid, 80.f, 170.f, FLinearColor(0.12f, 0.10f, 0.10f), FLinearColor(0.7f, 0.1f, 0.1f), 0.9f, 1.f, 300.f, false, true, FVector(2.4f, 0.2f, 0.5f), EElement::Blood,
 			{ MeleeA(0.9f, 1.6f, 300.f, 50.f), SweepA(1.1f, 1.3f, 340.f), LeapA(1.f, 1.4f, 360.f), ChargeA(0.8f, 1.1f, 0.9f, 1600.f) }, {} });
 		return A;
 	}
@@ -434,13 +434,13 @@ namespace
 	TArray<FBossVariant> BuildVariants()
 	{
 		return {
-			{ TEXT("the Smouldering"),  EElement::Fire,      1.0f,  1.1f, 1.0f,  1.0f,  1.0f, 1.0f, FLinearColor(1.f, 0.4f, 0.1f) },
+			{ TEXT("the Smouldering"),  EElement::Fire,      1.0f,  0.9f, 1.0f,  1.0f,  1.0f, 1.0f, FLinearColor(1.f, 0.4f, 0.1f) },
 			{ TEXT("the Frostbound"),   EElement::Ice,       1.1f,  1.0f, 0.9f,  1.0f,  1.0f, 1.0f, FLinearColor(0.6f, 0.85f, 1.f) },
 			{ TEXT("the Stormcalled"),  EElement::Lightning, 0.95f, 1.0f, 1.2f,  0.9f,  1.0f, 1.0f, FLinearColor(0.8f, 0.75f, 1.f) },
-			{ TEXT("the Venomous"),     EElement::Poison,    1.0f,  1.0f, 1.0f,  1.0f,  1.0f, 1.0f, FLinearColor(0.4f, 0.9f, 0.2f) },
-			{ TEXT("the Bloodsoaked"),  EElement::Blood,     1.0f,  1.1f, 1.05f, 1.0f,  1.0f, 1.0f, FLinearColor(0.7f, 0.05f, 0.05f) },
+			{ TEXT("the Venomous"),     EElement::Poison,    0.9f,  1.0f, 1.0f,  1.0f,  1.0f, 1.0f, FLinearColor(0.4f, 0.9f, 0.2f) },
+			{ TEXT("the Bloodsoaked"),  EElement::Blood,     1.0f,  0.95f, 1.05f, 1.0f,  1.0f, 1.0f, FLinearColor(0.7f, 0.05f, 0.05f) },
 			{ TEXT("the Gloomwreathed"),EElement::Shadow,    1.05f, 1.0f, 1.0f,  1.0f,  1.0f, 1.0f, FLinearColor(0.25f, 0.1f, 0.4f) },
-			{ TEXT("the Ancient"),      EElement::None,      1.5f,  1.1f, 0.85f, 1.1f,  1.3f, 1.3f, FLinearColor(0.6f, 0.55f, 0.45f) },
+			{ TEXT("the Ancient"),      EElement::None,      1.3f,  1.0f, 0.85f, 1.1f,  1.2f, 1.3f, FLinearColor(0.6f, 0.55f, 0.45f) },
 			{ TEXT("the Frenzied"),     EElement::None,      0.85f, 1.0f, 1.25f, 0.75f, 0.9f, 1.0f, FLinearColor(1.f, 0.2f, 0.2f) },
 			{ TEXT("the Gilded"),       EElement::None,      1.0f,  1.0f, 1.0f,  1.0f,  1.0f, 2.5f, FLinearColor(1.f, 0.8f, 0.2f) },
 			{ TEXT("the Unyielding"),   EElement::None,      1.2f,  1.0f, 0.95f, 1.0f,  2.0f, 1.2f, FLinearColor(0.5f, 0.5f, 0.6f) },
