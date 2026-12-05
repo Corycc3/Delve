@@ -1,0 +1,62 @@
+name: Logic tests
+
+# Builds the game's C++ against the mock engine and runs the offline logic suite
+# (Tools/LogicTests). Runs on every push and pull request.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch cancels the older run.
+concurrency:
+  group: logic-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  logic-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Show compiler
+        run: g++ --version
+
+      - name: Build the logic tests
+        working-directory: Tools/LogicTests
+        run: python3 -c "import run_tests; g,i=run_tests.prepare(); run_tests.build(g,i)"
+
+      - name: Run the full suite
+        working-directory: Tools/LogicTests
+        run: |
+          set -o pipefail
+          ./build/delve_tests | tee build/test-output.txt
+
+      # Runs every audit script in Tools/Audits once that folder exists.
+      # Each script is run from the repo root and must exit non-zero on a finding.
+      - name: Run audits
+        if: ${{ !cancelled() && hashFiles('Tools/Audits/*.py') != '' }}
+        run: |
+          status=0
+          for f in Tools/Audits/*.py; do
+            echo "::group::$f"
+            python3 "$f" || { echo "::error file=$f::audit failed"; status=1; }
+            echo "::endgroup::"
+          done
+          exit $status
+
+      - name: Keep the test output
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: logic-test-output
+          path: Tools/LogicTests/build/test-output.txt
+          if-no-files-found: ignore
+          retention-days: 14
