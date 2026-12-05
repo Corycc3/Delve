@@ -45,6 +45,11 @@ bool UDelveSaveGame::UpgradeToCurrent()
 			// both read back as 0 from an older file, which is right.
 			BenchPieces = 0;
 			break;
+		case 2:
+			// Version 3 counts floors since you last found a fallen delver. An older profile starts counting now,
+			// so remains can't turn up for the first 50 floors after the update.
+			FloorsSinceRemains = 0;
+			break;
 		default:
 			return false;   // no step written for this version: refuse rather than guess
 		}
