@@ -149,6 +149,7 @@ void ADungeonEnemy::BuildBody()
 }
 
 float ADungeonEnemy::GetRadius() const       { return GetCapsuleComponent()->GetScaledCapsuleRadius(); }
+ADungeonRoom* ADungeonEnemy::GetRoom() const { return Room.Get(); }
 bool ADungeonEnemy::IsPackFighter() const    { return !IsBoss() && (Def.Behavior == EEnemyBehavior::Melee || Def.Behavior == EEnemyBehavior::Erratic); }
 float ADungeonEnemy::GetHalfHeight() const   { return GetCapsuleComponent()->GetScaledCapsuleHalfHeight(); }
 

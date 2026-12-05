@@ -70,6 +70,8 @@ public:
 
 	bool IsBoss() const { return Def.BossId != INDEX_NONE; }
 	bool IsDying() const { return bDead; }
+	/** The room it belongs to (null for one spawned outside any room). */
+	ADungeonRoom* GetRoom() const;
 	/** Fights up close as part of a pack (spreads round the player as it closes in). */
 	bool IsPackFighter() const;
 	// Debug views: the route it's following, and where it's heading in the pack.

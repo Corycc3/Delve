@@ -520,6 +520,16 @@ Everything is posed in code every frame, in layers: locomotion, then actions, th
 
 Key poses are rendered offline from the same maths in `Docs/Animation` (`Tools/ModelBuilder/pose_preview.py`).
 
+## Lock-on
+
+Press **R** (or **R3**) to lock on to a foe. The camera holds it, you face it and strafe round it, and your swings snap to it, so combos and heavies land on the one you chose rather than wherever the camera drifted.
+- **Which foe:** it has to be in the room you're in, within 18 m and in front of the camera. Of those, you lock the one nearest the middle of the view, and a nearer foe wins a close call.
+- **Switching:** flick the mouse or the right stick left or right to move to the next foe that way round the view. The stick switches once per push. Slow mouse drift never switches.
+- **Letting go:** press the key again. The lock also lets go if the foe leaves the room, gets more than 24 m away, or you die or go home. When your target dies, the lock moves to the next foe in front of you, if there is one.
+- **With nobody to lock,** the key swings the camera round behind you.
+- **Sprinting** turns you to run where you're going, and the camera stays on the foe. A small gold diamond marks the target.
+- **Rebinding:** you can rebind it in the controls menu like any other action. Older settings saves pick up the default.
+
 ## Minimap and dungeon map
 
 - **Minimap** (top right): about four rooms across, scrolling smoothly with you. Your arrow points where the camera looks.
@@ -593,6 +603,7 @@ When an expedition ends, by portal or by death, a summary comes up in town:
 - **Wandering trader:** traders come every 3-5 floors at the start and thin out with depth (over many simulated expeditions there are about 7 in the first 30 floors, and far fewer between floors 120 and 150). Prices are checked. Over 300 floors, every floor that asks for a camp gets exactly one, never in the start room or a room holding keys, and no other floor gets one.
 - **Native monsters:** each native lives on exactly its own floor (a fifth to a third of the spawns), has its ability, model and description, and no other monster or boss has one; old monster ids are unchanged. The shell cracks only on heavy blows, frost (weapon or proc) and staggers and halves damage while on; a lurker wakes on a hit, on approach, when nothing else in the room is awake or after its longest wait, and buried only its ice stands above the floor (15-60 cm) with hide, head and limbs below; the ward runs tell, up, down on its timeline, up under 45% of the time, with a readable tell. The models carry the `Shell` and `Ward` pieces the game hides and shows, and the shell sits over the molten back.
 - **Element reactions:** each pairing gives the right reaction or none, steam takes priority over douse, nothing refreezes straight after a thaw, one dose of poison won't flare, and every reaction has a callout, a description and a sound.
+- **Lock-on:** the toggle picks the foe nearest the middle of the view that's in front, in range and in your room, and a nearer foe wins at the same angle. Switching takes the next foe left or right round the view, skips foes it can't lock, stays put at the end of the line and works across the wrap at 180°. The camera's aim clamps its pitch, turns the short way round without overshooting, and settles. The stick switches once per push and needs releasing first, a quick mouse flick switches and slow drift never does. The lock breaks beyond its range, and the control has its own default key, survives a save and is added to older saves.
 - **Atmosphere:** each of the 10 themes has its own non-silent ambience loop and footsteps, and every new windup and footstep sound renders.
 
 Bugs they've found (all fixed):
@@ -948,6 +959,7 @@ Each was checked by planting the mistake it looks for and seeing it reported.
 | Pause | Esc or P | Menu |
 | Dungeon map | M or Tab | D-pad up |
 | Switch weapon set | C | D-pad right |
+| Lock on / let go (flick mouse or right stick to switch foe) | R | R3 |
 | Debug console | ` or F10 | - |
 
 Menus:
@@ -1002,8 +1014,9 @@ To wipe your save, delete `Saved/SaveGames/DelveProfile_v3.sav` and the three `D
 | `DelveNatives` | The native monsters' rules: slag shell, ambush, prism ward (timings, damage multipliers, when to wake) |
 | `DelveTelegraph` | The floor marks for each attack's windup: real shape and size, as convex pieces |
 | `DelveKeys` | The iron key designs: silhouettes as convex pieces, used for pickups, gate emblems and HUD icons |
+| `DelveLockOn` | Lock-on maths: which foe to lock, switching left and right, the camera's aim and turn, mouse and stick flicks |
 | `DelveNav` | Pathfinding inside a room: walkable outline plus obstacles, routes sized to each monster |
-| `DungeonCharacter` | The player, split by subject. `DungeonCharacter.cpp`: construction, stats and the frame update (look, movement, stamina, statuses). `DungeonCharacterCombat.cpp`: attacks, rolls, taking hits, wards, elements, draughts, death. `DungeonCharacterVisuals.cpp`: body, weapon and shield poses. `DungeonCharacterInteract.cpp`: what's in reach, interacting, digging. `DungeonCharacterLoot.cpp`: gear, pack and bank, shops and the anvil, picking up. `DungeonCharacterRun.cpp`: entering the dungeon, new floors, coming home, the profile. `DungeonCharacterMenus.cpp`: menus, settings, key capture. `DungeonCharacterDebug.cpp`: the debug console. `DungeonCharacterShared.h`: combat-feel tuning and helpers they share |
+| `DungeonCharacter` | The player, split by subject. `DungeonCharacter.cpp`: construction, stats and the frame update (look, movement, stamina, statuses). `DungeonCharacterCombat.cpp`: attacks, rolls, taking hits, wards, elements, draughts, death. `DungeonCharacterVisuals.cpp`: body, weapon and shield poses. `DungeonCharacterInteract.cpp`: what's in reach, interacting, digging. `DungeonCharacterLoot.cpp`: gear, pack and bank, shops and the anvil, picking up. `DungeonCharacterRun.cpp`: entering the dungeon, new floors, coming home, the profile. `DungeonCharacterMenus.cpp`: menus, settings, key capture. `DungeonCharacterDebug.cpp`: the debug console. `DungeonCharacterLockOn.cpp`: target lock-on. `DungeonCharacterShared.h`: combat-feel tuning and helpers they share |
 | `DungeonInteractable` | Inn, merchant, blacksmith, gate, hoard, stairs, portal, shrine, chests and mimics, lever torch, rune plates, buried cache, trial plinth |
 | `DungeonBreakable` | Pots, crates and cracked walls |
 | `DungeonPickup`, `DungeonProjectile`, `DungeonDoor` | Loot on the floor, enemy shots, the wooden doors in every archway (they shut for fights, and locked ones need a key) |
@@ -1025,6 +1038,7 @@ To wipe your save, delete `Saved/SaveGames/DelveProfile_v3.sav` and the three `D
 - **Monsters, themes and bosses:** `EnemyCatalog.cpp`.
 - **Native monsters' abilities:** the constants in `DelveNatives.h` (shell regrow, wake radius, ward timing, reflected shards).
 - **Drop rates, gold and hoard contents:** `DungeonRoomCombat.cpp` (`OnEnemyKilled`, `OnCleared`, `SpawnBossRewards`).
+- **Lock-on:** ranges, view cone, camera turn speed and pitch limits, and flick thresholds at the top of `DelveLockOn.h`.
 - **Combat feel:** the constants in `DungeonCharacterShared.h` (roll timing and speed, stamina costs and regeneration, sprint, the weapon rest pose).
 - **Sounds and music:** each effect's recipe is a few lines in `DelveSounds.cpp`; per-sound volumes are in `DelveAudio.cpp` (`BaseVolume`). Music: each theme's style sheet (key, mode, chords, tempo, instruments, tune seed, loudness) is in `DelveThemeScoreData::Build` in `DelveThemeScore.cpp`, the general and boss scores in `DelveSounds.cpp`; fade speeds and the hand-over to the fight are in `UDelveAudio::Tick`, the mood rules in `Delve::FightMood`, and the ranges and combat hold in `ADungeonGameMode::UpdateMusicIntensity`.
 - **Hit feedback:** gore styles per body in `DungeonEnemy.cpp` (`SpawnGore`); number colours in `ReceiveHit`.
