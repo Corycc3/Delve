@@ -13,6 +13,7 @@
 #include "DelveAudio.h"
 #include "DelveThemeScore.h"
 #include "DungeonGameMode.h"
+#include "DungeonCharacter.h"
 #include "DelveSettings.h"
 #include "EnemyCatalog.h"
 #include "DungeonTypes.h"
@@ -510,6 +511,23 @@ static void TestCatalogue()
 		Names.insert(std::string(*B.Name) + " " + *B.Title);
 	}
 	CHECK((int)Names.size() == EnemyCatalog::NumBosses(), "only %d distinct boss names of %d", (int)Names.size(), EnemyCatalog::NumBosses());
+	// Every boss is archetype x variant: a variant scales health, damage and stagger by the same factor
+	// whatever the archetype. Tools/BalanceSim/boss_sim.py's what-if tuning relies on this.
+	for (int32 v = 0; v < 10; ++v)
+	{
+		const FEnemyDef& First = EnemyCatalog::Boss(v);
+		const FEnemyDef& FirstPlain = EnemyCatalog::Boss(3);    // the Venomous: all 1.0
+		for (int32 a = 1; a < 25; ++a)
+		{
+			const FEnemyDef& B = EnemyCatalog::Boss(a * 10 + v);
+			const FEnemyDef& Plain = EnemyCatalog::Boss(a * 10 + 3);
+			CHECK(FMath::Abs(B.Health / Plain.Health - First.Health / FirstPlain.Health) < 1e-4f
+				&& FMath::Abs(B.Damage / Plain.Damage - First.Damage / FirstPlain.Damage) < 1e-4f
+				&& FMath::Abs(B.StaggerThreshold / Plain.StaggerThreshold - First.StaggerThreshold / FirstPlain.StaggerThreshold) < 1e-4f
+				&& B.BossId == a * 10 + v,
+				"boss %d (%s): variant %d doesn't scale it like the others", a * 10 + v, *B.Name, v);
+		}
+	}
 	for (const FEnemyDef& R : EnemyCatalog::Regulars())
 	{
 		CHECK(R.Health > 0 && R.Damage > 0 && R.Speed > 0, "%s has a zero stat", *R.Name);
@@ -2191,6 +2209,122 @@ static void TestSaveBackups()
 	CHECK(UDelveSaveGame::NewestBackup({ 100, 300, 200 }) == 1, "newest backup chosen");
 	CHECK(UDelveSaveGame::NewestBackup({ 500, 0, 200 }) == 0, "a missing or broken backup is skipped");
 	CHECK(UDelveSaveGame::NewestBackup({ 0, 0, 7 }) == 2, "even an old backup beats none");
+
+	// Review fix: the save holds the worn slots and then the second weapon set (GetEquippedForSave), but
+	// loading only took a list exactly as long as the worn slots, so every save (and every backup) was
+	// thrown away and you started again with the starter kit.
+	UDelveSaveGame Save;
+	for (int32 s = 0; s < Dungeon::NumGearSlots + 2; ++s) Save.Equipped.Add(FItemData());   // as ADungeonCharacter writes it (SecondSet has 2)
+	CHECK(UDelveSaveGame::SecondSetCells == 2, "the second set is a main hand and an off hand");
+	CHECK(Save.HasReadableGear(), "a save as the game writes it (worn gear + second set) loads");
+	Save.Equipped.SetNum(Dungeon::NumGearSlots);
+	CHECK(Save.HasReadableGear(), "a save from before the second weapon set still loads");
+	Save.Equipped.SetNum(5);
+	CHECK(!Save.HasReadableGear(), "a damaged gear list falls back to a backup");
+	Save.Equipped.Reset();
+	CHECK(!Save.HasReadableGear(), "an empty gear list falls back to a backup");
+}
+
+// Review fix: dying while the screen fades for the stairs or the portal. The death timer stands aside for
+// a transition that's already running, and the transition then carried on as if you were alive: you came
+// home (or went down) still dead, with nothing left to wake you, and through the portal the haul was kept.
+static void TestDeathDuringFade()
+{
+	ADungeonGameMode* GM = new ADungeonGameMode();
+	ADungeonCharacter* Player = new ADungeonCharacter();
+	GM->Generator = new ADungeonGenerator();   // so a wrongful descent builds a floor instead of crashing
+	UGameplayStatics::MockPlayerPawn = Player;
+	UWorld::MockGameMode = GM;
+	auto StartDead = [&]()
+	{
+		Player->GiveStarterKit();
+		Player->Gold = 100;
+		Player->bInTown = false;
+		GM->bInTown = false;
+		GM->bTransitionPending = true;
+		GM->CurrentRun = FRunStats();
+		GM->CurrentRun.bActive = true;
+		GM->Floor = 4;
+		Player->HaulGold = 60;
+		FItemData Haul = Dungeon::MakeItem(EItemType::Mace, 9, 0.f);
+		Haul.bUnbanked = true;
+		Player->Pack[2] = Haul;
+		Player->bDead = true;   // a bleed ticked you out after you stepped onto the stairs or into the portal
+	};
+
+	StartDead();
+	GM->ReturnToTownSafe();
+	CHECK(GM->bInTown && Player->bInTown, "through the portal: home");
+	CHECK(!Player->IsDead(), "killed on the way through the portal, you still wake up at the inn");
+	CHECK(Player->Gold == 100 && Player->HaulGold == 0 && Player->Pack[2].IsEmpty(), "and the haul is lost, as with any death (gold %d)", Player->Gold);
+	CHECK(GM->LastRun.bDied, "the expedition counts as a death");
+
+	StartDead();
+	GM->AdvanceFloor();
+	CHECK(GM->bInTown && Player->bInTown && GM->Floor == 4, "killed on the stairs: home, not one floor down");
+	CHECK(!Player->IsDead() && Player->HaulGold == 0, "awake, haul lost");
+	CHECK(!GM->bTransitionPending, "nothing left pending");
+
+	UGameplayStatics::MockPlayerPawn = nullptr;
+	UWorld::MockGameMode = nullptr;
+}
+
+// The whole profile, saved by the real ADungeonGameMode::SaveProfile and read back by LoadProfile (through
+// the mock's save slots): gold, worn gear, both weapon sets, the pack's layout, the bank, records; the
+// expedition's haul isn't saved; a damaged main save falls back to the newest backup.
+static void TestSaveRoundTrip()
+{
+	ADungeonGameMode* GM = new ADungeonGameMode();
+	ADungeonCharacter* Player = new ADungeonCharacter();
+	UGameplayStatics::MockPlayerPawn = Player;
+	UWorld::MockGameMode = GM;
+	UGameplayStatics::MockNewSave = [] { return static_cast<USaveGame*>(new UDelveSaveGame()); };
+	UGameplayStatics::MockSlots().clear();
+
+	Player->GiveStarterKit();
+	Player->bInTown = true;
+	Player->Gold = 1234;
+	Player->Draughts = 4;
+	Player->Equipped[static_cast<int32>(EGearSlot::Head)] = Dungeon::MakeItem(EItemType::Helmet, 21, 0.f);
+	Player->SecondSet[0] = Dungeon::MakeItem(EItemType::Halberd, 17, 0.f);
+	FItemData Kept = Dungeon::MakeItem(EItemType::Gloves, 12, 0.f);
+	FItemData Haul = Dungeon::MakeItem(EItemType::Mace, 30, 0.f);
+	Haul.bUnbanked = true;
+	Player->Pack[3] = Kept;
+	Player->Pack[5] = Haul;
+	Player->Bank[40] = Dungeon::MakeItem(EItemType::Ring, 8, 0.f);
+	GM->DeepestFloor = 11;
+	GM->Expeditions = 6;
+	GM->Lifetime.Kills = 321;
+	GM->SaveProfile(false, true);
+	CHECK(UGameplayStatics::DoesSaveGameExist(UDelveSaveGame::SlotName, 0), "the profile is written");
+
+	// A fresh start, then load.
+	Player->GiveStarterKit();
+	GM->DeepestFloor = 0;
+	GM->Expeditions = 0;
+	GM->Lifetime.Kills = 0;
+	CHECK(GM->LoadProfile(Player), "the profile the game just wrote loads");
+	CHECK(Player->Gold == 1234 && Player->Draughts == 4, "gold and draughts come back (gold %d)", Player->Gold);
+	CHECK(Player->Equipped[static_cast<int32>(EGearSlot::Head)].Type == EItemType::Helmet && Player->Equipped[static_cast<int32>(EGearSlot::Head)].Level == 21, "worn gear comes back");
+	CHECK(Player->SecondSet[0].Type == EItemType::Halberd && Player->SecondSet[0].Level == 17, "the second weapon set comes back");
+	CHECK(Player->Pack.IsValidIndex(3) && Player->Pack[3].Type == EItemType::Gloves && Player->Pack[3].Level == 12, "the pack keeps its layout");
+	CHECK(Player->Pack.IsValidIndex(5) && Player->Pack[5].IsEmpty(), "the expedition's haul isn't saved");
+	CHECK(Player->Bank.IsValidIndex(40) && Player->Bank[40].Type == EItemType::Ring && Player->Bank[40].Properties.Num() > 0, "the bank comes back, jewellery properties too");
+	CHECK(GM->DeepestFloor == 11 && GM->Expeditions == 6 && GM->Lifetime.Kills == 321, "progress and records come back");
+	CHECK(GM->RestoredBackupFrom == 0, "the main save was used, not a backup");
+
+	// The main save damaged: the backup written alongside it is used.
+	UDelveSaveGame* Broken = new UDelveSaveGame();
+	UGameplayStatics::MockSlots()[UDelveSaveGame::SlotName.S] = Broken;
+	Player->GiveStarterKit();
+	CHECK(GM->LoadProfile(Player) && Player->Gold == 1234, "a damaged main save falls back to the backup");
+	CHECK(GM->RestoredBackupFrom > 0, "and says a backup was restored");
+
+	UGameplayStatics::MockSlots().clear();
+	UGameplayStatics::MockNewSave = nullptr;
+	UGameplayStatics::MockPlayerPawn = nullptr;
+	UWorld::MockGameMode = nullptr;
 }
 
 
@@ -3316,8 +3450,55 @@ static void TestLockOn()
 	}
 }
 
+static void DumpBosses(const char* Path)
+{
+	// Every boss exactly as the game builds it, plus the regular monsters they summon, as JSON for
+	// Tools/BalanceSim/boss_sim.py (so the boss balance sim never drifts from the C++ tables).
+	FILE* F = std::fopen(Path, "w");
+	if (!F)
+	{
+		std::printf("can't write %s\n", Path);
+		return;
+	}
+	auto Attack = [F](const FEnemyAttack& A, bool bLast)
+	{
+		std::fprintf(F, "{\"kind\":%d,\"windup\":%.4f,\"recover\":%.4f,\"min_range\":%.1f,\"max_range\":%.1f,\"hit_range\":%.1f,"
+			"\"damage\":%.4f,\"count\":%d,\"duration\":%.4f,\"weight\":%.4f,\"element\":%d}%s",
+			(int)A.Kind, A.Windup, A.Recover, A.MinRange, A.MaxRange, A.HitRange, A.DamageMult, (int)A.Count, A.Duration, A.Weight, (int)A.Element, bLast ? "" : ",");
+	};
+	std::fprintf(F, "{\"regulars\":[\n");
+	const TArray<FEnemyDef>& Regs = EnemyCatalog::Regulars();
+	for (int32 i = 0; i < Regs.Num(); ++i)
+	{
+		const FEnemyDef& R = Regs[i];
+		std::fprintf(F, "{\"id\":%d,\"name\":\"%s\",\"health\":%.4f,\"damage\":%.4f,\"attacks\":[", i, *R.Name, R.Health, R.Damage);
+		for (int32 k = 0; k < R.Attacks.Num(); ++k) Attack(R.Attacks[k], k == R.Attacks.Num() - 1);
+		std::fprintf(F, "]}%s\n", i == Regs.Num() - 1 ? "" : ",");
+	}
+	std::fprintf(F, "],\"bosses\":[\n");
+	for (int32 i = 0; i < EnemyCatalog::NumBosses(); ++i)
+	{
+		const FEnemyDef& B = EnemyCatalog::Boss(i);
+		std::fprintf(F, "{\"id\":%d,\"name\":\"%s\",\"title\":\"%s\",\"health\":%.4f,\"damage\":%.4f,\"speed\":%.4f,\"stagger\":%.4f,"
+			"\"undead\":%s,\"gold\":%.4f,\"radius\":%.1f,\"summons\":[", B.BossId, *B.Name, *B.Title,
+			B.Health, B.Damage, B.Speed, B.StaggerThreshold, B.bUndead ? "true" : "false", B.GoldMult, B.Radius);
+		for (int32 k = 0; k < B.SummonPool.Num(); ++k) std::fprintf(F, "%d%s", B.SummonPool[k], k == B.SummonPool.Num() - 1 ? "" : ",");
+		std::fprintf(F, "],\"attacks\":[");
+		for (int32 k = 0; k < B.Attacks.Num(); ++k) Attack(B.Attacks[k], k == B.Attacks.Num() - 1);
+		std::fprintf(F, "]}%s\n", i == EnemyCatalog::NumBosses() - 1 ? "" : ",");
+	}
+	std::fprintf(F, "]}\n");
+	std::fclose(F);
+	std::printf("wrote %d bosses to %s\n", EnemyCatalog::NumBosses(), Path);
+}
+
 int main(int argc, char** argv)
 {
+	if (argc > 2 && std::string(argv[1]) == "--bosses")
+	{
+		DumpBosses(argv[2]);
+		return 0;
+	}
 	if (argc > 2 && std::string(argv[1]) == "--folk")
 	{
 		DumpFolk(argv[2]);
@@ -3424,6 +3605,8 @@ int main(int argc, char** argv)
 	Run("Reactive music", TestReactiveMusic);
 	Run("Theme music", TestThemeScores);
 	Run("Surfaces", TestSurfaces);
+	Run("Save round trip", TestSaveRoundTrip);
+	Run("Death during a fade", TestDeathDuringFade);
 	Run("Lock-on", TestLockOn);
 	std::printf("\n%d checks, %d failed\n", GChecks, GFailures);
 	return GFailures == 0 ? 0 : 1;

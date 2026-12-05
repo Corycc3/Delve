@@ -22,6 +22,11 @@ int32 UDelveSaveGame::NewestBackup(const TArray<int64>& SavedAt)
 	return Best;
 }
 
+bool UDelveSaveGame::HasReadableGear() const
+{
+	return Equipped.Num() == Dungeon::NumGearSlots + SecondSetCells || Equipped.Num() == Dungeon::NumGearSlots;
+}
+
 bool UDelveSaveGame::UpgradeToCurrent()
 {
 	if (SaveVersion < 0)

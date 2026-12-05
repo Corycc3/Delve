@@ -556,10 +556,12 @@ When an expedition ends, by portal or by death, a summary comes up in town:
 - **Items:** every slot rolls items that fit it, prices rise with level, tempering costs more than selling, and better gear always means better stats.
 - **Maths:** armour never heals you, has no jump where its two formulas meet, and bigger hits always hurt more. Monsters and gear grow every floor.
 - **Upgrade cap and echo drops:** the cap is never exceeded, and about ten echoes are expected per descent at every depth.
-- **Monster catalogue:** 250 distinct bosses, no zero stats, and themes only list monsters that exist.
+- **Monster catalogue:** 250 distinct bosses, no zero stats, and themes only list monsters that exist. Every boss is its archetype × its variant: a variant scales health, damage and stagger by the same factor on every archetype (the boss sim's what-if tuning relies on this).
 - **Settings:** settings survive a save, and saves from older versions still load.
 - **Save backups:** three slots in rotation, each overwriting the oldest; on restore the newest readable one wins and missing ones are skipped.
 - **Save versions:** an unversioned save from before versioning loads with every field intact and is brought up to the current version; every older version has an upgrade step; a save from a newer build still loads; damaged saves still fall back to a backup.
+- **Save round trip:** the real `SaveProfile` and `LoadProfile` (through stand-in save slots): gold, draughts, worn gear, the second weapon set, the pack's layout, the bank (jewellery properties too) and records all come back; the expedition's haul isn't saved; a damaged main save falls back to the backup and says so. Saves from before the second weapon set still load.
+- **Death during a fade:** killed while the screen fades for the stairs or the portal, you still wake up at the inn and lose the haul, and never go down a floor.
 - **Expedition stats:** renown halves on death.
 - **Pathfinding:** 24,000 routes in 2,000 random rooms with inward corners, pillars and props, for bodies 35-130 cm across:
   - Every route stays inside and keeps its distance from walls.
@@ -594,7 +596,11 @@ When an expedition ends, by portal or by death, a summary comes up in town:
 
 Bugs they've found (all fixed):
 - Items sold for less at each new tier than the top of the last one.
+- Every save was turned away on load (the gear list grew by the second weapon set, but loading still wanted the old length), so each launch started over with the starter kit and the next save overwrote the real profile.
+- Dying during the stairs or portal fade left you dead for good (on the next floor, or in town), and through the portal you kept the haul.
 - When shaped rooms moved into the game: curved walls that could pinch a room's opening, a bowed outside wall that clipped a neighbour, and rounded corners that left thin spikes in the room next door.
+
+`delve_tests --bosses PATH` writes every boss (and the monsters they summon) as JSON straight from `EnemyCatalog`, for the boss balance sim (`Tools/BalanceSim/data/bosses.json`).
 
 `run_tests.py --dump` writes `floors.json`, `rooms.json`, `keys.json` and `icons.json` (generated, not kept in the project) straight from the game's code, for the drawing scripts:
 - `draw_floors.py` draws the floor maps (`Docs/Floors/floor_*.png`): room shapes, doorways, locks in route order, keys, secrets and the hidden chamber.
@@ -777,6 +783,23 @@ Wherever they start, archers want distance and a clear shot. Ambush waves come f
 - `export_report_data.py` turns the results into the data files for the balance report.
 
 Its first finding: boss hoards and treasure rooms upgraded *your current item* +1-2, so repeating easy floors ratcheted gear far beyond the floor's level. Those upgrades are now capped at the floor's expected level + 2 (`Dungeon::UpgradeCapAboveFloor`). The simulator compares the old rules, the cap, and the cap with echo drops.
+
+### Boss balance: all 250 pairings
+
+`Tools/BalanceSim/boss_sim.py` duels every boss, one at a time, against a player in matching gear. The bosses come from `data/bosses.json`, which the logic-test binary writes from the real tables (`delve_tests --bosses`), so the sim can't drift from the C++.
+- **What it models:** the boss picks attacks by weight among those in range, winds up (faster when enraged under half health), recovers and summons (fewer than 8 alive), as `DungeonEnemy` does. Your block, armour, parries, the stagger meter and its drain, 0.3 s of invulnerability after a hit (so a fan or ring of shots lands once), element statuses (burn, poison and bleed tick unarmoured; withered halves healing; chill and shock cost damage), and three draughts.
+- **What it measures:** *threat* is the damage a boss deals you over a whole fight, in units of your max health (fought to the end without dying or drinking), compared with the median of all 250. It also reports win rate with three draughts, fight length and staggers.
+- **Fair fights first:** at bare par gear almost every boss wins past the first floors (the difficulty curve outgrows par gear), so each floor's gear is first raised until an average player beats the plain archetypes (the Venomous variant, all 1.0) three times in four.
+- **Odd pairings:** pairings more than about 22% harder or easier than their archetype and variant predict on their own.
+- **Robustness:** `--sensitivity` reruns with each player assumption changed (how often you're at range, parries, minions, barrages, dodging). Rankings barely move (rank correlation 0.96 or more in every case).
+- **What-if tuning:** `--tuning proposed_tuning.json` scales archetypes and variants without touching the C++.
+- `python3 boss_sim.py` writes `boss_results.json` (floors 5, 20 and 60; novice, average and skilled). `python3 -m unittest test_boss_sim` tests it, including that `data/bosses.json` still matches the C++.
+
+First findings (December 2026; nothing in the game changed yet):
+- The archetype matters far more than the variant. At floor 20 the hardest archetypes (Fungal Behemoth, Headsman, Rotting Abomination) deal about twice the median, and the easiest (Dusk Moth Queen, Wailing Spectre) about a third of it.
+- Fire, poison and blood statuses tick unarmoured, so those bosses are much harder than ice, lightning and shadow ones. Because a variant's element replaces the archetype's, an elemental variant can make a poison archetype easier.
+- The Ancient (1.5× health, 1.1× damage, 1.3× stagger, slower windups) is the hardest variant, about 1.6× the median, and the top four pairings are all Ancients.
+- With the longsword, light attacks fill a boss's stagger meter more slowly than it drains (15% of the threshold a second), so only parries stagger a boss; the threshold multipliers (Ancient, Unyielding) barely matter to sword users.
 
 ## Pause, settings and controls
 
