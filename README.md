@@ -587,7 +587,7 @@ When an expedition ends, by portal or by death, a summary comes up in town:
 
 ## Logic tests
 
-`Tools/LogicTests` compiles the game's real C++ against a stand-in for the engine (`mock/UEMock.h`) and checks it without Unreal: `python3 run_tests.py` (needs g++ or clang++). To run only some, name them: `DELVE_ONLY="Ceilings,Townsfolk" ./build/delve_tests`. About 2,600,000 checks (about eight minutes):
+`Tools/LogicTests` compiles the game's real C++ against a stand-in for the engine (`mock/UEMock.h`) and checks it without Unreal: `python3 run_tests.py` (needs g++ or clang++). To run only some, name them: `DELVE_ONLY="Ceilings,Townsfolk" ./build/delve_tests`. About 2,700,000 checks (about eight minutes):
 - **Floor generation:** 1,500 floors across floors 1-80:
   - Room counts and a sound tree shape.
   - Every room a simple, sensible shape: 3-16 walls, 200-1,500 m², at most 52 m across.
