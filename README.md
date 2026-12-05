@@ -551,7 +551,7 @@ When an expedition ends, by portal or by death, a summary comes up in town:
 
 ## Logic tests
 
-`Tools/LogicTests` compiles the game's real C++ against a stand-in for the engine (`mock/UEMock.h`) and checks it without Unreal: `python3 run_tests.py` (needs g++ or clang++). To run only some, name them: `DELVE_ONLY="Ceilings,Townsfolk" ./build/delve_tests`. About 2,600,000 checks (about eight minutes):
+`Tools/LogicTests` compiles the game's real C++ against a stand-in for the engine (`mock/UEMock.h`) and checks it without Unreal: `python3 run_tests.py` (needs g++ or clang++). To run only some, name them: `DELVE_ONLY="Ceilings,Townsfolk" ./build/delve_tests`. About 2,670,000 checks (about seven minutes):
 - **Floor generation:** 1,500 floors across floors 1-80:
   - Room counts and a sound tree shape.
   - Every room a simple, sensible shape: 3-16 walls, 200-1,500 m², at most 52 m across.
@@ -605,12 +605,24 @@ When an expedition ends, by portal or by death, a summary comes up in town:
 - **Element reactions:** each pairing gives the right reaction or none, steam takes priority over douse, nothing refreezes straight after a thaw, one dose of poison won't flare, and every reaction has a callout, a description and a sound.
 - **Lock-on:** the toggle picks the foe nearest the middle of the view that's in front, in range and in your room, and a nearer foe wins at the same angle. Switching takes the next foe left or right round the view, skips foes it can't lock, stays put at the end of the line and works across the wrap at 180°. The camera's aim clamps its pitch, turns the short way round without overshooting, and settles. The stick switches once per push and needs releasing first, a quick mouse flick switches and slow drift never does. The lock breaks beyond its range, and the control has its own default key, survives a save and is added to older saves.
 - **Atmosphere:** each of the 10 themes has its own non-silent ambience loop and footsteps, and every new windup and footstep sound renders.
+- **Floor bot** (`floor_bot.h`, run last): a bot plays whole floors through the real game mode. It only does what a player can: it turns the camera and holds the move key, presses attack, interact and drink, and reads what's in front of it. It builds the game as a launch would (town, generator, the hero arriving in Lanternrest), goes in at the gate, wakes and clears every room (waves and ambushes too), picks up every key, unseals every gate with its key, opens chests (mimics too) and prays at shrines, kills the boss, gathers the hoard, then takes the stairs or the portal home. Along the way it checks:
+  - Every monster appears inside its own room, every drop lands inside a room, and every key can be walked to.
+  - When the floor is done, every room was reached and cleared, every gate is open, no key is left over or still lying on the floor, and nothing is alive.
+  - The stairs lead one floor down to the entrance room, and keys don't come with you.
+  - The portal brings you home with the haul's gold and items banked, the summary counts the floors, and nothing of the dungeon is left in the world.
+  - Without god mode, dying carries you home to the inn, healed, with the haul lost.
+  - Every room wakes on at least 8 m² of floor (16 floors measured).
+
+  The quick run is floors 1-2 (stairs, then the portal) plus floor 6 without god mode, about 50 seconds. For a heavier sweep, `DELVE_BOT_FLOORS=N` plays an N-floor expedition in every theme, starting deeper each time (floors 1-28 and on), plus one floor per theme without god mode: N=3 is 40 floors in about 4 minutes, N=10 is 110 floors in about 15. `DELVE_BOT_DEBUG=1` explains any floor it can't finish (where the hero is, where it's heading, the gates on the way). `DELVE_WAKE_SURVEY=N` measures where rooms wake on N floors.
+
+  For this the mock has an opt-in **live world** (`MockWorld().bLive`, off for every other test): `SpawnActor` builds the actor and calls `BeginPlay`, actors tick, characters walk where `AddMovementInput` points them at their walk speed, projectiles fly and hit through overlaps, timers and lifespans run, destroyed actors leave the actor iterators and their weak pointers go null, and the clock (`GetTimeSeconds`, `FPlatformTime`) moves. The walls are the floor plan: a step can't leave the rooms, and can only cross into the next room through the doorway of a gate whose blocker is off. It also gained real `FRotator::Vector`, `FVector::Rotation`, `FRotationMatrix` axes, actor rotation, capsule and sphere sizes (all were inert before). Simplified on purpose: no gravity or jumping, instant turning and acceleration, and bodies don't push each other. Not covered by the bot: the four hidden secrets, the trader's shop, menus, the HUD and audio.
 
 Bugs they've found (all fixed):
 - Items sold for less at each new tier than the top of the last one.
 - Every save was turned away on load (the gear list grew by the second weapon set, but loading still wanted the old length), so each launch started over with the starter kit and the next save overwrote the real profile.
 - Dying during the stairs or portal fade left you dead for good (on the next floor, or in town), and through the portal you kept the haul.
 - When shaped rooms moved into the game: curved walls that could pinch a room's opening, a bowed outside wall that clipped a neighbour, and rounded corners that left thin spikes in the room next door.
+- Found by the floor bot: a room only woke (sealed, fought and dropped its keys) where you stood 2 m clear of every prop as well as its walls, so about one room in a hundred, furnished with rubble, shelves or pews, woke only on a scrap of floor under 4 m² (as little as 0.2 m²). You could walk through it without a fight, and if it held a key, the floor couldn't be finished. Now only the walls and doorways count (and you can't be inside a prop).
 
 `delve_tests --bosses PATH` writes every boss (and the monsters they summon) as JSON straight from `EnemyCatalog`, for the boss balance sim (`Tools/BalanceSim/data/bosses.json`).
 
@@ -1021,7 +1033,7 @@ To wipe your save, delete `Saved/SaveGames/DelveProfile_v3.sav` and the three `D
 | `DelveTelegraph` | The floor marks for each attack's windup: real shape and size, as convex pieces |
 | `DelveKeys` | The iron key designs: silhouettes as convex pieces, used for pickups, gate emblems and HUD icons |
 | `DelveLockOn` | Lock-on maths: which foe to lock, switching left and right, the camera's aim and turn, mouse and stick flicks |
-| `DelveNav` | Pathfinding inside a room: walkable outline plus obstacles, routes sized to each monster |
+| `DelveNav` | Pathfinding inside a room: walkable outline plus obstacles, routes sized to each monster, and where a room counts you as well inside |
 | `DungeonCharacter` | The player, split by subject. `DungeonCharacter.cpp`: construction, stats and the frame update (look, movement, stamina, statuses). `DungeonCharacterCombat.cpp`: attacks, rolls, taking hits, wards, elements, draughts, death. `DungeonCharacterVisuals.cpp`: body, weapon and shield poses. `DungeonCharacterInteract.cpp`: what's in reach, interacting, digging. `DungeonCharacterLoot.cpp`: gear, pack and bank, shops and the anvil, picking up. `DungeonCharacterRun.cpp`: entering the dungeon, new floors, coming home, the profile. `DungeonCharacterMenus.cpp`: menus, settings, key capture. `DungeonCharacterDebug.cpp`: the debug console. `DungeonCharacterLockOn.cpp`: target lock-on. `DungeonCharacterShared.h`: combat-feel tuning and helpers they share |
 | `DungeonInteractable` | Inn, merchant, blacksmith, gate, hoard, stairs, portal, shrine, chests and mimics, lever torch, rune plates, buried cache, trial plinth |
 | `DungeonBreakable` | Pots, crates and cracked walls |
