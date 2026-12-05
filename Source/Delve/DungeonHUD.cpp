@@ -339,6 +339,23 @@ void ADungeonHUD::DrawWorldLabels(ADungeonCharacter* Player, float S)
 		}
 	}
 
+	// The lock-on mark: a small diamond of four pips on the locked foe's chest.
+	if (const ADungeonEnemy* Locked = Player->GetLockTarget())
+	{
+		const FVector Projected = Project(Locked->GetActorLocation() + FVector(0.f, 0.f, Locked->GetHalfHeight() * 0.3f));
+		if (Projected.Z > 0.f)
+		{
+			const float X = static_cast<float>(Projected.X);
+			const float Y = static_cast<float>(Projected.Y);
+			const FLinearColor Mark(1.f, 0.82f, 0.35f);
+			const float Pip = 5.f * S, Gap = 9.f * S;
+			DrawRect(Mark, X - Pip * 0.5f, Y - Gap - Pip, Pip, Pip);
+			DrawRect(Mark, X - Pip * 0.5f, Y + Gap, Pip, Pip);
+			DrawRect(Mark, X - Gap - Pip, Y - Pip * 0.5f, Pip, Pip);
+			DrawRect(Mark, X + Gap, Y - Pip * 0.5f, Pip, Pip);
+		}
+	}
+
 	// Item names, so you can see whether something is an upgrade before you grab it.
 	for (TActorIterator<ADungeonPickup> It(GetWorld()); It; ++It)
 	{

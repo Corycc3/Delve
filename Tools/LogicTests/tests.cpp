@@ -33,6 +33,7 @@
 #include "DungeonInteractable.h"
 #include "DelveTownKit.h"
 #include "DelveModels.h"
+#include "DelveLockOn.h"
 #undef private
 #undef protected
 
@@ -3167,6 +3168,154 @@ static void DumpTownSounds(const char* Dir)
 	std::fclose(F);
 }
 
+// ---------------------------------------------------------------------------------------------
+// Lock-on: which foe the toggle picks, switching left and right, the camera's aim and turn, the
+// mouse and stick flick, when the lock lets go, and the rebindable control.
+
+static void TestLockOn()
+{
+	using namespace DelveLockOn;
+	auto Near = [](float A, float B, float Tol) { return FMath::Abs(A - B) <= Tol; };
+	const FVector O(0.f, 0.f, 0.f);
+	auto At = [](float YawDeg, float Dist) { const float R = FMath::DegreesToRadians(YawDeg); return FVector(FMath::Cos(R) * Dist, FMath::Sin(R) * Dist, 0.f); };
+	auto Cand = [](const FVector& L, bool bValid = true) { FCandidate C; C.Location = L; C.bValid = bValid; return C; };
+
+	// Angles round the view, wrapping at 180.
+	CHECK(Near(YawOffset(O, 0.f, FVector(0.f, 100.f, 0.f)), 90.f, 0.01f), "a foe on +Y is 90 degrees right");
+	CHECK(Near(YawOffset(O, 350.f, FVector(100.f, 0.f, 0.f)), 10.f, 0.01f), "the offset doesn't wrap: %f", YawOffset(O, 350.f, FVector(100.f, 0.f, 0.f)));
+	CHECK(Near(YawOffset(O, -170.f, At(170.f, 500.f)), -20.f, 0.01f), "the offset doesn't wrap across 180");
+
+	// The toggle: in front, in range, nearest the centre; nearer wins at the same angle.
+	{
+		TArray<FCandidate> C;
+		CHECK(PickTarget(O, 0.f, C) == INDEX_NONE, "picked a target from nobody");
+		C.Add(Cand(At(50.f, 600.f)));    // off to the side
+		C.Add(Cand(At(5.f, 900.f)));     // almost dead ahead
+		C.Add(Cand(At(0.f, 2500.f)));    // dead ahead but out of range
+		C.Add(Cand(At(180.f, 300.f)));   // behind
+		C.Add(Cand(At(0.f, 400.f), false));   // in another room
+		CHECK(PickTarget(O, 0.f, C) == 1, "didn't pick the foe in front: %d", PickTarget(O, 0.f, C));
+		C.Add(Cand(At(5.f, 500.f)));
+		CHECK(PickTarget(O, 0.f, C) == 5, "at the same angle the nearer foe should win");
+		// Turn round and the one behind is the target.
+		CHECK(PickTarget(O, 180.f, C) == 3, "the view yaw is ignored");
+		// Nobody in range and in front.
+		TArray<FCandidate> Far;
+		Far.Add(Cand(At(0.f, LockRange + 10.f)));
+		Far.Add(Cand(At(LockHalfAngle + 5.f, 300.f)));
+		CHECK(PickTarget(O, 0.f, Far) == INDEX_NONE, "locked a foe out of range or outside the view");
+	}
+
+	// Switching: nearest round the view in the asked direction, staying put at the end of the line.
+	{
+		TArray<FCandidate> C;
+		C.Add(Cand(At(-30.f, 700.f)));   // left
+		C.Add(Cand(At(0.f, 700.f)));     // centre (current)
+		C.Add(Cand(At(40.f, 700.f)));    // right
+		C.Add(Cand(At(15.f, 700.f), false));   // not lockable: skipped
+		C.Add(Cand(At(20.f, LockRange + 50.f)));   // out of range: skipped
+		C.Add(Cand(At(90.f, 700.f)));    // further right
+		CHECK(SwitchTarget(O, 0.f, C, 1, 1) == 2, "switching right didn't take the next foe right: %d", SwitchTarget(O, 0.f, C, 1, 1));
+		CHECK(SwitchTarget(O, 0.f, C, 1, -1) == 0, "switching left didn't take the foe on the left");
+		CHECK(SwitchTarget(O, 0.f, C, 2, 1) == 5, "switching right again didn't move on");
+		CHECK(SwitchTarget(O, 0.f, C, 0, -1) == 0, "switching past the end should stay put");
+		CHECK(SwitchTarget(O, 0.f, C, 1, 0) == 1 && SwitchTarget(O, 0.f, C, INDEX_NONE, 1) == INDEX_NONE, "no direction or no target should change nothing");
+		// Across the back of the view (yaw 180): the foe at 190 is just to the right of the one at 160.
+		TArray<FCandidate> W;
+		W.Add(Cand(At(160.f, 700.f)));
+		W.Add(Cand(At(-170.f, 700.f)));
+		W.Add(Cand(At(100.f, 700.f)));
+		CHECK(SwitchTarget(O, 175.f, W, 0, 1) == 1, "switching right broke where the angle wraps");
+		CHECK(SwitchTarget(O, 175.f, W, 1, -1) == 0, "switching left broke where the angle wraps");
+	}
+
+	// The camera's aim: level, and clamped when the foe is right below or towering above.
+	{
+		const FRotator Level = AimAt(FVector(0.f, 0.f, 100.f), FVector(0.f, 500.f, 100.f));
+		CHECK(Near(static_cast<float>(Level.Yaw), 90.f, 0.01f) && Near(static_cast<float>(Level.Pitch), 0.f, 0.01f), "level aim is off: %f %f", Level.Yaw, Level.Pitch);
+		const FRotator Down = AimAt(FVector(0.f, 0.f, 100.f), FVector(500.f, 0.f, -100.f));
+		CHECK(Down.Pitch < -20.f && Down.Pitch >= MinPitch, "looking down at a foe: %f", Down.Pitch);
+		CHECK(Near(static_cast<float>(AimAt(FVector(0.f, 0.f, 500.f), FVector(10.f, 0.f, 0.f)).Pitch), MinPitch, 0.01f), "a foe at your feet should clamp the pitch");
+		CHECK(Near(static_cast<float>(AimAt(FVector(0.f, 0.f, 0.f), FVector(100.f, 0.f, 900.f)).Pitch), MaxPitch, 0.01f), "a towering foe should clamp the pitch");
+		CHECK(Near(static_cast<float>(AimAt(O, O).Pitch), 0.f, 0.01f), "aiming at your own position should be harmless");
+	}
+
+	// Turning the camera: eases in, the short way round, never overshooting, and settles.
+	{
+		const FRotator Desired(-10.f, -170.f, 0.f);
+		FRotator R(0.f, 170.f, 5.f);
+		const FRotator First = TurnToward(R, Desired, 1.f / 60.f);
+		CHECK(First.Yaw > 170.f && First.Yaw < 190.f, "the camera turned the long way round: %f", First.Yaw);
+		CHECK(First.Roll == 0.f, "the camera rolled");
+		CHECK(TurnToward(R, Desired, 0.f) .Yaw == R.Yaw, "no time passed but the camera moved");
+		for (int32 i = 0; i < 120; ++i)
+		{
+			R = TurnToward(R, Desired, 1.f / 60.f);
+		}
+		CHECK(Near(static_cast<float>(FRotator::NormalizeAxis(R.Yaw - Desired.Yaw)), 0.f, 0.05f) && Near(static_cast<float>(R.Pitch), -10.f, 0.05f), "the camera didn't settle on the target: %f %f", R.Yaw, R.Pitch);
+		// A long frame lands on the target rather than past it.
+		const FRotator Long = TurnToward(FRotator(0.f, 0.f, 0.f), FRotator(0.f, 60.f, 0.f), 5.f);
+		CHECK(Long.Yaw > 59.9f && Long.Yaw <= 60.f, "a long frame overshot: %f", Long.Yaw);
+		// Pitch stored as 350 (Unreal's 0-360 form) means -10.
+		CHECK(Near(static_cast<float>(TurnToward(FRotator(350.f, 0.f, 0.f), FRotator(-10.f, 0.f, 0.f), 1.f).Pitch), -10.f, 0.01f), "pitch in 0-360 form confused the turn");
+	}
+
+	// Flicks: one switch per stick push; a quick mouse flick switches, slow drift never does.
+	{
+		FFlick F;
+		CHECK(F.Update(0.f, 0.8f, 0.016f) == 1, "pushing the stick right didn't switch");
+		CHECK(F.Update(0.f, 0.9f, 0.016f) == 0, "holding the stick switched again");
+		CHECK(F.Update(0.f, 0.45f, 0.016f) == 0 && F.Update(0.f, 0.8f, 0.016f) == 0, "easing off only half-way re-armed the stick");
+		CHECK(F.Update(0.f, 0.1f, 0.016f) == 0 && F.Update(0.f, -0.7f, 0.016f) == -1, "pushing the stick left after letting go didn't switch left");
+		F.Reset();
+		CHECK(F.Update(MouseFlick + 1.f, 0.f, 0.016f) == 1, "a quick mouse flick right didn't switch");
+		CHECK(F.Update(0.f, 0.f, 0.016f) == 0, "a flick switched twice");
+		CHECK(F.Update(-(MouseFlick * 0.6f), 0.f, 0.016f) == 0 && F.Update(-(MouseFlick * 0.6f), 0.f, 0.016f) == -1, "a two-frame flick left didn't switch");
+		F.Reset();
+		int32 Switches = 0;
+		for (int32 i = 0; i < 600; ++i)
+		{
+			Switches += FMath::Abs(F.Update(0.25f, 0.f, 1.f / 60.f));   // 15 degrees a second of drift
+		}
+		CHECK(Switches == 0, "slow mouse drift switched target %d times", Switches);
+	}
+
+	// Letting go.
+	CHECK(!ShouldBreak(O, At(30.f, BreakRange - 10.f)) && ShouldBreak(O, At(30.f, BreakRange + 10.f)), "the lock breaks at the wrong distance");
+	CHECK(BreakRange > LockRange, "a foe could be locked and let go at once");
+
+	// The control: rebindable, its own key, and older settings saves pick up its default.
+	CHECK(FDelveSettings::DefaultKey(EDelveAction::LockOn, 0) == EKeys::R && FDelveSettings::DefaultKey(EDelveAction::LockOn, FDelveSettings::GamepadColumn) == EKeys::Gamepad_RightThumbstick, "lock-on defaults changed");
+	CHECK(!FDelveSettings::ActionName(EDelveAction::LockOn).IsEmpty(), "lock-on has no name in the controls menu");
+	for (int32 a = 0; a < static_cast<int32>(EDelveAction::Num); ++a)
+	{
+		for (int32 c = 0; c < FDelveSettings::NumColumns; ++c)
+		{
+			const FKey K = FDelveSettings::DefaultKey(EDelveAction::LockOn, c);
+			if (a != static_cast<int32>(EDelveAction::LockOn) && K.IsValid())
+			{
+				for (int32 c2 = 0; c2 < FDelveSettings::NumColumns; ++c2)
+				{
+					CHECK(!(FDelveSettings::DefaultKey(static_cast<EDelveAction>(a), c2) == K), "lock-on's default key is shared with action %d", a);
+				}
+			}
+		}
+	}
+	{
+		FDelveSettings Custom;
+		Custom.Bindings[static_cast<int32>(EDelveAction::LockOn)][0] = EKeys::X;
+		UDelveSettingsSave Save;
+		Save.From(Custom);
+		FDelveSettings Back;
+		Save.To(Back);
+		CHECK(Back.Key(EDelveAction::LockOn, 0) == EKeys::X, "a rebound lock-on key didn't survive a save");
+		Save.Bindings.SetNum(static_cast<int32>(EDelveAction::LockOn) * FDelveSettings::NumColumns);   // saved before lock-on existed
+		FDelveSettings Old;
+		Save.To(Old);
+		CHECK(Old.Key(EDelveAction::LockOn, 0) == EKeys::R && Old.Key(EDelveAction::SwapWeapons, 0) == EKeys::C, "an older settings save broke the lock-on default");
+	}
+}
+
 int main(int argc, char** argv)
 {
 	if (argc > 2 && std::string(argv[1]) == "--folk")
@@ -3275,6 +3424,7 @@ int main(int argc, char** argv)
 	Run("Reactive music", TestReactiveMusic);
 	Run("Theme music", TestThemeScores);
 	Run("Surfaces", TestSurfaces);
+	Run("Lock-on", TestLockOn);
 	std::printf("\n%d checks, %d failed\n", GChecks, GFailures);
 	return GFailures == 0 ? 0 : 1;
 }

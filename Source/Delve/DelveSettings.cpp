@@ -29,6 +29,7 @@ FKey FDelveSettings::DefaultKey(EDelveAction Action, int32 Column)
 	case EDelveAction::Pause:       return Column == 0 ? EKeys::Escape : Column == 1 ? EKeys::P : EKeys::Gamepad_Special_Right;
 	case EDelveAction::Map:         return Column == 0 ? EKeys::M : Column == 1 ? EKeys::Tab : EKeys::Gamepad_DPad_Up;
 	case EDelveAction::SwapWeapons: return Column == 0 ? EKeys::C : Column == 1 ? FKey() : EKeys::Gamepad_DPad_Right;
+	case EDelveAction::LockOn:      return Column == 0 ? EKeys::R : Column == 1 ? FKey() : EKeys::Gamepad_RightThumbstick;
 	default:                        return FKey();
 	}
 }
@@ -53,6 +54,7 @@ FString FDelveSettings::ActionName(EDelveAction Action)
 	case EDelveAction::Pause:       return TEXT("Pause");
 	case EDelveAction::Map:         return TEXT("Dungeon map");
 	case EDelveAction::SwapWeapons: return TEXT("Switch weapon set");
+	case EDelveAction::LockOn:      return TEXT("Lock on to target");
 	default:                        return FString();
 	}
 }

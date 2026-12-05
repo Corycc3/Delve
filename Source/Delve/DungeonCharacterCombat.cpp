@@ -82,8 +82,14 @@ void ADungeonCharacter::StartAttack(bool bHeavy, float Now)
 	bImpactShown = false;
 	ComboIndex = bHeavy ? 0 : (ComboIndex + 1) % ComboLength;
 
-	// Swings snap toward where the camera is looking.
-	if (const AController* C = GetController())
+	// Swings snap toward the locked foe, or else toward where the camera is looking.
+	const ADungeonEnemy* Locked = GetLockTarget();
+	const FVector ToLocked = Locked ? (Locked->GetActorLocation() - GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+	if (!ToLocked.IsNearlyZero())
+	{
+		SetActorRotation(FRotator(0.f, FMath::RadiansToDegrees(FMath::Atan2(static_cast<float>(ToLocked.Y), static_cast<float>(ToLocked.X))), 0.f));
+	}
+	else if (const AController* C = GetController())
 	{
 		SetActorRotation(FRotator(0.f, C->GetControlRotation().Yaw, 0.f));
 	}
@@ -648,6 +654,7 @@ void ADungeonCharacter::Die()
 		RunStats->KilledBy = LastHurtBy;
 	}
 	bBlocking = bAttacking = bRolling = bStaggered = false;
+	ReleaseLock();
 	CloseMenu();
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->DisableMovement();

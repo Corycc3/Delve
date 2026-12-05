@@ -13,7 +13,7 @@ enum class EDelveAction : uint8
 {
 	MoveForward, MoveBack, MoveLeft, MoveRight,
 	Sprint, Jump, Dodge, LightAttack, HeavyAttack, Block,
-	Interact, Drink, Inventory, Pause, Map, SwapWeapons,
+	Interact, Drink, Inventory, Pause, Map, SwapWeapons, LockOn,
 	Num UMETA(Hidden)
 };
 
