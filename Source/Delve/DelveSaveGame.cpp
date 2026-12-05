@@ -1,6 +1,7 @@
 #include "DelveSaveGame.h"
 
-// v3: jewellery properties, slot-based pack, and the bank.
+// v3: jewellery properties, slot-based pack, and the bank. The slot name is now fixed: later format
+// changes bump CurrentVersion and add an upgrade step instead, so saves are migrated rather than lost.
 const FString UDelveSaveGame::SlotName = TEXT("DelveProfile_v3");
 
 FString UDelveSaveGame::BackupSlot(int32 Index)
@@ -19,4 +20,30 @@ int32 UDelveSaveGame::NewestBackup(const TArray<int64>& SavedAt)
 		}
 	}
 	return Best;
+}
+
+bool UDelveSaveGame::HasReadableGear() const
+{
+	return Equipped.Num() == Dungeon::NumGearSlots + SecondSetCells || Equipped.Num() == Dungeon::NumGearSlots;
+}
+
+bool UDelveSaveGame::UpgradeToCurrent()
+{
+	if (SaveVersion < 0)
+	{
+		return false;   // damaged
+	}
+	while (SaveVersion < CurrentVersion)
+	{
+		switch (SaveVersion)
+		{
+		case 0:
+			// Unversioned DelveProfile_v3 saves have the same fields as version 1: nothing to change.
+			break;
+		default:
+			return false;   // no step written for this version: refuse rather than guess
+		}
+		++SaveVersion;
+	}
+	return true;
 }

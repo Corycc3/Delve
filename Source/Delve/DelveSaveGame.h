@@ -23,6 +23,29 @@ public:
 	/** Of the backups found (their save times, 0 = missing or unreadable), the newest; INDEX_NONE if none. */
 	static int32 NewestBackup(const TArray<int64>& SavedAt);
 
+	/** Gear cells after the worn slots: the second weapon set (main hand, off hand). */
+	static constexpr int32 SecondSetCells = 2;
+	/** Is the gear list one a profile can be loaded from? The worn slots then the second weapon set, or
+	 *  (saves from before the second set) just the worn slots. */
+	bool HasReadableGear() const;
+
+	/** The format this build writes. To change the format, add a field (or change one), bump this, and add
+	 *  the step from the old version to UpgradeToCurrent. Don't rename SlotName: that orphans every save. */
+	static constexpr int32 CurrentVersion = 1;
+
+	/** Brings a save just read from disk up to CurrentVersion, one step at a time. Run it before checking the
+	 *  contents, since a step may change their layout. False if the version is damaged or has no upgrade step,
+	 *  so the caller tries a backup instead. A save from a newer build is kept as it is rather than refused:
+	 *  the fields this build knows still load. */
+	bool UpgradeToCurrent();
+
+	/** The format this was written in. Must default to 0: a field missing from the file keeps its default, so
+	 *  every save written before versioning (the original DelveProfile_v3 format) reads as version 0. The game
+	 *  sets CurrentVersion when it writes. (Unreal can skip a value equal to its default on write, so a default of
+	 *  CurrentVersion would also make new saves read back as whatever the default is then.) */
+	UPROPERTY()
+	int32 SaveVersion = 0;
+
 	/** When this was written (UTC ticks), and which backup slot comes next. */
 	UPROPERTY()
 	int64 SavedAt = 0;
