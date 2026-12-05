@@ -598,7 +598,11 @@ FString ADungeonInteractable::GetPrompt(const ADungeonCharacter* Player) const
 	case EInteractKind::Blacksmith:  return TEXT("[E]  Talk to Smith Hadda");
 	case EInteractKind::Banker:      return TEXT("[E]  Open your strongbox with Banker Ilse");
 	case EInteractKind::DungeonGate: return TEXT("[E]  Approach the Shifting Dungeon");
-	case EInteractKind::LootPile:    return bUsed ? FString() : FString::Printf(TEXT("[E]  Gather the hoard  (%d items)"), LootItems.Num());
+	case EInteractKind::LootPile:
+		if (bUsed) return FString();
+		return LootItems.Num() == 0 && LootDraughts > 0
+			? FString::Printf(TEXT("[E]  Gather the hoard  (%d draught%s)"), LootDraughts, LootDraughts > 1 ? TEXT("s") : TEXT(""))
+			: FString::Printf(TEXT("[E]  Gather the hoard  (%d items)"), LootItems.Num());
 	case EInteractKind::Portal:      return TEXT("[E]  Return to town  (this dungeon will be lost)");
 	case EInteractKind::Shrine:      return bUsed ? TEXT("The shrine has gone quiet") : TEXT("[E]  Pray at the shrine");
 	case EInteractKind::Chest:
@@ -640,11 +644,10 @@ void ADungeonInteractable::Interact(ADungeonCharacter* Player)
 		{
 			// Take what fits; anything left stays in the hoard for later.
 			TArray<FItemData> Leftovers;
-			Player->GatherLoot(LootItems, LootGold, LootDraughts, Leftovers);
+			LootDraughts = Player->GatherLoot(LootItems, LootGold, LootDraughts, Leftovers);
 			LootItems = Leftovers;
 			LootGold = 0;
-			LootDraughts = 0;
-			if (LootItems.Num() == 0)
+			if (LootItems.Num() == 0 && LootDraughts == 0)
 			{
 				bUsed = true;
 				Destroy();

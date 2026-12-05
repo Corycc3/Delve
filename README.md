@@ -572,6 +572,8 @@ When an expedition ends, by portal or by death, a summary comes up in town:
 - **Save backups:** three slots in rotation, each overwriting the oldest; on restore the newest readable one wins and missing ones are skipped.
 - **Save versions:** an unversioned save from before versioning loads with every field intact and is brought up to the current version; every older version has an upgrade step; a save from a newer build still loads; damaged saves still fall back to a backup.
 - **Save round trip:** the real `SaveProfile` and `LoadProfile` (through stand-in save slots): gold, draughts, worn gear, the second weapon set, the pack's layout, the bank (jewellery properties too) and records all come back; the expedition's haul isn't saved; a damaged main save falls back to the backup and says so. Saves from before the second weapon set still load.
+- **Loot fixes:** a mimic's luck is rolled once (1 or 2 extras 30% of the time each at 60% luck); the boss hoard's spare gear holds the floor's level at every depth; no echo when you're caught up in every slot, and one for the slot you're behind in; draughts you can't carry stay in the hoard.
+- **Controls reminder:** the key hints along the bottom of the HUD (and the draught and inventory hints) follow your bindings.
 - **Death during a fade:** killed while the screen fades for the stairs or the portal, you still wake up at the inn and lose the haul, and never go down a floor.
 - **Expedition stats:** renown halves on death.
 - **Pathfinding:** 24,000 routes in 2,000 random rooms with inward corners, pillars and props, for bodies 35-130 cm across:
@@ -609,6 +611,8 @@ When an expedition ends, by portal or by death, a summary comes up in town:
 Bugs they've found (all fixed):
 - Items sold for less at each new tier than the top of the last one.
 - Every save was turned away on load (the gear list grew by the second weapon set, but loading still wanted the old length), so each launch started over with the starter kit and the next save overwrote the real profile.
+- Loot: luck was rolled again before every item of a mimic's hoard; past floor 84 the boss hoard's spare gear stayed at levels 117-125; caught up in every slot, echoes still dropped (and could be a shield for a two-hander); a hoard's draught vanished if you were carrying the most you can.
+- The HUD's controls reminder was fixed text, so after rebinding it still named the default keys.
 - Dying during the stairs or portal fade left you dead for good (on the next floor, or in town), and through the portal you kept the haul.
 - When shaped rooms moved into the game: curved walls that could pinch a room's opening, a bowed outside wall that clipped a neighbour, and rounded corners that left thin spikes in the room next door.
 

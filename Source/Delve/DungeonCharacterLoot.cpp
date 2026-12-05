@@ -1060,7 +1060,7 @@ bool ADungeonCharacter::TryCollect(ADungeonPickup* Pickup)
 	return false;
 }
 
-void ADungeonCharacter::GatherLoot(const TArray<FItemData>& Items, int32 InGold, int32 InDraughts, TArray<FItemData>& OutLeftovers)
+int32 ADungeonCharacter::GatherLoot(const TArray<FItemData>& Items, int32 InGold, int32 InDraughts, TArray<FItemData>& OutLeftovers)
 {
 	OutLeftovers.Reset();
 	int32 Taken = 0;
@@ -1076,7 +1076,10 @@ void ADungeonCharacter::GatherLoot(const TArray<FItemData>& Items, int32 InGold,
 		}
 	}
 	HaulGold += InGold;
-	Draughts = FMath::Min(Draughts + InDraughts, DelveHero::MaxDraughts);
+	// Draughts you can't carry stay in the hoard, like the items.
+	const int32 DraughtsTaken = FMath::Clamp(DelveHero::MaxDraughts - Draughts, 0, FMath::Max(0, InDraughts));
+	Draughts += DraughtsTaken;
+	const int32 DraughtsLeft = FMath::Max(0, InDraughts) - DraughtsTaken;
 	if (InGold > 0 || Taken > 0)
 	{
 		Delve::Sfx(this, ESfx::GoldPickup, GetActorLocation());
@@ -1087,6 +1090,11 @@ void ADungeonCharacter::GatherLoot(const TArray<FItemData>& Items, int32 InGold,
 	{
 		AddMessage(FString::Printf(TEXT("Your pack is full - %d items remain in the hoard."), OutLeftovers.Num()), FLinearColor(1.f, 0.6f, 0.4f));
 	}
+	if (DraughtsLeft > 0)
+	{
+		AddMessage(FString::Printf(TEXT("You can't carry more draughts - %d left in the hoard."), DraughtsLeft), FLinearColor(1.f, 0.6f, 0.4f));
+	}
+	return DraughtsLeft;
 }
 
 void ADungeonCharacter::ReceiveBlessing()
