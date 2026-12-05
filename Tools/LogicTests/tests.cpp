@@ -509,6 +509,23 @@ static void TestCatalogue()
 		Names.insert(std::string(*B.Name) + " " + *B.Title);
 	}
 	CHECK((int)Names.size() == EnemyCatalog::NumBosses(), "only %d distinct boss names of %d", (int)Names.size(), EnemyCatalog::NumBosses());
+	// Every boss is archetype x variant: a variant scales health, damage and stagger by the same factor
+	// whatever the archetype. Tools/BalanceSim/boss_sim.py's what-if tuning relies on this.
+	for (int32 v = 0; v < 10; ++v)
+	{
+		const FEnemyDef& First = EnemyCatalog::Boss(v);
+		const FEnemyDef& FirstPlain = EnemyCatalog::Boss(3);    // the Venomous: all 1.0
+		for (int32 a = 1; a < 25; ++a)
+		{
+			const FEnemyDef& B = EnemyCatalog::Boss(a * 10 + v);
+			const FEnemyDef& Plain = EnemyCatalog::Boss(a * 10 + 3);
+			CHECK(FMath::Abs(B.Health / Plain.Health - First.Health / FirstPlain.Health) < 1e-4f
+				&& FMath::Abs(B.Damage / Plain.Damage - First.Damage / FirstPlain.Damage) < 1e-4f
+				&& FMath::Abs(B.StaggerThreshold / Plain.StaggerThreshold - First.StaggerThreshold / FirstPlain.StaggerThreshold) < 1e-4f
+				&& B.BossId == a * 10 + v,
+				"boss %d (%s): variant %d doesn't scale it like the others", a * 10 + v, *B.Name, v);
+		}
+	}
 	for (const FEnemyDef& R : EnemyCatalog::Regulars())
 	{
 		CHECK(R.Health > 0 && R.Damage > 0 && R.Speed > 0, "%s has a zero stat", *R.Name);
@@ -3167,8 +3184,55 @@ static void DumpTownSounds(const char* Dir)
 	std::fclose(F);
 }
 
+static void DumpBosses(const char* Path)
+{
+	// Every boss exactly as the game builds it, plus the regular monsters they summon, as JSON for
+	// Tools/BalanceSim/boss_sim.py (so the boss balance sim never drifts from the C++ tables).
+	FILE* F = std::fopen(Path, "w");
+	if (!F)
+	{
+		std::printf("can't write %s\n", Path);
+		return;
+	}
+	auto Attack = [F](const FEnemyAttack& A, bool bLast)
+	{
+		std::fprintf(F, "{\"kind\":%d,\"windup\":%.4f,\"recover\":%.4f,\"min_range\":%.1f,\"max_range\":%.1f,\"hit_range\":%.1f,"
+			"\"damage\":%.4f,\"count\":%d,\"duration\":%.4f,\"weight\":%.4f,\"element\":%d}%s",
+			(int)A.Kind, A.Windup, A.Recover, A.MinRange, A.MaxRange, A.HitRange, A.DamageMult, (int)A.Count, A.Duration, A.Weight, (int)A.Element, bLast ? "" : ",");
+	};
+	std::fprintf(F, "{\"regulars\":[\n");
+	const TArray<FEnemyDef>& Regs = EnemyCatalog::Regulars();
+	for (int32 i = 0; i < Regs.Num(); ++i)
+	{
+		const FEnemyDef& R = Regs[i];
+		std::fprintf(F, "{\"id\":%d,\"name\":\"%s\",\"health\":%.4f,\"damage\":%.4f,\"attacks\":[", i, *R.Name, R.Health, R.Damage);
+		for (int32 k = 0; k < R.Attacks.Num(); ++k) Attack(R.Attacks[k], k == R.Attacks.Num() - 1);
+		std::fprintf(F, "]}%s\n", i == Regs.Num() - 1 ? "" : ",");
+	}
+	std::fprintf(F, "],\"bosses\":[\n");
+	for (int32 i = 0; i < EnemyCatalog::NumBosses(); ++i)
+	{
+		const FEnemyDef& B = EnemyCatalog::Boss(i);
+		std::fprintf(F, "{\"id\":%d,\"name\":\"%s\",\"title\":\"%s\",\"health\":%.4f,\"damage\":%.4f,\"speed\":%.4f,\"stagger\":%.4f,"
+			"\"undead\":%s,\"gold\":%.4f,\"radius\":%.1f,\"summons\":[", B.BossId, *B.Name, *B.Title,
+			B.Health, B.Damage, B.Speed, B.StaggerThreshold, B.bUndead ? "true" : "false", B.GoldMult, B.Radius);
+		for (int32 k = 0; k < B.SummonPool.Num(); ++k) std::fprintf(F, "%d%s", B.SummonPool[k], k == B.SummonPool.Num() - 1 ? "" : ",");
+		std::fprintf(F, "],\"attacks\":[");
+		for (int32 k = 0; k < B.Attacks.Num(); ++k) Attack(B.Attacks[k], k == B.Attacks.Num() - 1);
+		std::fprintf(F, "]}%s\n", i == EnemyCatalog::NumBosses() - 1 ? "" : ",");
+	}
+	std::fprintf(F, "]}\n");
+	std::fclose(F);
+	std::printf("wrote %d bosses to %s\n", EnemyCatalog::NumBosses(), Path);
+}
+
 int main(int argc, char** argv)
 {
+	if (argc > 2 && std::string(argv[1]) == "--bosses")
+	{
+		DumpBosses(argv[2]);
+		return 0;
+	}
 	if (argc > 2 && std::string(argv[1]) == "--folk")
 	{
 		DumpFolk(argv[2]);
