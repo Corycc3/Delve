@@ -91,6 +91,16 @@ These are generic fantasy creatures, each with its own fighting style:
 | Mushroom Brute | Heavy swings and poison spore rings |
 | Imp | Fast flier that shoots fireballs |
 
+**Native monsters.** Three floors each have a monster found nowhere else, with a rule of its own, so those floors play differently and don't just look different (rules in `DelveNatives`):
+
+| Monster | Floor | What makes it different |
+|---|---|---|
+| **Slagback** | Ember Forge | A squat forge lizard under a shell of cooled slag. While the shell is on it takes **half damage** (grey numbers) and sounds like stone. A **heavy attack**, any **frost** (weapon or jewellery proc) or a **stagger** cracks the shell off in a burst of chips and sparks, showing the glowing molten hide underneath; it sets again after 6 s. It bites, and spits fire from range. Too heavy to shove. |
+| **Rime Lurker** | Frost Hollows | A gaunt, long-armed stalker with a ridge of ice down its back. It waits **buried**, with only the ice above the floor and no health bar. It bursts out when you come within 5 m, when it's hit, once nothing else in the room is awake (so a room never stalls on it), or after 40 s at most, and opens with a **leap** if you're in reach. Hit one before it wakes for **1.5× damage**. Its claws chill. |
+| **Prism Warden** | Crystal Grotto | A floating crystal construct that keeps its distance, fires shard volleys and throws a shard ring if you close in. Every 7 s, after a **0.7 s tell** (it brightens and pulses, with a casting hum), it raises a **ward** of spinning crystal panels for 2.5 s. Blows on the ward deal only **20%** and throw a fan of **three shards** back at you (blockable, or roll through them). A stagger or a freeze breaks the ward. |
+
+Each makes up roughly a fifth of its floor's monsters. Bosses have no native abilities.
+
 Every attack has a windup: the enemy glows yellow and raises its weapon. It tracks you for most of the windup, then commits, so you can block, parry, sidestep or roll.
 
 **Floor marks.** During every windup the danger zone is painted on the floor: a dark red outline of exactly where the blow lands, plus a bright fill that grows to the edge as the windup runs out. When it's full, the attack lands. Each attack draws its real shape:
@@ -391,11 +401,12 @@ Previews are in `Docs/Models/`:
 | `adventurer.png` | The adventurer from the front and back, and how gear looks worn: plate, chain, helmet, legs, boots, gloves, backpack, jewellery. It also shows a townsperson. |
 | `weapons.png` | All weapons and shields, plus the monsters' bow. Grey means "tier colour": in game each piece takes its tier's colour, tinted by any enchantment. |
 | `armour_and_pickups.png` | Armour pieces, jewellery, the draught, the key and the coins. |
-| `monsters.png` | 19 bodies: zombie, skeleton, slime, rat, bat, spider, goblin, cultist, golem, wraith, mushroom brute, imp, mimic, knight, ogre (one and two heads), hound, serpent and moth. The humanoids share the adventurer's frame. |
+| `monsters.png` | 22 bodies: zombie, skeleton, slime, rat, bat, spider, goblin, cultist, golem, wraith, mushroom brute, imp, mimic, knight, ogre (one and two heads), hound, serpent, moth, and the three native monsters (slagback, rime lurker, prism warden). The humanoids share the adventurer's frame. |
+| `natives.png`, `natives_side.png` | The native monsters in each of their states: the slagback with and without its shell, the rime lurker standing and buried, the prism warden with its ward down and up. Made by `Tools/ModelBuilder/preview_natives.py`. |
 
 Details:
 - **Worn gear shows on your body** in its tier's colour. Weapons sit in your right hand, and shields are held on your left arm.
-- **Animation:** your arms reach for your weapon and shield, and your legs stride as you walk. Monster legs walk, wings flap, tails sway, mimics chomp, and slimes wobble.
+- **Animation:** your arms reach for your weapon and shield, and your legs stride as you walk. Monster legs walk, wings flap, tails sway, mimics chomp, and slimes wobble. The slagback's `Shell` piece hides when cracked, the prism warden's `Ward` piece shows and spins while the ward is up, and a buried rime lurker sits sunk into the floor until it bursts up.
 - **Monster colours** come from each monster's data.
 - **Bosses** use their archetype's body, scaled up.
 
@@ -580,6 +591,7 @@ When an expedition ends, by portal or by death, a summary comes up in town:
 - **Weapon sounds:** every move of every weapon has its own swing and hit sound (no plain swing). Spins whirl, stabs hiss and pierce, hammers thud, fists add no weapon layer, and every new sound renders.
 - **Item icons:** every item type has an icon of at least three valid pieces (convex shapes inside the box, good radii), with some part in the tier colour. No two are the same, and an empty slot draws none. Painted in four tiers, each has a solid picture, clear corners and real light and shade (not one flat colour).
 - **Wandering trader:** traders come every 3-5 floors at the start and thin out with depth (over many simulated expeditions there are about 7 in the first 30 floors, and far fewer between floors 120 and 150). Prices are checked. Over 300 floors, every floor that asks for a camp gets exactly one, never in the start room or a room holding keys, and no other floor gets one.
+- **Native monsters:** each native lives on exactly its own floor (a fifth to a third of the spawns), has its ability, model and description, and no other monster or boss has one; old monster ids are unchanged. The shell cracks only on heavy blows, frost (weapon or proc) and staggers and halves damage while on; a lurker wakes on a hit, on approach, when nothing else in the room is awake or after its longest wait, and buried only its ice stands above the floor (15-60 cm) with hide, head and limbs below; the ward runs tell, up, down on its timeline, up under 45% of the time, with a readable tell. The models carry the `Shell` and `Ward` pieces the game hides and shows, and the shell sits over the molten back.
 - **Element reactions:** each pairing gives the right reaction or none, steam takes priority over douse, nothing refreezes straight after a thaw, one dose of poison won't flare, and every reaction has a callout, a description and a sound.
 - **Atmosphere:** each of the 10 themes has its own non-silent ambience loop and footsteps, and every new windup and footstep sound renders.
 
@@ -987,6 +999,7 @@ To wipe your save, delete `Saved/SaveGames/DelveProfile_v3.sav` and the three `D
 | `DelveIcons` | Inventory pictures for all 21 kinds of item: shapes, materials and the pixel painter (height, lighting, metal reflections, wood, leather, gold, gems) |
 | `DelveTrade` | The wandering trader: how often one turns up by depth, stock and prices |
 | `DelveElements` | Element reactions: wet, steam, freeze, shatter, conduct, flare, cauterise, douse |
+| `DelveNatives` | The native monsters' rules: slag shell, ambush, prism ward (timings, damage multipliers, when to wake) |
 | `DelveTelegraph` | The floor marks for each attack's windup: real shape and size, as convex pieces |
 | `DelveKeys` | The iron key designs: silhouettes as convex pieces, used for pickups, gate emblems and HUD icons |
 | `DelveNav` | Pathfinding inside a room: walkable outline plus obstacles, routes sized to each monster |
@@ -1010,6 +1023,7 @@ To wipe your save, delete `Saved/SaveGames/DelveProfile_v3.sav` and the three `D
 
 - **Stat and difficulty curves:** `DungeonTypes.cpp` (`LevelPower`, `FloorItemLevel`, `EnemyPower`).
 - **Monsters, themes and bosses:** `EnemyCatalog.cpp`.
+- **Native monsters' abilities:** the constants in `DelveNatives.h` (shell regrow, wake radius, ward timing, reflected shards).
 - **Drop rates, gold and hoard contents:** `DungeonRoomCombat.cpp` (`OnEnemyKilled`, `OnCleared`, `SpawnBossRewards`).
 - **Combat feel:** the constants in `DungeonCharacterShared.h` (roll timing and speed, stamina costs and regeneration, sprint, the weapon rest pose).
 - **Sounds and music:** each effect's recipe is a few lines in `DelveSounds.cpp`; per-sound volumes are in `DelveAudio.cpp` (`BaseVolume`). Music: each theme's style sheet (key, mode, chords, tempo, instruments, tune seed, loudness) is in `DelveThemeScoreData::Build` in `DelveThemeScore.cpp`, the general and boss scores in `DelveSounds.cpp`; fade speeds and the hand-over to the fight are in `UDelveAudio::Tick`, the mood rules in `Delve::FightMood`, and the ranges and combat hold in `ADungeonGameMode::UpdateMusicIntensity`.

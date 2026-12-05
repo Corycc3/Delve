@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "DungeonTypes.h"
+#include "DelveNatives.h"
 
 /** How an enemy positions itself between attacks. */
 enum class EEnemyBehavior : uint8
@@ -82,6 +83,7 @@ struct FEnemyDef
 	int32 BonusLoot = 0;            // items dropped in a hoard on death (mimics)
 	bool bHeavy = false;            // kept off the earliest floors
 	bool bWet = false;              // always soaked (bog corpses; slimes are wet by nature too)
+	ENativeAbility Native = ENativeAbility::None;   // a floor's own monster: its special rule (see DelveNatives)
 	TArray<FEnemyAttack> Attacks;
 	TArray<int32> SummonPool;       // regular enemy ids
 	int32 BossId = INDEX_NONE;
@@ -110,7 +112,9 @@ namespace EnemyCatalog
 	enum ERegular : int32
 	{
 		Zombie, Skeleton, SkeletonArcher, Slime, Slimeling, GiantRat, CaveBat, Spider,
-		Goblin, Cultist, Golem, Wraith, Mushroom, Imp, BogCorpse, Mimic, NumRegular
+		Goblin, Cultist, Golem, Wraith, Mushroom, Imp, BogCorpse, Mimic,
+		// Native monsters: one floor each (Ember Forge, Frost Hollows, Crystal Grotto).
+		Slagback, RimeLurker, PrismWarden, NumRegular
 	};
 
 	const TArray<FEnemyDef>& Regulars();

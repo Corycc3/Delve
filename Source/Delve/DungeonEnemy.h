@@ -5,6 +5,7 @@
 #include "DungeonTypes.h"
 #include "EnemyCatalog.h"
 #include "DelveElements.h"
+#include "DelveNatives.h"
 #include "DelveModels.h"
 #include "DelveSounds.h"
 #include "DungeonEnemy.generated.h"
@@ -106,6 +107,12 @@ public:
 	void MakeWet(float Seconds);
 	/** Frozen solid: helpless (and taking double damage) until it thaws or shatters. */
 	void Freeze(float Seconds);
+	/** A Rime Lurker still waiting under the floor. */
+	bool IsBuried() const { return bBuried; }
+	/** A Slagback's slag shell is on (it takes half damage). */
+	bool IsShellOn() const;
+	/** A Prism Warden's ward is up (blows on it are thrown back as shards). */
+	bool IsWardUp() const;
 
 private:
 	void ApplyCombo(EElementCombo Combo, bool bShatter, float HitDamage, float FlareDamage);
@@ -125,6 +132,8 @@ private:
 	void HitPlayerInRadius(ADungeonCharacter* Player, float Radius, float HalfAngle, float DamageMult);
 	void FaceTowards(const FVector& Dir, float DeltaSeconds, float DegreesPerSecond);
 	void FireProjectile(const FVector& Direction, float Speed, float DamageMult);
+	/** Every enemy shot goes through here: level at chest height, owned by this monster. */
+	void SpawnShot(const FVector& Direction, float Speed, float Damage, const FLinearColor& Color, bool bArrow, EElement Element);
 	void FireRing(int32 Count, float Speed, float AngleOffset, float DamageMult);
 	void UpdateStatuses(float DeltaSeconds, float Now);
 	void UpdateVisuals(float Now);
@@ -227,6 +236,29 @@ private:
 	float WetUntil = 0.f;
 	float FrozenUntil = 0.f;
 	float FreezeAgainAt = 0.f;
+
+	// ---- Native abilities (see DelveNatives) ----------------------------------------------
+	/** Shell, ward and burial: sounds, visibility and timing, every frame. */
+	void UpdateNative(float Now);
+	DelveNatives::EWardPhase WardPhase(float Now) const;
+	void CrackShell(float Now);
+	/** Gets up out of the ice, with a leap when the player is in reach of one. Distance < 0: unknown. */
+	void WakeFromAmbush(float Now, float SurfaceDistance);
+	/** Shards thrown back at whoever struck the ward. */
+	void ReflectShards(const FVector& Towards, float Now);
+	/** Monsters of this room that are up and fighting (not this one, not dying, not buried). */
+	int32 CountOthersAwake() const;
+	float ShellBackAt = 0.f;
+	float WardClockStart = 0.f;
+	float NextReflectTime = 0.f;
+	float BuriedSince = 0.f;
+	float WokeAt = -10.f;
+	float NextAwakeCount = 0.f;
+	int32 CachedOthersAwake = 1;
+	DelveNatives::EWardPhase LastWardPhase = DelveNatives::EWardPhase::Down;
+	bool bBuried = false;
+	bool bShellShown = true;
+	bool bWardShown = true;
 
 	bool bElite = false;
 	bool bMinion = false;

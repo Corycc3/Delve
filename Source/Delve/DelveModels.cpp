@@ -379,6 +379,8 @@ namespace DelveModels
 			{ TEXT("Cultist"), EDelveModel::Cultist },           { TEXT("Stone Golem"), EDelveModel::Golem },
 			{ TEXT("Wraith"), EDelveModel::Wraith },             { TEXT("Mushroom Brute"), EDelveModel::Mushroom },
 			{ TEXT("Imp"), EDelveModel::Imp },                   { TEXT("Mimic"), EDelveModel::Mimic },
+			{ TEXT("Slagback"), EDelveModel::Slagback },         { TEXT("Rime Lurker"), EDelveModel::RimeLurker },
+			{ TEXT("Prism Warden"), EDelveModel::PrismWarden },
 			// Boss archetypes
 			{ TEXT("Bone Colossus"), EDelveModel::Skeleton },    { TEXT("Rotting Abomination"), EDelveModel::Ogre },
 			{ TEXT("Slime Monarch"), EDelveModel::Slime },       { TEXT("Broodmother"), EDelveModel::Spider },

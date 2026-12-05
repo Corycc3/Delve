@@ -25,6 +25,7 @@
 #include "DelveTrade.h"
 #include "DelveIcons.h"
 #include "DelveElements.h"
+#include "DelveNatives.h"
 #include "DelveSounds.h"
 #include "DelveSurfaces.h"
 #include "DelveRoomProps.h"
@@ -1430,6 +1431,152 @@ static void TestMoves()
 	CHECK(!DelveMoves::InShape(Slam, O, F, FVector2D(-150.f, -200.f), 30.f), "slam: far from the impact");
 	FWeaponMove Flurry = Line; Flurry.ActiveStart = 0.2f; Flurry.ActiveEnd = 0.8f; Flurry.Hits = 3;
 	CHECK(DelveMoves::HitWindow(Flurry, 0.1f) == INDEX_NONE && DelveMoves::HitWindow(Flurry, 0.25f) == 0 && DelveMoves::HitWindow(Flurry, 0.5f) == 1 && DelveMoves::HitWindow(Flurry, 0.8f) == 2, "hit windows");
+}
+
+// Highest point (cm, capsule-centred) of a model's triangles in one role, with every piece at rest.
+static float ModelTop(int32 ModelId, EModelRole Role)
+{
+	const DelveModels::FModelData& M = DelveModels::GetModel(ModelId);
+	const int16* Tris = DelveModels::GetTriangleData();
+	float Top = -1e9f;
+	for (int32 p = M.FirstPiece; p < M.FirstPiece + M.NumPieces; ++p)
+	{
+		const DelveModels::FPieceData& Piece = DelveModels::GetPiece(p);
+		for (int32 sct = Piece.FirstSection; sct < Piece.FirstSection + Piece.NumSections; ++sct)
+		{
+			const DelveModels::FSectionData& Sec = DelveModels::GetSection(sct);
+			if (Sec.Role != static_cast<uint8>(Role)) continue;
+			for (int32 t = Sec.FirstTri; t < Sec.FirstTri + Sec.NumTris; ++t)
+				for (int32 v = 0; v < 3; ++v)
+					Top = std::max(Top, Tris[t * 9 + v * 3 + 2] * 0.1f + Piece.PivotZ);
+		}
+	}
+	return Top;
+}
+
+static bool ModelHasPiece(int32 ModelId, const char* Slot)
+{
+	const DelveModels::FModelData& M = DelveModels::GetModel(ModelId);
+	for (int32 p = M.FirstPiece; p < M.FirstPiece + M.NumPieces; ++p)
+		if (std::string(DelveModels::GetPiece(p).Slot) == Slot) return true;
+	return false;
+}
+
+static void TestNatives()
+{
+	using namespace DelveNatives;
+	using EnemyCatalog::Regular;
+
+	// Each native lives on exactly one floor, its own, and nobody else has an ability.
+	struct FNative { int32 Id; const char* Theme; ENativeAbility Ability; int32 Model; };
+	const FNative Natives[] = {
+		{ EnemyCatalog::Slagback, "Ember Forge", ENativeAbility::SlagShell, EDelveModel::Slagback },
+		{ EnemyCatalog::RimeLurker, "Frost Hollows", ENativeAbility::Ambush, EDelveModel::RimeLurker },
+		{ EnemyCatalog::PrismWarden, "Crystal Grotto", ENativeAbility::PrismWard, EDelveModel::PrismWarden },
+	};
+	for (const FNative& N : Natives)
+	{
+		const FEnemyDef& D = Regular(N.Id);
+		CHECK(D.Native == N.Ability, "%s has the wrong ability", *D.Name);
+		CHECK(DelveModels::EnemyModel(D) == N.Model, "%s uses model %d", *D.Name, DelveModels::EnemyModel(D));
+		CHECK(std::string(Describe(N.Ability)).size() > 20, "%s ability has no description", *D.Name);
+		int32 Homes = 0;
+		for (const FDungeonTheme& T : EnemyCatalog::Themes())
+		{
+			for (int32 i = 0; i < T.Enemies.Num(); ++i)
+			{
+				if (T.Enemies[i] != N.Id) continue;
+				++Homes;
+				CHECK(T.Name.S == N.Theme, "%s turns up in %s", *D.Name, *T.Name);
+				float Total = 0.f;
+				for (float W : T.Weights) Total += W;
+				const float Share = T.Weights[i] / Total;
+				CHECK(Share > 0.12f && Share < 0.35f, "%s is %.0f%% of %s: a regular sight, not the whole floor", *D.Name, Share * 100.f, *T.Name);
+			}
+		}
+		CHECK(Homes == 1, "%s lives on %d floors", *D.Name, Homes);
+		for (const FEnemyAttack& A : D.Attacks)
+		{
+			CHECK(A.Kind != EAttackKind::Summon, "%s summons: natives fight alone", *D.Name);
+		}
+	}
+	for (int32 r = 0; r < EnemyCatalog::NumRegular; ++r)
+	{
+		const bool bNative = r == EnemyCatalog::Slagback || r == EnemyCatalog::RimeLurker || r == EnemyCatalog::PrismWarden;
+		CHECK(bNative == (Regular(r).Native != ENativeAbility::None), "%s ability", *Regular(r).Name);
+	}
+	for (int32 b = 0; b < EnemyCatalog::NumBosses(); ++b)
+	{
+		CHECK(EnemyCatalog::Boss(b).Native == ENativeAbility::None, "boss %d has a native ability", b);
+	}
+	// The old roster keeps its ids (saves and the debug console know them by number and name).
+	CHECK(EnemyCatalog::Mimic == 15 && EnemyCatalog::Slagback == 16 && EnemyCatalog::NumRegular == 19, "regular ids moved");
+	CHECK(EnemyCatalog::Regulars().Num() == EnemyCatalog::NumRegular, "regular list size");
+	CHECK(Regular(EnemyCatalog::Slagback).bHeavy, "a shelled slagback is too heavy to shove (and kept off the first rooms)");
+	CHECK(DelveSurfaces::ForMonster(TEXT("Prism Warden")) == DelveSurfaces::ESurface::Plain, "the warden is smooth crystal");
+
+	// Slag Shell: heavy blows, frost (weapon or proc) and staggers crack it; ordinary blows don't.
+	CHECK(!CracksShell(false, EEnchant::None, EEnchant::None, false), "a light blow cracks the shell");
+	CHECK(!CracksShell(false, EEnchant::Fire, EEnchant::Poison, false), "fire and poison crack the shell");
+	CHECK(CracksShell(true, EEnchant::None, EEnchant::None, false), "a heavy blow doesn't crack the shell");
+	CHECK(CracksShell(false, EEnchant::Ice, EEnchant::None, false), "frost doesn't crack the shell");
+	CHECK(CracksShell(false, EEnchant::Fire, EEnchant::Ice, false), "a frost proc doesn't crack the shell");
+	CHECK(CracksShell(false, EEnchant::None, EEnchant::None, true), "a stagger doesn't crack the shell");
+	CHECK(DamageTakenMult(ENativeAbility::SlagShell, true, false, false) == ShellDamageMult && ShellDamageMult == 0.5f, "shell halves damage");
+	CHECK(DamageTakenMult(ENativeAbility::SlagShell, false, false, false) == 1.f, "cracked shell: full damage");
+	CHECK(ShellRegrowSeconds >= 4.f && ShellRegrowSeconds <= 10.f, "shell regrows in %.1f s", ShellRegrowSeconds);
+
+	// Ambush: wakes on a hit, on approach, when the room is otherwise asleep, or after a long wait.
+	CHECK(!ShouldWake(AmbushWakeRadius + 1.f, false, 2, 1.f), "woke with the player far away");
+	CHECK(ShouldWake(AmbushWakeRadius - 1.f, false, 2, 1.f), "didn't wake with the player close");
+	CHECK(ShouldWake(3000.f, true, 2, 1.f), "didn't wake when hit");
+	CHECK(ShouldWake(3000.f, false, 0, 1.f), "stayed buried with nothing else awake: the room would never clear");
+	CHECK(ShouldWake(3000.f, false, 3, AmbushMaxSeconds), "stayed buried forever");
+	CHECK(DamageTakenMult(ENativeAbility::Ambush, false, true, false) == AmbushBonus && AmbushBonus > 1.f, "buried bonus");
+	CHECK(DamageTakenMult(ENativeAbility::Ambush, false, false, false) == 1.f, "awake: normal damage");
+	// Buried, only the ice shows: the hide, head and limbs are all under the floor; the spikes stand above it.
+	{
+		const DelveModels::FModelData& M = DelveModels::GetModel(EDelveModel::RimeLurker);
+		const float Floor = -M.RefHalfHeight;
+		const float Sink = M.RefHalfHeight * 2.f * AmbushSink;
+		for (EModelRole Role : { EModelRole::Body, EModelRole::Bone, EModelRole::Eye, EModelRole::Dark })
+		{
+			CHECK(ModelTop(EDelveModel::RimeLurker, Role) - Sink < Floor, "buried lurker shows role %d above the floor (%.1f over)", (int)Role,
+				ModelTop(EDelveModel::RimeLurker, Role) - Sink - Floor);
+		}
+		const float Ice = ModelTop(EDelveModel::RimeLurker, EModelRole::Accent) - Sink - Floor;
+		CHECK(Ice > 15.f && Ice < 60.f, "buried lurker's ice stands %.1f cm above the floor", Ice);
+	}
+
+	// Prism Ward: down, a clear tell, up for a while, down again, repeating; never up most of the time.
+	CHECK(WardPhaseAt(-0.1f) == EWardPhase::Down, "ward before the first cycle");
+	CHECK(WardPhaseAt(0.f) == EWardPhase::Tell && WardPhaseAt(WardTell - 0.01f) == EWardPhase::Tell, "the tell opens the cycle");
+	CHECK(WardPhaseAt(WardTell + 0.01f) == EWardPhase::Up && WardPhaseAt(WardTell + WardSeconds - 0.01f) == EWardPhase::Up, "ward up after the tell");
+	CHECK(WardPhaseAt(WardTell + WardSeconds + 0.01f) == EWardPhase::Down, "ward drops");
+	CHECK(WardPhaseAt(WardEvery + 0.01f) == EWardPhase::Tell && WardPhaseAt(3.f * WardEvery + WardTell + 0.5f) == EWardPhase::Up, "ward repeats");
+	CHECK(WardTell >= 0.5f, "ward tell %.2f s is too short to read", WardTell);
+	CHECK(WardSeconds / WardEvery < 0.45f, "ward up %.0f%% of the time", 100.f * WardSeconds / WardEvery);
+	{
+		int32 Up = 0, Tell = 0;
+		for (int32 i = 0; i < 7000; ++i)
+		{
+			const EWardPhase Ph = WardPhaseAt(i * 0.01f);
+			Up += Ph == EWardPhase::Up; Tell += Ph == EWardPhase::Tell;
+		}
+		CHECK(std::abs(Up - 7000 * WardSeconds / WardEvery) < 30 && std::abs(Tell - 7000 * WardTell / WardEvery) < 30, "ward timeline (%d up, %d tell)", Up, Tell);
+	}
+	CHECK(DamageTakenMult(ENativeAbility::PrismWard, false, false, true) == WardDamageMult && WardDamageMult < 0.5f, "ward soaks blows");
+	CHECK(DamageTakenMult(ENativeAbility::PrismWard, false, false, false) == 1.f, "no ward: normal damage");
+	CHECK(ReflectShards >= 1 && ReflectCooldown > 0.f && ReflectDamageMult > 0.f, "reflection tuning");
+	CHECK(DamageTakenMult(ENativeAbility::None, true, true, true) == 1.f, "ordinary monsters ignore native rules");
+
+	// The parts the game hides and shows exist in the models.
+	CHECK(ModelHasPiece(EDelveModel::Slagback, "Shell"), "slagback model has no Shell piece");
+	CHECK(ModelHasPiece(EDelveModel::PrismWarden, "Ward"), "warden model has no Ward piece");
+	CHECK(ModelHasPiece(EDelveModel::Slagback, "Leg3") && ModelHasPiece(EDelveModel::RimeLurker, "Leg3"), "four-legged natives trot");
+	CHECK(!ModelHasPiece(EDelveModel::PrismWarden, "LegL"), "the warden floats");
+	// The shell covers the molten back: its top stands over the hide's.
+	CHECK(ModelTop(EDelveModel::Slagback, EModelRole::Trim) > ModelTop(EDelveModel::Slagback, EModelRole::Accent) + 2.f, "shell doesn't cover the molten back");
 }
 
 static void TestElements()
@@ -3450,6 +3597,7 @@ int main(int argc, char** argv)
 	Run("Wear", TestWear);
 	Run("Moves", TestMoves);
 	Run("Elements", TestElements);
+	Run("Native monsters", TestNatives);
 	Run("Trade", TestTrade);
 	Run("Icons", TestIcons);
 	Run("Weapon sounds", TestWeaponSounds);
