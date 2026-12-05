@@ -550,6 +550,8 @@ When an expedition ends, by portal or by death, a summary comes up in town:
 - **Settings:** settings survive a save, and saves from older versions still load.
 - **Save backups:** three slots in rotation, each overwriting the oldest; on restore the newest readable one wins and missing ones are skipped.
 - **Save versions:** an unversioned save from before versioning loads with every field intact and is brought up to the current version; every older version has an upgrade step; a save from a newer build still loads; damaged saves still fall back to a backup.
+- **Save round trip:** the real `SaveProfile` and `LoadProfile` (through stand-in save slots): gold, draughts, worn gear, the second weapon set, the pack's layout, the bank (jewellery properties too) and records all come back; the expedition's haul isn't saved; a damaged main save falls back to the backup and says so. Saves from before the second weapon set still load.
+- **Death during a fade:** killed while the screen fades for the stairs or the portal, you still wake up at the inn and lose the haul, and never go down a floor.
 - **Expedition stats:** renown halves on death.
 - **Pathfinding:** 24,000 routes in 2,000 random rooms with inward corners, pillars and props, for bodies 35-130 cm across:
   - Every route stays inside and keeps its distance from walls.
@@ -583,6 +585,8 @@ When an expedition ends, by portal or by death, a summary comes up in town:
 
 Bugs they've found (all fixed):
 - Items sold for less at each new tier than the top of the last one.
+- Every save was turned away on load (the gear list grew by the second weapon set, but loading still wanted the old length), so each launch started over with the starter kit and the next save overwrote the real profile.
+- Dying during the stairs or portal fade left you dead for good (on the next floor, or in town), and through the portal you kept the haul.
 - When shaped rooms moved into the game: curved walls that could pinch a room's opening, a bowed outside wall that clipped a neighbour, and rounded corners that left thin spikes in the room next door.
 
 `delve_tests --bosses PATH` writes every boss (and the monsters they summon) as JSON straight from `EnemyCatalog`, for the boss balance sim (`Tools/BalanceSim/data/bosses.json`).

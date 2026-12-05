@@ -599,6 +599,13 @@ void ADungeonGameMode::RequestAdvanceFloor()
 void ADungeonGameMode::AdvanceFloor()
 {
 	bTransitionPending = false;
+	// Killed while the screen faded (a burn or a bleed still ticking): that's a death, not a descent. The
+	// death timer gave way to this transition, so nothing else would bring you home.
+	if (const ADungeonCharacter* Player = GetPlayer(); Player && Player->IsDead())
+	{
+		ReturnToTown(true);
+		return;
+	}
 	++Floor;
 	++CurrentRun.FloorsDescended;
 	BuildFloor();
@@ -619,7 +626,9 @@ void ADungeonGameMode::RequestReturnToTown()
 void ADungeonGameMode::ReturnToTownSafe()
 {
 	bTransitionPending = false;
-	ReturnToTown(false);
+	// Killed on the way through the portal still counts as a death (the haul is lost, and you wake up).
+	const ADungeonCharacter* Player = GetPlayer();
+	ReturnToTown(Player && Player->IsDead());
 }
 
 void ADungeonGameMode::HandlePlayerDeath()
@@ -739,7 +748,7 @@ bool ADungeonGameMode::LoadProfile(ADungeonCharacter* Player)
 		}
 		UDelveSaveGame* Loaded = Cast<UDelveSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
 		// Older formats are migrated, not wiped; the upgrade comes first, as it may change the gear layout.
-		return Loaded && Loaded->UpgradeToCurrent() && Loaded->Equipped.Num() == Dungeon::NumGearSlots ? Loaded : nullptr;
+		return Loaded && Loaded->UpgradeToCurrent() && Loaded->HasReadableGear() ? Loaded : nullptr;
 	};
 	UDelveSaveGame* Save = Read(UDelveSaveGame::SlotName);
 	if (!Save)

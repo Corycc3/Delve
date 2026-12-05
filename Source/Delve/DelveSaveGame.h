@@ -23,6 +23,12 @@ public:
 	/** Of the backups found (their save times, 0 = missing or unreadable), the newest; INDEX_NONE if none. */
 	static int32 NewestBackup(const TArray<int64>& SavedAt);
 
+	/** Gear cells after the worn slots: the second weapon set (main hand, off hand). */
+	static constexpr int32 SecondSetCells = 2;
+	/** Is the gear list one a profile can be loaded from? The worn slots then the second weapon set, or
+	 *  (saves from before the second set) just the worn slots. */
+	bool HasReadableGear() const;
+
 	/** The format this build writes. To change the format, add a field (or change one), bump this, and add
 	 *  the step from the old version to UpgradeToCurrent. Don't rename SlotName: that orphans every save. */
 	static constexpr int32 CurrentVersion = 1;

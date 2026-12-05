@@ -615,8 +615,11 @@ public:
 };
 class ACharacter : public APawn {
 public:
-	UCapsuleComponent* GetCapsuleComponent() const { return nullptr; }
-	UCharacterMovementComponent* GetCharacterMovement() const { return nullptr; }
+	// Real (if inert) components, so a character can be built and driven in the tests.
+	UCapsuleComponent* GetCapsuleComponent() const { return &MockCapsule; }
+	UCharacterMovementComponent* GetCharacterMovement() const { return &MockMovement; }
+	mutable UCapsuleComponent MockCapsule;
+	mutable UCharacterMovementComponent MockMovement;
 	void Jump() {}
 	void LaunchCharacter(const FVector&, bool, bool) {}
 };
@@ -714,7 +717,8 @@ public:
 	float GetRealTimeSeconds() const { return 0; }
 	float GetDeltaSeconds() const { return 0; }
 	bool IsPaused() const { return false; }
-	template<class T> T* GetAuthGameMode() const { return nullptr; }
+	template<class T> T* GetAuthGameMode() const { return dynamic_cast<T*>(MockGameMode); }
+	static inline AGameModeBase* MockGameMode = nullptr;   // tests that need one set it
 };
 inline UWorld* UObject::GetWorld() const { static UWorld World; return &World; }
 template<class T> class TActorIterator {
@@ -755,12 +759,17 @@ public:
 	static UAudioComponent* CreateSound2D(const UObject*, USoundBase*, float = 1.f, float = 1.f, float = 0.f, USoundConcurrency* = nullptr, bool = false, bool = true) { return nullptr; }
 	static bool IsGamePaused(const UObject*) { return false; }
 	static bool SetGamePaused(const UObject*, bool) { return true; }
-	static APawn* GetPlayerPawn(const UObject*, int32) { return nullptr; }
-	static bool DoesSaveGameExist(const FString&, int32) { return false; }
-	static USaveGame* LoadGameFromSlot(const FString&, int32) { return nullptr; }
-	static USaveGame* CreateSaveGameObject(UClass*) { return nullptr; }
-	static bool SaveGameToSlot(USaveGame*, const FString&, int32) { return true; }
-	static void AsyncSaveGameToSlot(USaveGame*, const FString&, int32) {}
+	static APawn* GetPlayerPawn(const UObject*, int32) { return MockPlayerPawn; }
+	// Save slots: none until a test opts in by setting MockNewSave (StaticClass() is null in the mock, so the
+	// test says what CreateSaveGameObject makes). Saved objects are kept as they are, like a disk that never fails.
+	static bool DoesSaveGameExist(const FString& Slot, int32) { return MockSlots().count(Slot.S) > 0; }
+	static USaveGame* LoadGameFromSlot(const FString& Slot, int32) { auto It = MockSlots().find(Slot.S); return It == MockSlots().end() ? nullptr : It->second; }
+	static USaveGame* CreateSaveGameObject(UClass*) { return MockNewSave ? MockNewSave() : nullptr; }
+	static bool SaveGameToSlot(USaveGame* Save, const FString& Slot, int32) { if (MockNewSave && Save) MockSlots()[Slot.S] = Save; return true; }
+	static void AsyncSaveGameToSlot(USaveGame* Save, const FString& Slot, int32 User) { SaveGameToSlot(Save, Slot, User); }
+	static inline APawn* MockPlayerPawn = nullptr;
+	static inline std::function<USaveGame*()> MockNewSave;
+	static std::map<std::string, USaveGame*>& MockSlots() { static std::map<std::string, USaveGame*> Slots; return Slots; }
 };
 // AActor::FinishSpawning lives on AActor in UE
 
