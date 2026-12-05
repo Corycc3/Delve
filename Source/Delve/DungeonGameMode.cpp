@@ -5,6 +5,7 @@
 #include "DelveTrade.h"
 #include "DungeonRoom.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/PostProcessVolume.h"
 #include "Components/ExponentialHeightFogComponent.h"
