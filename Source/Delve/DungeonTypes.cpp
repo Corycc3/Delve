@@ -279,22 +279,22 @@ namespace Dungeon
 		return PropertyInfo(Property.Type).Suffix;
 	}
 
-	void RollProperties(FItemData& Item)
+	namespace
 	{
-		Item.Properties.Reset();
-		const int32 Tier = TierOf(Item.Level);
-		int32 Count = 1;
-		if (Tier >= 4 && FMath::FRand() < 0.25f) ++Count;
-		if (Tier >= 8 && FMath::FRand() < 0.10f) ++Count;
-
-		for (int32 n = 0; n < Count; ++n)
+		/** One property for Item, none of the types on its other lines (SkipLine: the line being replaced, or INDEX_NONE). */
+		bool RollOneProperty(const FItemData& Item, int32 SkipLine, FItemProperty& Out)
 		{
 			float Total = 0.f;
 			float Weights[NumPropertyTypes] = {};
 			for (int32 t = 1; t < NumPropertyTypes; ++t)
 			{
 				const EItemProperty Type = static_cast<EItemProperty>(t);
-				if (Item.HasProperty(Type))
+				bool bTaken = false;
+				for (int32 l = 0; l < Item.Properties.Num(); ++l)
+				{
+					bTaken |= l != SkipLine && Item.Properties[l].Type == Type;
+				}
+				if (bTaken)
 				{
 					continue; // no duplicates on one item
 				}
@@ -308,19 +308,52 @@ namespace Dungeon
 				Roll -= Weights[t];
 				if (Roll <= 0.f && Weights[t] > 0.f)
 				{
-					FItemProperty Property;
-					Property.Type = static_cast<EItemProperty>(t);
-					Property.Roll = FMath::RandRange(0, 100);
-					if (Property.Type == EItemProperty::ElementalDamage)
+					Out = FItemProperty();
+					Out.Type = static_cast<EItemProperty>(t);
+					Out.Roll = FMath::RandRange(0, 100);
+					if (Out.Type == EItemProperty::ElementalDamage)
 					{
 						static const EEnchant Elements[6] = { EEnchant::Fire, EEnchant::Ice, EEnchant::Lightning, EEnchant::Light, EEnchant::Poison, EEnchant::Bloody };
-						Property.Element = Elements[FMath::RandRange(0, 5)];
+						Out.Element = Elements[FMath::RandRange(0, 5)];
 					}
-					Item.Properties.Add(Property);
-					break;
+					return true;
 				}
 			}
+			return false;
 		}
+	}
+
+	void RollProperties(FItemData& Item)
+	{
+		Item.Properties.Reset();
+		const int32 Tier = TierOf(Item.Level);
+		int32 Count = 1;
+		if (Tier >= 4 && FMath::FRand() < 0.25f) ++Count;
+		if (Tier >= 8 && FMath::FRand() < 0.10f) ++Count;
+
+		for (int32 n = 0; n < Count; ++n)
+		{
+			FItemProperty Property;
+			if (RollOneProperty(Item, INDEX_NONE, Property))
+			{
+				Item.Properties.Add(Property);
+			}
+		}
+	}
+
+	bool RerollProperty(FItemData& Item, int32 Line)
+	{
+		if (!IsJewellery(Item.Type) || !Item.Properties.IsValidIndex(Line))
+		{
+			return false;
+		}
+		FItemProperty Property;
+		if (!RollOneProperty(Item, Line, Property))
+		{
+			return false;
+		}
+		Item.Properties[Line] = Property;
+		return true;
 	}
 
 	FLinearColor ItemAccentColor(const FItemData& Item)

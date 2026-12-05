@@ -113,6 +113,7 @@ void ADungeonCharacter::GiveStarterKit()
 	{
 		Item = FItemData();
 	}
+	BenchPieces = HaulPieces = FloorPieces = 0;   // a fresh profile: the enchanter's tools are all still below
 	// Wood 1 everything you'd walk out of the house with.
 	Equipped[static_cast<int32>(EGearSlot::MainHand)] = Dungeon::MakeItem(EItemType::Longsword, 0, 0.f);
 	Equipped[static_cast<int32>(EGearSlot::OffHand)] = Dungeon::MakeItem(EItemType::SmallShield, 0, 0.f);
@@ -179,6 +180,8 @@ void ADungeonCharacter::OnEnterDungeon()
 	bInTown = false;
 	Keys.Reset();
 	HaulGold = 0;
+	HaulPieces = 0;
+	FloorPieces = 0;
 	Blessing = EBlessing::None;
 	CloseMenu();
 	AddMessage(TEXT("The stairwell twists shut behind you. The dungeon has changed again."), FLinearColor(0.7f, 0.85f, 1.f));
@@ -187,6 +190,7 @@ void ADungeonCharacter::OnEnterDungeon()
 void ADungeonCharacter::OnNewFloor(int32 Floor)
 {
 	Keys.Reset();        // keys never leave their floor
+	FloorPieces = 0;     // a tool left lying on the last floor can turn up again
 	Blessing = EBlessing::None;
 	if (Floor > 1)
 	{
@@ -232,6 +236,9 @@ void ADungeonCharacter::ArriveInTown(bool bDied, bool bFirstArrival)
 		}
 		const int32 LostGold = HaulGold;
 		HaulGold = 0;
+		const int32 LostPieces = DelveEnchanter::Count(HaulPieces);
+		HaulPieces = 0;
+		FloorPieces = 0;
 		bDead = false;
 		bStaggered = bRolling = bAttacking = false;
 		GetCharacterMovement()->SetMovementMode(MOVE_Walking);
@@ -240,6 +247,11 @@ void ADungeonCharacter::ArriveInTown(bool bDied, bool bFirstArrival)
 		if (HaulItems > 0 || LostGold > 0)
 		{
 			AddMessage(FString::Printf(TEXT("The dungeon kept your haul: %d items and %d gold."), HaulItems, LostGold), FLinearColor(1.f, 0.4f, 0.4f));
+		}
+		if (LostPieces > 0)
+		{
+			AddMessage(LostPieces == 1 ? FString(TEXT("The enchanter's tool you carried is lost below. It may turn up again."))
+				: FString::Printf(TEXT("The %d enchanter's tools you carried are lost below. They may turn up again."), LostPieces), FLinearColor(1.f, 0.4f, 0.4f));
 		}
 	}
 	else if (!bFirstArrival)
@@ -251,6 +263,17 @@ void ADungeonCharacter::ArriveInTown(bool bDied, bool bFirstArrival)
 		AddMessage(FString::Printf(TEXT("Home to Lanternrest with %d items and %d gold."), HaulItems, HaulGold), FLinearColor(1.f, 0.85f, 0.4f));
 		Gold += HaulGold;
 		HaulGold = 0;
+		if (HaulPieces != 0)
+		{
+			const bool bWasWhole = DelveEnchanter::IsComplete(BenchPieces);
+			BenchPieces |= HaulPieces;
+			HaulPieces = 0;
+			AddMessage(DelveEnchanter::IsComplete(BenchPieces) && !bWasWhole
+				? FString(TEXT("The last of the enchanter's tools is home, and the old bench wakes."))
+				: FString::Printf(TEXT("The enchanter's bench has %d of its %d tools."), DelveEnchanter::Count(BenchPieces), DelveEnchanter::NumPieces),
+				FLinearColor(0.75f, 0.6f, 1.f));
+		}
+		FloorPieces = 0;
 	}
 	else
 	{

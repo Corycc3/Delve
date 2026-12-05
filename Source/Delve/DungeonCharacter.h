@@ -8,6 +8,7 @@
 #include "DelveMoves.h"
 #include "DelveElements.h"
 #include "DelveLockOn.h"
+#include "DelveEnchanter.h"
 #include "DungeonCharacter.generated.h"
 
 class USpringArmComponent;
@@ -155,6 +156,38 @@ public:
 	/** Gold for tempering this, or INDEX_NONE if Hadda can't take it further yet. */
 	int32 GetTemperCost(const FItemData& Item) const;
 
+	// ---- The Enchanter's Bench (DungeonCharacterEnchanter.cpp) ----------------------------
+	/** Its eight tools: those brought home (saved), and those carried as haul (lost if you fall). Bit N = piece N. */
+	int32 GetBenchPieces() const { return BenchPieces; }
+	int32 GetHaulPieces() const { return HaulPieces; }
+	void SetBenchPieces(int32 Mask) { BenchPieces = Mask & DelveEnchanter::AllPieces; }
+	/** Pieces you have, carry, or that already lie somewhere on this floor: a drop never brings one of these. */
+	int32 GetPiecesAccountedFor() const { return BenchPieces | HaulPieces | FloorPieces; }
+	/** A piece has been dropped on this floor (so no second copy turns up before you pick it up). */
+	void NoteFloorPiece(int32 Piece);
+	/** Picks up a piece: haul until you bring it home. */
+	bool CollectBenchPiece(int32 Piece);
+	/** The bench screen: 0 = reroll a property, 1 = move an enchantment. */
+	int32 GetBenchMode() const { return BenchMode; }
+	/** Which property line of the selected jewellery the reroll acts on. */
+	int32 GetBenchLine() const { return BenchLine; }
+	/** The item an enchantment is being moved from (null if none is chosen yet). */
+	const FItemData* GetBenchDonor() const;
+	int32 GetBenchDonorPanel() const { return BenchDonorPanel; }
+	int32 GetBenchDonorCell() const { return BenchDonorCell; }
+	/** The cell under the anvil's (and bench's) cursor: a gear slot (panel 0), pack index (1) or second-set index (2). */
+	int32 ForgeCursorCell() const;
+	/** The bench works on the same cells as the anvil: worn gear (panel 0), pack (1), second set (2). */
+	const FItemData* GetBenchSelection() const { return GetForgeSelection(); }
+	/** Rerolls a line of a piece of jewellery for gold; false if it can't (and says why). */
+	bool BenchReroll(int32 Panel, int32 Cell, int32 Line);
+	/** Lifts the selected item's enchantment, ready to move. */
+	bool BenchChooseDonor(int32 Panel, int32 Cell);
+	/** Binds the chosen donor's enchantment onto the item in this cell, for gold; the donor crumbles. */
+	bool BenchBind(int32 Panel, int32 Cell);
+	/** Checks a move from the chosen donor onto the item in this cell. */
+	DelveEnchanter::EMoveCheck CheckBenchMove(int32 Panel, int32 Cell) const;
+
 	// ---- Bank screen ---------------------------------------------------------------------
 	/** 0 = pack grid, 1 = bank grid. */
 	int32 GetBankPanel() const { return BankPanel; }
@@ -286,6 +319,12 @@ private:
 	void HandleBankInput(APlayerController* PC);
 	void HandleShopInput(APlayerController* PC);
 	void HandleForgeInput(APlayerController* PC);
+	void HandleBenchInput(APlayerController* PC);
+	/** The item in a cell of the anvil's or bench's panels, or null. */
+	FItemData* ItemInCell(int32 Panel, int32 Cell);
+	const FItemData* ItemInCell(int32 Panel, int32 Cell) const;
+	/** After a change to worn gear: stats, the pack's size and the look (as tempering does). */
+	void WornGearChanged();
 	void MoveShopCursor(int32 DX, int32 DY);
 	void MoveForgeCursor(int32 DX, int32 DY);
 	FItemData* GetForgeSelectionMutable();
@@ -446,6 +485,15 @@ private:
 
 	UPROPERTY(VisibleInstanceOnly, Category = "Dungeon")
 	int32 HaulGold = 0;
+
+	/** The Enchanter's Bench: tools brought home, tools carried, and tools dropped on this floor and not yet picked up. */
+	int32 BenchPieces = 0;
+	int32 HaulPieces = 0;
+	int32 FloorPieces = 0;
+	int32 BenchMode = 0;
+	int32 BenchLine = 0;
+	int32 BenchDonorPanel = INDEX_NONE;
+	int32 BenchDonorCell = INDEX_NONE;
 
 	UPROPERTY(VisibleInstanceOnly, Category = "Dungeon")
 	int32 Draughts = 2;

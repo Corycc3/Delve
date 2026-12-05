@@ -42,6 +42,7 @@ bool ADungeonInteractable::ShowsLabel() const
 	case EInteractKind::Portal:
 	case EInteractKind::Shrine:
 	case EInteractKind::Trader:
+	case EInteractKind::Enchanter:
 		return true;
 	default:
 		return false; // chests, and every secret, stay unlabelled
@@ -597,6 +598,9 @@ FString ADungeonInteractable::GetPrompt(const ADungeonCharacter* Player) const
 	case EInteractKind::Trader:      return TEXT("[E]  Trade with the wanderer");
 	case EInteractKind::Blacksmith:  return TEXT("[E]  Talk to Smith Hadda");
 	case EInteractKind::Banker:      return TEXT("[E]  Open your strongbox with Banker Ilse");
+	case EInteractKind::Enchanter:
+		return Player && DelveEnchanter::IsComplete(Player->GetBenchPieces()) ? FString(TEXT("[E]  Work at the Enchanter's Bench"))
+			: FString::Printf(TEXT("[E]  Look over the old bench  (%d of %d tools)"), Player ? DelveEnchanter::Count(Player->GetBenchPieces()) : 0, DelveEnchanter::NumPieces);
 	case EInteractKind::DungeonGate: return TEXT("[E]  Approach the Shifting Dungeon");
 	case EInteractKind::LootPile:
 		if (bUsed) return FString();
@@ -638,6 +642,19 @@ void ADungeonInteractable::Interact(ADungeonCharacter* Player)
 	case EInteractKind::Blacksmith:  Player->OpenMenu(EDelveMenu::Blacksmith); break;
 	case EInteractKind::Banker:      Player->OpenMenu(EDelveMenu::Bank); break;
 	case EInteractKind::DungeonGate: Player->OpenMenu(EDelveMenu::Gate); break;
+
+	case EInteractKind::Enchanter:
+		if (DelveEnchanter::IsComplete(Player->GetBenchPieces()))
+		{
+			Player->OpenMenu(EDelveMenu::Enchanter);
+		}
+		else
+		{
+			const int32 Missing = DelveEnchanter::NumPieces - DelveEnchanter::Count(Player->GetBenchPieces());
+			Player->AddMessage(FString::Printf(TEXT("An enchanter's bench, long cold. Its tools were lost below: %d of %d are still missing."), Missing, DelveEnchanter::NumPieces),
+				FLinearColor(0.75f, 0.6f, 1.f));
+		}
+		break;
 
 	case EInteractKind::LootPile:
 		if (!bUsed)
