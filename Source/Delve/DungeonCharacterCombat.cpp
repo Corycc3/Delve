@@ -3,6 +3,7 @@
 #include "DungeonCharacterShared.h"
 #include "DelveTrade.h"
 #include "Kismet/GameplayStatics.h"
+#include "Camera/CameraComponent.h"
 #include "DungeonRoom.h"
 #include "DungeonDoor.h"
 #include "DungeonEnemy.h"
@@ -475,6 +476,39 @@ void ADungeonCharacter::ApplyElement(EElement Element, float Damage, float Now, 
 	default:
 		break;
 	}
+}
+
+float ADungeonCharacter::ApplyDrain(float Amount, AActor* By)
+{
+	if (bDead || bInTown || bDebugGod || Amount <= 0.f)
+	{
+		return 0.f;
+	}
+	const float Taken = FMath::Min(Amount, Health);
+	Health -= Taken;
+	if (FRunStats* RunStats = Delve::ActiveRun(this))
+	{
+		RunStats->DamageTaken += Taken;
+	}
+	if (Health <= 0.f)
+	{
+		Health = 0.f;
+		LastHurtBy = DescribeAttacker(By);
+		Die();
+	}
+	return Taken;
+}
+
+void ADungeonCharacter::GetView(FVector& OutLocation, FVector& OutForward) const
+{
+	if (Camera)
+	{
+		OutLocation = Camera->GetComponentLocation();
+		OutForward = Camera->GetForwardVector();
+		return;
+	}
+	OutLocation = GetActorLocation();
+	OutForward = GetActorForwardVector();
 }
 
 bool ADungeonCharacter::ReceiveAttack(float Damage, AActor* Attacker, const FVector& Origin, EElement Element)

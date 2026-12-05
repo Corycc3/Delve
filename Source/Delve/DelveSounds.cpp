@@ -1507,6 +1507,118 @@ namespace DelveSounds
 			B.Finish(0.5f);
 			return B.ToPCM();
 		}
+		case EAmbience::Engine:
+		{
+			// The machine: a low thrum, pistons sighing on a slow beat, gears ticking, far-off clanks and arcs.
+			FBuffer B(24.f, 1101, true);
+			B.Tone(0.f, 24.f, 55.f, 55.f, 0.10f, EWave::Saw, 1.f, 0.f);
+			B.Tone(0.f, 24.f, 110.5f, 110.5f, 0.05f, EWave::Triangle, 1.f, 0.f);
+			B.Noise(0.f, 25.f, 0.25f, 70.f, 90.f, 0, 0.3f, 1.f, 0.f, true);
+			for (int32 i = 0; i < 12; ++i)
+			{
+				B.Noise(i * 2.f, 0.9f, 0.16f, 1800.f, 900.f, 1, 0.3f, 0.15f, 3.f);         // a piston venting
+				B.Drum(i * 2.f + 1.f, 60.f, 0.25f, 9.f, 0.05f, 600.f);                    // and thumping home
+			}
+			for (int32 i = 0; i < 96; ++i)
+			{
+				B.Tone(i * 0.25f, 0.02f, i % 2 ? 2100.f : 2700.f, 2000.f, 0.025f, EWave::Sine, 0.0005f, 150.f);
+			}
+			for (const float T : { 3.3f, 11.7f, 18.2f })
+			{
+				B.Bell(T, 310.f, 0.08f, 5.f, { 1.f, 2.4f, 3.9f, 6.1f });                  // iron clank
+			}
+			for (const float T : { 7.4f, 20.5f })
+			{
+				for (int32 c = 0; c < 18; ++c) B.Noise(T + c * 0.018f, 0.015f, 0.12f, 6000.f, 5000.f, 1, 0.3f, 0.0005f, 100.f);   // an arc crackling
+			}
+			B.Echo(0.3f, 0.35f, 0.3f);
+			B.Finish(0.45f);
+			return B.ToPCM();
+		}
+		case EAmbience::Gloam:
+		{
+			// Almost nothing: a dark hush, a breath close by, whispers you can't make out.
+			FBuffer B(30.f, 1103, true);
+			B.Noise(0.f, 31.f, 0.22f, 50.f, 60.f, 0, 0.3f, 1.f, 0.f, true);
+			for (const float T : { 4.f, 17.f, 25.f })
+			{
+				B.Noise(T, 2.2f, 0.06f, 700.f, 500.f, 1, 0.2f, 0.9f, 1.4f);                   // a slow breath in...
+				B.Noise(T + 2.3f, 2.6f, 0.05f, 500.f, 380.f, 1, 0.2f, 0.4f, 1.2f);            // ...and out
+			}
+			for (const float T : { 9.f, 9.6f, 10.1f, 21.f, 21.4f })
+			{
+				B.Voice(T, 0.35f, 180.f, 150.f, 0.035f, 2400.f, 3400.f, 1.f, 0.f);         // a whisper
+			}
+			B.Echo(0.55f, 0.5f, 0.45f);
+			B.Finish(0.35f);
+			return B.ToPCM();
+		}
+		case EAmbience::Court:
+		{
+			// Still air in a stone hall, grit trickling from the statues, stone grinding somewhere behind you.
+			FBuffer B(26.f, 1105, true);
+			B.Noise(0.f, 27.f, 0.18f, 160.f, 200.f, 0, 0.3f, 1.f, 0.f, true);
+			B.Noise(0.f, 27.f, 0.03f, 1500.f, 1800.f, 1, 0.6f, 1.f, 0.f);
+			for (int32 i = 0; i < 7; ++i)
+			{
+				const float T = 26.f * FMath::Abs(B.Rand());
+				for (int32 c = 0; c < 24; ++c) B.Noise(T + c * 0.04f + 0.02f * B.Rand(), 0.01f, 0.07f * (1.f - c / 24.f), 5000.f, 4000.f, 1, 0.5f, 0.0005f, 150.f);   // grit trickling
+			}
+			for (const float T : { 6.f, 19.f })
+			{
+				B.Voice(T, 1.6f, 45.f, 38.f, 0.12f, 250.f, 600.f, 1.f);                       // stone grinding
+			}
+			B.Bell(13.f, 420.f, 0.03f, 1.2f, { 1.f, 2.f, 2.97f });                        // a fountain's last drip rings out
+			B.Echo(0.5f, 0.5f, 0.45f);
+			B.Finish(0.4f);
+			return B.ToPCM();
+		}
+		case EAmbience::Heartstone:
+		{
+			// The heart of the dungeon: a slow heartbeat through the rock, wet creaks, something seeping.
+			FBuffer B(24.f, 1107, true);
+			B.Noise(0.f, 25.f, 0.3f, 60.f, 75.f, 0, 0.3f, 1.f, 0.f, true);
+			for (int32 i = 0; i < 24; ++i)
+			{
+				B.Drum(i * 1.f, 42.f, 0.6f, 10.f, 0.02f, 300.f);
+				B.Drum(i * 1.f + 0.25f, 42.f, 0.4f, 10.f, 0.02f, 300.f);
+			}
+			for (const float T : { 3.5f, 13.2f, 19.f })
+			{
+				B.Voice(T, 1.1f, 70.f, 55.f, 0.07f, 320.f, 900.f, 0.8f);                      // flesh creaking
+			}
+			for (int32 i = 0; i < 14; ++i)
+			{
+				const float T = 24.f * FMath::Abs(B.Rand());
+				B.Tone(T, 0.12f, 120.f, 260.f, 0.08f, EWave::Sine, 0.02f, 18.f);             // a thick bubble
+			}
+			B.Echo(0.3f, 0.4f, 0.35f);
+			B.Finish(0.45f);
+			return B.ToPCM();
+		}
+		case EAmbience::Unmade:
+		{
+			// Wind blowing through nothing, a deep hum under it, and chimes ringing backwards.
+			FBuffer B(28.f, 1109, true);
+			B.Tone(0.f, 28.f, 41.f, 41.f, 0.06f, EWave::Sine, 2.f, 0.f);
+			for (int32 i = 0; i < 5; ++i)
+			{
+				const float T = i * 5.6f;
+				const float F = 700.f + 500.f * FMath::Abs(B.Rand());
+				B.Noise(T, 8.f, 0.18f, F * 1.6f, F, 1, 0.9f, 3.f, 0.4f);                      // a gust, whistling down
+			}
+			for (const float T : { 5.f, 12.5f, 16.f, 24.f })
+			{
+				FBuffer R(2.5f, 1110, false);
+				R.Bell(0.f, 1320.f + 330.f * FMath::Abs(B.Rand()), 0.1f, 1.8f, { 1.f, 2.f, 3.01f });
+				const int32 N = R.Num();
+				const int32 Base = static_cast<int32>(T * SampleRate);
+				for (int32 k = 0; k < N; ++k) B.Add(Base + k, R.Samples[N - 1 - k] * (k < N - 200 ? 1.f : (N - k) / 200.f));
+			}
+			B.Echo(0.6f, 0.5f, 0.45f);
+			B.Finish(0.4f);
+			return B.ToPCM();
+		}
 		case EAmbience::Crypt:
 		{
 			// Still, cold air; water dripping in the dark; now and then a moan from somewhere far off.
@@ -1855,8 +1967,9 @@ namespace DelveSounds
 	EAmbience AmbienceForTheme(int32 ThemeIndex)
 	{
 		static const EAmbience ByTheme[] = { EAmbience::Crypt, EAmbience::Fungal, EAmbience::Warrens, EAmbience::Forge, EAmbience::Frost,
-			EAmbience::Flooded, EAmbience::Ossuary, EAmbience::Crystal, EAmbience::Sanctum, EAmbience::Overgrown };
-		return ThemeIndex >= 0 && ThemeIndex < 10 ? ByTheme[ThemeIndex] : EAmbience::Cave;
+			EAmbience::Flooded, EAmbience::Ossuary, EAmbience::Crystal, EAmbience::Sanctum, EAmbience::Overgrown,
+			EAmbience::Engine, EAmbience::Gloam, EAmbience::Court, EAmbience::Heartstone, EAmbience::Unmade };
+		return ThemeIndex >= 0 && ThemeIndex < UE_ARRAY_COUNT(ByTheme) ? ByTheme[ThemeIndex] : EAmbience::Cave;
 	}
 
 	ESfx FootstepForTheme(int32 ThemeIndex)
@@ -1864,6 +1977,9 @@ namespace DelveSounds
 		switch (AmbienceForTheme(ThemeIndex))
 		{
 		case EAmbience::Flooded:   return ESfx::FootstepWet;
+		case EAmbience::Heartstone: return ESfx::FootstepWet;      // slick, living rock
+		case EAmbience::Engine:    return ESfx::FootstepHollow;    // iron deck plates
+		case EAmbience::Gloam:     return ESfx::FootstepGravel;    // ash and grit
 		case EAmbience::Fungal:
 		case EAmbience::Overgrown: return ESfx::FootstepSoft;
 		default:                   return ESfx::Footstep;

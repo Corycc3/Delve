@@ -12,6 +12,10 @@ namespace DelveThemeScoreData
 	constexpr int32 Phrygian[7] = { 0, 1, 3, 5, 7, 8, 10 };
 	constexpr int32 Lydian[7] = { 0, 2, 4, 6, 7, 9, 11 };
 	constexpr int32 Mixolydian[7] = { 0, 2, 4, 5, 7, 9, 10 };
+	constexpr int32 Locrian[7] = { 0, 1, 3, 5, 6, 8, 10 };
+	constexpr int32 HarmonicMinor[7] = { 0, 2, 3, 5, 7, 8, 11 };
+	constexpr int32 PhrygianDominant[7] = { 0, 1, 4, 5, 7, 8, 10 };
+	constexpr int32 LydianAugmented[7] = { 0, 2, 4, 6, 8, 9, 11 };
 
 	FStyle Make(const TCHAR* Name, float Tonic, const int32 (&Mode)[7], std::initializer_list<int32> Chords, float Bpm,
 		EVoice Lead, EVoice FightLead, EVoice Arp, int32 LeadShift, int32 Rhythm, uint32 Seed)
@@ -130,6 +134,46 @@ namespace DelveThemeScoreData
 			S.Gain = 1.04f;
 			All.Add(S);
 		}
+		{
+			// The engine halls: B-flat minor, driven. A busy lute over clockwork ticking and a buzzing drone.
+			FStyle S = Make(TEXT("Engine"), -11.f, Aeolian, { 0, 6, 5, 6, 0, 3, 4, 0, 5, 6, 4, 0 }, 88.f,
+				EVoice::Lute, EVoice::Recorder, EVoice::Piano, -2, 2, 1111);
+			S.Drone = 0.12f; S.bTick = true; S.bSkitter = true; S.FightDrums = 1;
+			S.Gain = 1.0f;
+			All.Add(S);
+		}
+		{
+			// The gloam: B locrian, the slowest and emptiest. Low harp, a dark drone, long silences.
+			FStyle S = Make(TEXT("Gloam"), -22.f, Locrian, { 0, 1, 0, 6, 0, 1, 4, 0, 3, 1, 6, 0 }, 52.f,
+				EVoice::Harp, EVoice::Piano, EVoice::Harp, 2, 3, 1212);
+			S.Drone = 0.12f; S.FightDrums = 3; S.RoomMix = 0.38f;
+			S.Gain = 1.25f;
+			All.Add(S);
+		}
+		{
+			// The petrified court: F harmonic minor, a stately court dance that halts mid-phrase.
+			FStyle S = Make(TEXT("Court"), -16.f, HarmonicMinor, { 0, 3, 4, 0, 5, 3, 4, 0, 5, 1, 4, 0 }, 58.f,
+				EVoice::Recorder, EVoice::Recorder, EVoice::Harp, 0, 4, 1313);
+			S.Drone = 0.06f; S.Bells = 0.1f;
+			S.Gain = 1.05f;
+			All.Add(S);
+		}
+		{
+			// The heartstone deep: C-sharp phrygian dominant over a heartbeat. Lute and low piano.
+			FStyle S = Make(TEXT("Heartstone"), -20.f, PhrygianDominant, { 0, 1, 0, 6, 0, 1, 6, 0, 5, 1, 6, 0 }, 60.f,
+				EVoice::Lute, EVoice::Recorder, EVoice::Piano, 0, 0, 1414);
+			S.Drone = 0.10f; S.bPulse = true; S.FightDrums = 1;
+			S.Gain = 1.0f;
+			All.Add(S);
+		}
+		{
+			// The unmade deep: E lydian augmented (nearly all whole tones). Bells and rippling harp, some of it backwards.
+			FStyle S = Make(TEXT("Unmade"), -17.f, LydianAugmented, { 0, 1, 0, 1, 5, 1, 0, 0, 2, 1, 5, 0 }, 64.f,
+				EVoice::Bells, EVoice::Harp, EVoice::Harp, 0, 0, 1515);
+			S.Drone = 0.04f; S.bHighDrone = true; S.bRipples = true; S.bReverse = true; S.Bells = 0.1f; S.FightDrums = 3;
+			S.Gain = 1.1f;
+			All.Add(S);
+		}
 		return All;
 	}
 
@@ -145,6 +189,7 @@ namespace DelveThemeScoreData
 	const FNoteSlot Rhythm1[] = { { 0.f, 1.5f }, { 1.5f, 0.5f }, { 2.f, 2.f } };
 	const FNoteSlot Rhythm2[] = { { 0.f, 0.5f }, { 0.5f, 0.5f }, { 1.f, 1.f }, { 2.f, 1.f }, { 3.f, 1.f } };
 	const FNoteSlot Rhythm3[] = { { 0.f, 2.f }, { 2.f, 1.f }, { 3.f, 1.f } };
+	const FNoteSlot Rhythm4[] = { { 0.f, 0.5f }, { 0.5f, 0.5f }, { 1.f, 1.f }, { 3.f, 1.f } };   // halts on beat three
 	// The fight tune over a chord's two bars of three: six eighths and a held note, or a skipping dance.
 	const FNoteSlot Fight0[] = { { 0.f, 0.5f }, { 0.5f, 0.5f }, { 1.f, 0.5f }, { 1.5f, 0.5f }, { 2.f, 0.5f }, { 2.5f, 0.5f }, { 3.f, 3.f } };
 	const FNoteSlot Fight1[] = { { 0.f, 1.f }, { 1.f, 0.5f }, { 1.5f, 0.5f }, { 2.f, 1.f }, { 3.f, 0.5f }, { 3.5f, 0.5f }, { 4.f, 2.f } };
@@ -164,6 +209,7 @@ namespace DelveThemeScoreData
 		case 1: return { Rhythm1, 3 };
 		case 2: return { Rhythm2, 5 };
 		case 3: return { Rhythm3, 3 };
+		case 4: return { Rhythm4, 4 };
 		default: return { Rhythm0, 3 };
 		}
 	}
@@ -315,6 +361,18 @@ namespace DelveThemeScoreData
 
 	void Anvil(FBuffer& B, float T, float Amp) { B.Bell(T, 1180.f, Amp, 4.f, { 1.f, 2.76f, 5.4f, 8.93f }); }
 
+	void ReversedBell(FBuffer& B, float End, float Freq, float Amp)
+	{
+		FBuffer R(2.f, 7u, false);
+		R.Bell(0.f, Freq, Amp, 2.2f, { 1.f, 2.f, 3.01f, 4.2f });
+		const int32 N = R.Num();
+		const int32 Base = static_cast<int32>(End * SampleRate) - N;
+		for (int32 k = 0; k < N; ++k)
+		{
+			B.Add(Base + k, R.Samples[N - 1 - k] * (k < N - 200 ? 1.f : (N - k) / 200.f));
+		}
+	}
+
 	void PlayTune(FBuffer& B, const FScore& Sc, bool bFight)
 	{
 		const FStyle& S = Sc.S;
@@ -402,6 +460,33 @@ namespace DelveThemeScoreData
 			if (S.Bells > 0.f && (i == 0 || i == 6))
 			{
 				B.Bell(T0, Note(S.Tonic - 12.f), S.Bells, 0.5f, { 1.f, 2.f, 2.4f, 3.01f, 4.2f });
+			}
+		}
+		for (int32 i = 0; i < 12; ++i)
+		{
+			const float T0 = i * Sc.Slot;
+			if (S.bTick)
+			{
+				for (int32 k = 0; k < 8; ++k)
+				{
+					const float F = k % 2 ? 1900.f : 2500.f;   // tick, tock
+					B.Tone(T0 + k * Sc.Beat * 0.5f, 0.03f, F, F, k % 4 == 0 ? 0.07f : 0.04f, EWave::Sine, 0.0005f, 120.f);
+					B.Noise(T0 + k * Sc.Beat * 0.5f, 0.03f, 0.03f, 4000.f, 3500.f, 1, 0.4f, 0.0005f, 140.f);
+				}
+			}
+			if (S.bPulse)
+			{
+				for (int32 k = 0; k < 4; ++k)
+				{
+					B.Drum(T0 + k * Sc.Beat, 50.f, 0.55f, 12.f);
+					B.Drum(T0 + k * Sc.Beat + 0.22f, 50.f, 0.38f, 12.f);
+				}
+			}
+			if (S.bReverse && i % 3 == 2)
+			{
+				float Tones[3];
+				Sc.Triad((i + 1) % 12, 1, Tones);
+				ReversedBell(B, T0 + Sc.Slot, Note(Tones[i % 3]), 0.16f);
 			}
 		}
 		Drone(B, Sc, S.Drone, TArray<float>());

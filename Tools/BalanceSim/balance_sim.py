@@ -175,6 +175,10 @@ REGULARS = {
     # Native monsters, health adjusted for their ability (DelveNatives): the slag shell halves damage
     # for much of the fight, the prism ward soaks the blows you can't hold back, a buried lurker gets hit first.
     "Slagback": (70 * 1.6, 13, 0.75, True), "Rime Lurker": (42 / 1.15, 12, 0.65, False), "Prism Warden": (40 * 1.25, 11, 0.9, False),
+    # Deep natives: arcs add shocks between a pair, the gloam can only be hurt near a flame, a watched
+    # stonewatch freezes (so it costs no extra), a latched leech drinks and heals, an echo blinks away when hit.
+    "Arc Sentry": (55, 12 * 1.25, 0.8, True), "Gloam Stalker": (48 * 1.4, 14, 0.6, False), "Stonewatch": (90, 18, 0.9, True),
+    "Vein Leech": (40 * 1.3, 8 * 1.5, 0.55, False), "Echo": (45 * 1.2, 15, 0.75, False),
 }
 # Themes and their spawn weights (BuildThemes).
 THEMES = [
@@ -188,7 +192,41 @@ THEMES = [
     {"Stone Golem": 1.5, "Wraith": 2, "Giant Spider": 2, "Imp": 2, "Slime": 1, "Prism Warden": 2},
     {"Cultist": 3, "Imp": 2, "Skeleton": 1.5, "Goblin Raider": 1},
     {"Giant Spider": 2, "Giant Rat": 2, "Mushroom Brute": 1.5, "Goblin Raider": 2},
+    # Deep themes (open from THEME_MIN_FLOOR, see EnemyCatalog::PickTheme)
+    {"Arc Sentry": 2.5, "Stone Golem": 2, "Skeleton Archer": 1.5, "Goblin Raider": 1.5, "Imp": 1, "Slime": 1},
+    {"Gloam Stalker": 2.5, "Wraith": 2.5, "Giant Spider": 2, "Skeleton": 1.5, "Cave Bat": 1},
+    {"Stonewatch": 2, "Stone Golem": 2, "Skeleton": 2, "Skeleton Archer": 1.5, "Cultist": 1},
+    {"Vein Leech": 3, "Slime": 2, "Zombie": 1.5, "Giant Spider": 1.5, "Mushroom Brute": 1, "Bog Corpse": 1},
+    {"Echo": 2.5, "Wraith": 2, "Imp": 1.5, "Stone Golem": 1.5, "Cultist": 1, "Giant Spider": 1},
 ]
+THEME_MIN_FLOOR = [1] * 10 + [25, 50, 75, 100, 150]
+DEEP_RAMP, DEEP_MAX_WEIGHT = 50, 3.0
+
+
+def theme_weight(t, floor):
+    """EnemyCatalog::ThemeWeight."""
+    m = THEME_MIN_FLOOR[t]
+    if floor < m:
+        return 0.0
+    return 1.0 if m <= 1 else min(DEEP_MAX_WEIGHT, 1.0 + (floor - m) / DEEP_RAMP)
+
+
+def pick_theme(floor, avoid, u):
+    """EnemyCatalog::PickTheme: a deep theme always shows on its first floor; never last floor's theme."""
+    for t, m in enumerate(THEME_MIN_FLOOR):
+        if m > 1 and m == floor and t != avoid:
+            return t
+    ws = [0.0 if t == avoid else theme_weight(t, floor) for t in range(len(THEMES))]
+    roll = min(u, 0.99999) * sum(ws)
+    last = 0
+    for t, w in enumerate(ws):
+        if w <= 0:
+            continue
+        last = t
+        if roll < w:
+            return t
+        roll -= w
+    return last
 BOSS_HEALTH = 900 * 1.08      # average archetype x variant health multiplier
 BOSS_DAMAGE = 20 * 1.03
 
@@ -403,13 +441,15 @@ class Adventurer:
         hp = self.stats["max_health"]
         haul, haul_gold = [], 0
         log = {"floors": 0, "died": False, "death_floor": None, "kills": 0, "bosses": 0, "caught_up": None}
+        theme_index = -1
         old_deepest = self.deepest
         first_return = self.new_record
         log["first_return"] = first_return
         while True:
             if floor == old_deepest and old_deepest >= 5 and log["caught_up"] is None:
                 log["caught_up"] = self.caught_up(old_deepest)
-            theme = rng.choice(THEMES)
+            theme_index = pick_theme(floor, theme_index, rng.random())
+            theme = THEMES[theme_index]
             names, weights = list(theme), list(theme.values())
             fights = int((rng.randint(21, 31) - 4) * 0.75)            # rooms you actually clear
             rooms = [("fight", rng.randint(1, 11)) for _ in range(fights)] + [("treasure", 5), ("boss", 12)]

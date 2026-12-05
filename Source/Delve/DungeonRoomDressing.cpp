@@ -61,6 +61,7 @@ void ADungeonRoom::AddProp(const DelveProps::FProp& Prop, const FVector& Spot, f
 			break;
 		}
 		AddLight(DelveProps::PlacePoint(L.Location, Spot, Yaw), L.Color, L.Candelas, L.Radius, Prop.Kind == DelveProps::EKind::Brazier);
+		FlameSpots.Add(DelveProps::PlacePoint(L.Location, Spot, Yaw));
 		++PropLights;
 	}
 	PropNames.Add(DelveProps::Name(Prop.Kind));
@@ -112,7 +113,7 @@ void ADungeonRoom::DressRoom()
 	// Pilasters: dressed stone piers along the walls, every few metres, framing the room.
 	// (Set pieces that line their walls with shelves or racks do without: the furniture takes their place.)
 	const bool bLinedWalls = SetPiece == ESetPiece::Library || SetPiece == ESetPiece::Armoury || SetPiece == ESetPiece::Storeroom
-		|| SetPiece == ESetPiece::BoneVault || SetPiece == ESetPiece::ForgeHall;
+		|| SetPiece == ESetPiece::BoneVault || SetPiece == ESetPiece::ForgeHall || SetPiece == ESetPiece::EngineRoom || SetPiece == ESetPiece::MirrorHall;
 	if (HasMasonry(Theme.Name) && RoomType != ERoomType::Hidden && !bLinedWalls)
 	{
 		FDelveNav Test = Nav;
@@ -424,13 +425,44 @@ void ADungeonRoom::DressRoom()
 			Some(EKind::Chains, 3);
 			Some(EKind::Barrels, 2);
 			break;
+		case ESetPiece::EngineRoom:
+			LineWalls(EKind::Gearwork, 6);
+			LineWalls(EKind::Piston, 4);
+			Some(EKind::Coil, 2);
+			Some(EKind::Pipes, 3);
+			Some(EKind::Scrap, 2);
+			break;
+		case ESetPiece::MirrorHall:
+			LineWalls(EKind::Mirror, 10);
+			Some(EKind::Candles, 4);
+			Some(EKind::Basalt, 2);
+			Some(EKind::Ash, 2);
+			break;
+		case ESetPiece::ThroneRoom:
+			AtEnd(EKind::Throne);
+			Rows(EKind::Statue, Lengthwise + 1, 320.f, 300.f, -100.f, AlongYaw, true);
+			Some(EKind::Urn, 2);
+			Some(EKind::Candles, 2);
+			break;
+		case ESetPiece::HeartChamber:
+			Some(EKind::HeartMass, 3);
+			Some(EKind::Veins, 4);
+			Some(EKind::Puddle, 4);
+			Some(EKind::Stalagmites, 2);
+			break;
+		case ESetPiece::BrokenStair:
+			Some(EKind::FloatingStones, 6);
+			LineWalls(EKind::BrokenArch, 3);
+			Some(EKind::Rubble, 5);
+			break;
 		default:
 			break;
 		}
 		FloorMinFromHeart = 350.f;
 	}
 
-	auto CapOf = [](EKind Kind) { return (Kind == EKind::Candles || Kind == EKind::Rubble || Kind == EKind::Puddle || Kind == EKind::Roots || Kind == EKind::Crystals || Kind == EKind::Mushrooms) ? 3 : 2; };
+	auto CapOf = [](EKind Kind) { return (Kind == EKind::Candles || Kind == EKind::Rubble || Kind == EKind::Puddle || Kind == EKind::Roots || Kind == EKind::Crystals || Kind == EKind::Mushrooms
+		|| Kind == EKind::Veins || Kind == EKind::Basalt || Kind == EKind::FloatingStones) ? 3 : 2; };
 
 	TMap<int32, int32> Counts;
 	int32 Placed = 0;
@@ -509,7 +541,7 @@ void ADungeonRoom::DressRoom()
 	};
 	if (Secret != ESecretKind::RunePlates)
 	{
-		if (SetPiece == ESetPiece::Chapel || SetPiece == ESetPiece::Library)
+		if (SetPiece == ESetPiece::Chapel || SetPiece == ESetPiece::Library || SetPiece == ESetPiece::ThroneRoom)
 		{
 			// Down the middle of the room's length through its heart (where the pews and tables are lined up).
 			FVector2D Centre(0.0, 0.0);
@@ -522,7 +554,7 @@ void ADungeonRoom::DressRoom()
 					Span = Run.Value - Run.Key;
 				}
 			}
-			const float Width = SetPiece == ESetPiece::Chapel ? 120.f : 200.f;
+			const float Width = SetPiece == ESetPiece::Chapel ? 120.f : SetPiece == ESetPiece::ThroneRoom ? 160.f : 200.f;
 			for (float L = FMath::Clamp(static_cast<float>(Span) * 0.6f, 300.f, 1400.f); L >= 300.f && !LayRug(Centre, L, Width, DelveRoomGeo::YawOf(Shape.Axis), false); L -= 150.f) {}
 		}
 		else if (RoomType == ERoomType::Shrine || RoomType == ERoomType::Trader)

@@ -287,6 +287,52 @@ namespace
 			D.Attacks = { VolleyA(0.85f, 0.9f, 3, 14.f, 1000.f), W(NovaA(1.f, 0.7f, 8, 600.f, 350.f), 0.6f) };
 			L[PrismWarden] = D;
 		}
+		// The deep themes' natives (DelveNatives).
+		{
+			// Engine Halls: brass constructs in pairs, joined by a crackling arc that shocks whoever crosses it.
+			FEnemyDef D = MakeEnemy(TEXT("Arc Sentry"), EBodyShape::Beast, EEnemyBehavior::Ranged, 45.f, 70.f,
+				FLinearColor(0.42f, 0.30f, 0.12f), FLinearColor(0.65f, 0.85f, 1.f), 55.f, 12.f, 230.f, 30.f);
+			D.bHeavy = true; D.GoldMult = 1.6f;
+			D.Native = ENativeAbility::ArcLink;
+			D.Attacks = { E(ShotA(0.8f, 0.9f, 1, 1300.f, 150.f), EElement::Lightning), W(E(MeleeA(0.6f, 1.f, 130.f, 70.f), EElement::Lightning), 0.6f) };
+			L[ArcSentry] = D;
+		}
+		{
+			// The Gloam: only a pair of eyes in the dark, where nothing touches it. Solid in the light.
+			FEnemyDef D = MakeEnemy(TEXT("Gloam Stalker"), EBodyShape::Beast, EEnemyBehavior::Melee, 40.f, 85.f,
+				FLinearColor(0.035f, 0.035f, 0.05f), FLinearColor(0.85f, 0.9f, 1.f), 48.f, 14.f, 420.f, 22.f);
+			D.GoldMult = 1.5f;
+			D.Native = ENativeAbility::Gloam;
+			D.Attacks = { E(MeleeA(0.55f, 1.f, 140.f), EElement::Shadow), W(E(LeapA(0.8f, 1.2f, 200.f), EElement::Shadow), 0.6f) };
+			L[GloamStalker] = D;
+		}
+		{
+			// Petrified Court: a statue that only moves while you aren't looking at it.
+			FEnemyDef D = MakeEnemy(TEXT("Stonewatch"), EBodyShape::Brute, EEnemyBehavior::Melee, 55.f, 100.f,
+				FLinearColor(0.44f, 0.42f, 0.38f), FLinearColor(0.85f, 0.68f, 0.30f), 90.f, 18.f, 520.f, 50.f);
+			D.bHeavy = true; D.GoldMult = 1.8f;
+			D.Native = ENativeAbility::Stonewatch;
+			D.Attacks = { MeleeA(0.6f, 1.f, 170.f, 70.f), W(SlamA(0.8f, 1.2f, 260.f), 0.5f) };
+			L[Stonewatch] = D;
+		}
+		{
+			// Heartstone Deep: latches on and drinks until you roll it off.
+			FEnemyDef D = MakeEnemy(TEXT("Vein Leech"), EBodyShape::Blob, EEnemyBehavior::Hopper, 38.f, 45.f,
+				FLinearColor(0.30f, 0.05f, 0.06f), FLinearColor(0.95f, 0.18f, 0.14f), 40.f, 8.f, 300.f, 18.f);
+			D.GoldMult = 1.4f;
+			D.Native = ENativeAbility::Latch;
+			D.Attacks = { E(MeleeA(0.55f, 1.f, 120.f, 70.f), EElement::Blood), W(E(LeapA(0.75f, 1.f, 160.f), EElement::Blood), 0.7f) };
+			L[VeinLeech] = D;
+		}
+		{
+			// Unmade Deep: a faceless shade that, when struck, blinks to where you stood a moment ago.
+			FEnemyDef D = MakeEnemy(TEXT("Echo"), EBodyShape::Wisp, EEnemyBehavior::Melee, 40.f, 92.f,
+				FLinearColor(0.50f, 0.70f, 0.64f), FLinearColor(0.75f, 1.f, 0.88f), 45.f, 15.f, 330.f, 25.f);
+			D.GoldMult = 1.6f;
+			D.Native = ENativeAbility::Echo;
+			D.Attacks = { E(SweepA(0.65f, 1.f, 170.f), EElement::Shadow), W(VolleyA(0.8f, 0.8f, 3, 14.f, 1000.f), 0.5f) };
+			L[Echo] = D;
+		}
 		return L;
 	}
 
@@ -332,6 +378,20 @@ namespace
 		T.Add(MakeTheme(TEXT("Overgrown Halls"), FLinearColor(0.15f, 0.20f, 0.10f), FLinearColor(0.12f, 0.15f, 0.08f), FLinearColor(1.f, 0.85f, 0.5f), FLinearColor(0.6f, 0.9f, 0.4f),
 			{ P(Spider, 2.f), P(GiantRat, 2.f), P(Mushroom, 1.5f), P(Goblin, 2.f) }));
 
+		// The deep themes: each waits until its depth (MinFloor), always shows on that floor, then comes
+		// round more often the deeper you go (ThemeWeight).
+		auto Deep = [&T](FDungeonTheme Theme, int32 MinFloor) { Theme.MinFloor = MinFloor; T.Add(Theme); };
+		Deep(MakeTheme(TEXT("Engine Halls"), FLinearColor(0.08f, 0.085f, 0.09f), FLinearColor(0.10f, 0.105f, 0.11f), FLinearColor(0.72f, 0.85f, 1.f), FLinearColor(0.5f, 0.7f, 0.9f),
+			{ P(ArcSentry, 2.5f), P(Golem, 2.f), P(SkeletonArcher, 1.5f), P(Goblin, 1.5f), P(Imp, 1.f), P(Slime, 1.f) }), 25);
+		Deep(MakeTheme(TEXT("The Gloam"), FLinearColor(0.03f, 0.03f, 0.04f), FLinearColor(0.035f, 0.035f, 0.05f), FLinearColor(0.62f, 0.68f, 1.f), FLinearColor(0.35f, 0.4f, 0.7f),
+			{ P(GloamStalker, 2.5f), P(Wraith, 2.5f), P(Spider, 2.f), P(Skeleton, 1.5f), P(CaveBat, 1.f) }), 50);
+		Deep(MakeTheme(TEXT("Petrified Court"), FLinearColor(0.42f, 0.40f, 0.36f), FLinearColor(0.50f, 0.47f, 0.42f), FLinearColor(1.f, 0.8f, 0.55f), FLinearColor(0.95f, 0.85f, 0.65f),
+			{ P(Stonewatch, 2.f), P(Golem, 2.f), P(Skeleton, 2.f), P(SkeletonArcher, 1.5f), P(Cultist, 1.f) }), 75);
+		Deep(MakeTheme(TEXT("Heartstone Deep"), FLinearColor(0.07f, 0.025f, 0.025f), FLinearColor(0.09f, 0.03f, 0.03f), FLinearColor(1.f, 0.42f, 0.32f), FLinearColor(0.9f, 0.25f, 0.2f),
+			{ P(VeinLeech, 3.f), P(Slime, 2.f), P(Zombie, 1.5f), P(Spider, 1.5f), P(Mushroom, 1.f), P(BogCorpse, 1.f) }), 100);
+		Deep(MakeTheme(TEXT("Unmade Deep"), FLinearColor(0.10f, 0.10f, 0.12f), FLinearColor(0.13f, 0.12f, 0.16f), FLinearColor(0.65f, 1.f, 0.82f), FLinearColor(0.5f, 0.9f, 0.75f),
+			{ P(Echo, 2.5f), P(Wraith, 2.f), P(Imp, 1.5f), P(Golem, 1.5f), P(Cultist, 1.f), P(Spider, 1.f) }), 150);
+
 		// Walls, floor and ceiling each their own colour and material, so a room isn't all one tone:
 		// walls lighter, floors darker and of a different stone, ceilings darkest.
 		using DelveSurfaces::ESurface;
@@ -347,6 +407,11 @@ namespace
 			{ TEXT("Crystal Grotto"), FLinearColor(0.11f, 0.08f, 0.18f), FLinearColor(0.07f, 0.065f, 0.09f), FLinearColor(0.04f, 0.03f, 0.07f), ESurface::Rock, ESurface::Stone, ESurface::Rock },
 			{ TEXT("Cultist Sanctum"), FLinearColor(0.13f, 0.05f, 0.055f), FLinearColor(0.055f, 0.05f, 0.055f), FLinearColor(0.04f, 0.022f, 0.025f), ESurface::Brick, ESurface::Stone, ESurface::Stone },
 			{ TEXT("Overgrown Halls"), FLinearColor(0.13f, 0.15f, 0.09f), FLinearColor(0.10f, 0.085f, 0.06f), FLinearColor(0.05f, 0.06f, 0.04f), ESurface::Brick, ESurface::Earth, ESurface::Stone },
+			{ TEXT("Engine Halls"), FLinearColor(0.10f, 0.105f, 0.115f), FLinearColor(0.055f, 0.055f, 0.06f), FLinearColor(0.045f, 0.045f, 0.05f), ESurface::Brick, ESurface::Metal, ESurface::Brick },
+			{ TEXT("The Gloam"), FLinearColor(0.03f, 0.03f, 0.042f), FLinearColor(0.022f, 0.022f, 0.03f), FLinearColor(0.018f, 0.018f, 0.025f), ESurface::Rock, ESurface::Rock, ESurface::Rock },
+			{ TEXT("Petrified Court"), FLinearColor(0.55f, 0.52f, 0.46f), FLinearColor(0.42f, 0.40f, 0.36f), FLinearColor(0.30f, 0.28f, 0.25f), ESurface::Stone, ESurface::Stone, ESurface::Stone },
+			{ TEXT("Heartstone Deep"), FLinearColor(0.065f, 0.022f, 0.022f), FLinearColor(0.048f, 0.018f, 0.018f), FLinearColor(0.04f, 0.014f, 0.014f), ESurface::Rock, ESurface::Rock, ESurface::Rock },
+			{ TEXT("Unmade Deep"), FLinearColor(0.13f, 0.12f, 0.16f), FLinearColor(0.10f, 0.10f, 0.12f), FLinearColor(0.06f, 0.06f, 0.075f), ESurface::Brick, ESurface::Stone, ESurface::Stone },
 		};
 		for (FDungeonTheme& Theme : T)
 		{
@@ -559,6 +624,69 @@ namespace EnemyCatalog
 	{
 		const TArray<FEnemyDef>& List = Regulars();
 		return List[FMath::Clamp(Id, 0, List.Num() - 1)];
+	}
+
+	float ThemeWeight(int32 Theme, int32 Floor)
+	{
+		const TArray<FDungeonTheme>& All = Themes();
+		if (!All.IsValidIndex(Theme) || Floor < All[Theme].MinFloor)
+		{
+			return 0.f;
+		}
+		if (All[Theme].MinFloor <= 1)
+		{
+			return 1.f;
+		}
+		return FMath::Min(DeepMaxWeight, 1.f + static_cast<float>(Floor - All[Theme].MinFloor) / DeepRamp);
+	}
+
+	int32 DebutTheme(int32 Floor)
+	{
+		const TArray<FDungeonTheme>& All = Themes();
+		for (int32 t = 0; t < All.Num(); ++t)
+		{
+			if (All[t].MinFloor > 1 && All[t].MinFloor == Floor)
+			{
+				return t;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	int32 PickTheme(int32 Floor, int32 Avoid, float U)
+	{
+		const int32 Debut = DebutTheme(Floor);
+		if (Debut != INDEX_NONE && Debut != Avoid)
+		{
+			return Debut;
+		}
+		const int32 Num = Themes().Num();
+		float Total = 0.f;
+		for (int32 t = 0; t < Num; ++t)
+		{
+			Total += t == Avoid ? 0.f : ThemeWeight(t, Floor);
+		}
+		if (Total <= 0.f)
+		{
+			return FMath::Clamp(Avoid, 0, Num - 1);   // only last floor's theme is open (never happens with ten)
+		}
+		float Roll = FMath::Clamp(U, 0.f, 0.99999f) * Total;
+		int32 Last = 0;
+		for (int32 t = 0; t < Num; ++t)
+		{
+			const float W = t == Avoid ? 0.f : ThemeWeight(t, Floor);
+			if (W <= 0.f)
+			{
+				continue;
+			}
+			Last = t;
+			if (Roll < W)
+			{
+				return t;
+			}
+			Roll -= W;
+		}
+		return Last;
 	}
 
 	const TArray<FDungeonTheme>& Themes()

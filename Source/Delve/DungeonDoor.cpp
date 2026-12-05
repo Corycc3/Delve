@@ -153,6 +153,11 @@ ADungeonDoor::FDoorLook ADungeonDoor::LookFor(const FString& Name)
 	else if (Name.Contains(TEXT("Crystal"))) { L.Wood = FLinearColor(0.13f, 0.09f, 0.15f); L.DarkWood = FLinearColor(0.07f, 0.05f, 0.09f); L.Iron = FLinearColor(0.3f, 0.22f, 0.12f); }   // dark wood, bronze fittings
 	else if (Name.Contains(TEXT("Cultist"))) { L.Wood = FLinearColor(0.08f, 0.04f, 0.04f); L.DarkWood = FLinearColor(0.05f, 0.025f, 0.025f); L.Iron = FLinearColor(0.1f, 0.06f, 0.06f); L.bSigil = true; }   // blackened, a painted sigil
 	else if (Name.Contains(TEXT("Overgrown"))) { L.Wood = FLinearColor(0.22f, 0.17f, 0.11f); L.bVines = true; }                                                                // ivy across it
+	else if (Name.Contains(TEXT("Engine"))) { L.Wood = FLinearColor(0.1f, 0.1f, 0.11f); L.DarkWood = FLinearColor(0.06f, 0.06f, 0.065f); L.Iron = FLinearColor(0.5f, 0.37f, 0.14f); L.bHeavyIron = true; L.bGears = true; }   // iron-plated, brass gearing
+	else if (Name.Contains(TEXT("Gloam"))) { L.Wood = FLinearColor(0.05f, 0.045f, 0.045f); L.DarkWood = FLinearColor(0.03f, 0.028f, 0.028f); L.Iron = FLinearColor(0.32f, 0.33f, 0.36f); }   // black, pale silver iron
+	else if (Name.Contains(TEXT("Petrified"))) { L.Wood = FLinearColor(0.46f, 0.44f, 0.4f); L.DarkWood = FLinearColor(0.32f, 0.3f, 0.27f); L.Iron = FLinearColor(0.7f, 0.52f, 0.18f); L.bStone = true; }   // turned to stone, gilt
+	else if (Name.Contains(TEXT("Heartstone"))) { L.Wood = FLinearColor(0.16f, 0.05f, 0.045f); L.DarkWood = FLinearColor(0.09f, 0.025f, 0.025f); L.Iron = FLinearColor(0.12f, 0.07f, 0.06f); L.bVeins = true; }   // dark red, veined
+	else if (Name.Contains(TEXT("Unmade"))) { L.Wood = FLinearColor(0.2f, 0.19f, 0.23f); L.DarkWood = FLinearColor(0.12f, 0.11f, 0.14f); L.Iron = FLinearColor(0.2f, 0.26f, 0.24f); L.bBroken = true; }   // faded, coming apart
 	return L;
 }
 
@@ -372,8 +377,43 @@ void ADungeonDoor::BuildLeaves(const FString& ThemeName)
 				Z += Drop;
 			}
 		}
-		Paint(Planks, Oak, DelveSurfaces::ESurface::Wood);
-		Paint(Battens, DarkOak, DelveSurfaces::ESurface::Wood);
+		if (Look.bGears)
+		{
+			// A brass gear wheel bolted across the middle of each face.
+			UInstancedStaticMeshComponent* Brass = Extra(CylinderPath, Iron, DelveSurfaces::ESurface::Metal);
+			for (float Face : { -1.f, 1.f })
+			{
+				const float FX = Face < 0.f ? -Thick * 0.5f - 2.f : Thick * 0.5f + 7.f;
+				const FVector C(FX, S * Leaf * 0.5f, Height * 0.55f);
+				Brass->AddInstance(FTransform(FRotator(90.f, 0.f, 0.f), C, FVector(70.f, 70.f, 3.f) / 100.f));
+				for (int32 k = 0; k < 14; ++k)
+				{
+					const float A = k * 360.f / 14.f;
+					Brass->AddInstance(FTransform(FRotator(90.f, 0.f, 0.f), C + FVector(0.f, FMath::Cos(FMath::DegreesToRadians(A)) * 37.f, FMath::Sin(FMath::DegreesToRadians(A)) * 37.f), FVector(8.f, 8.f, 3.f) / 100.f));
+				}
+			}
+		}
+		if (Look.bVeins)
+		{
+			// Veins glowing across the planks, as if the door had grown into the rock.
+			UInstancedStaticMeshComponent* Vein = Extra(CubePath, FLinearColor(0.9f, 0.12f, 0.08f), DelveSurfaces::ESurface::Flame);
+			for (float Face : { -1.f, 1.f })
+			{
+				const float FX = Face < 0.f ? -Thick * 0.5f - 0.6f : Thick * 0.5f + 5.6f;
+				float Yv = FMath::FRandRange(10.f, Leaf - 10.f), Zv = 5.f;
+				while (Zv < Height - 30.f)
+				{
+					const float Step = FMath::FRandRange(25.f, 50.f), Drift = FMath::FRandRange(-20.f, 20.f);
+					const float NY = FMath::Clamp(Yv + Drift, 6.f, Leaf - 6.f);
+					const float Ang = FMath::RadiansToDegrees(FMath::Atan2(NY - Yv, Step));
+					Box(Vein, FVector(FX, S * (Yv + NY) * 0.5f, Zv + Step * 0.5f), FVector(1.f, 4.f, FMath::Sqrt(Step * Step + (NY - Yv) * (NY - Yv)) + 2.f), FRotator(0.f, 0.f, -S * Ang));
+					Yv = NY;
+					Zv += Step;
+				}
+			}
+		}
+		Paint(Planks, Oak, Look.bStone ? DelveSurfaces::ESurface::Stone : DelveSurfaces::ESurface::Wood);
+		Paint(Battens, DarkOak, Look.bStone ? DelveSurfaces::ESurface::Stone : DelveSurfaces::ESurface::Wood);
 		Paint(Irons, Iron, DelveSurfaces::ESurface::Metal);
 		Paint(Rounds, Iron, DelveSurfaces::ESurface::Metal);
 	}
