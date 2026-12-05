@@ -33,6 +33,8 @@ public:
 
 	/** Can a body of this radius stand here (inside the outline, clear of every wall and obstacle)? */
 	bool CanStand(const FVector2D& Point, float Radius) const;
+	/** Inside the outline, at least WallClearance from its walls, and not inside an obstacle (however close to one). */
+	bool IsDeepInside(const FVector2D& Point, float WallClearance) const;
 	/** Can a body of this radius walk straight from A to B without touching anything? */
 	bool IsClear(const FVector2D& A, const FVector2D& B, float Radius) const;
 	/** The nearest point to Point where a body of this radius can stand (Point itself if it already can). */

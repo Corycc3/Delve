@@ -188,6 +188,29 @@ bool FDelveNav::CanStand(const FVector2D& P, float Radius) const
 	return true;
 }
 
+bool FDelveNav::IsDeepInside(const FVector2D& P, float WallClearance) const
+{
+	if (!HasOutline() || !PointInPolygon(P, Outline))
+	{
+		return false;
+	}
+	for (const TArray<FVector2D>& Obstacle : Obstacles)
+	{
+		if (PointInPolygon(P, Obstacle))
+		{
+			return false;
+		}
+	}
+	for (int32 i = 0; i < Outline.Num(); ++i)
+	{
+		if (PointSegmentDistance(P, Outline[i], Outline[(i + 1) % Outline.Num()]) < WallClearance)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 bool FDelveNav::IsClear(const FVector2D& A, const FVector2D& B, float Radius) const
 {
 	for (const FWall& Wall : Walls)
