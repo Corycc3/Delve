@@ -13,8 +13,8 @@ namespace
 	constexpr int32 MaxShownWalls = 16;              // walls once softened (a curve counts as one)
 	constexpr int32 MaxSegments = 48;                // polygon corners, curves included
 	constexpr float MinWall = 400.f;
-	constexpr float DoorWidth = 420.f;
-	constexpr float MinDoorWall = DoorWidth + 2.f * 160.f;
+	constexpr float PlanDoorWidth = 420.f;               // matches Dungeon::DoorWidth; its own name so a unity build can't confuse the two
+	constexpr float MinDoorWall = PlanDoorWidth + 2.f * 160.f;
 	constexpr float MinArea = 2.0e6f;                // 200 m2
 	constexpr float MaxArea = 1.5e7f;                // 1,500 m2
 	constexpr float MinAngle = 35.f;
@@ -1059,7 +1059,7 @@ bool FFloorPlan::Generate(FRandomStream& Rng, int32 Target)
 		if (W.Parent == INDEX_NONE) continue;
 		const FSeg& S = Adj.Best[FIntPoint(W.Parent, i)];
 		const double L = Dist(S.Key, S.Value);
-		const double Along = Rng.FRandRange(DoorWidth * 0.5f + 160.f, static_cast<float>(L) - DoorWidth * 0.5f - 160.f);
+		const double Along = Rng.FRandRange(PlanDoorWidth * 0.5f + 160.f, static_cast<float>(L) - PlanDoorWidth * 0.5f - 160.f);
 		const FVector2D U = (S.Value - S.Key) / L;
 		W.DoorMid = S.Key + U * Along;
 		W.DoorDir = FVector2D(U.Y, -U.X);      // S runs along the parent (counter-clockwise), so the child is on its right
@@ -1182,7 +1182,7 @@ bool FFloorPlan::Generate(FRandomStream& Rng, int32 Target)
 			const double R = Rng.FRandRange(RoundRadiusMin, RoundRadiusMax);
 			double D = R / FMath::Tan(FMath::DegreesToRadians(Ang) * 0.5);
 			D = FMath::Min(D, FMath::Min(0.4 * Dist(Up, V), 0.4 * Dist(V, Wn)));
-			if (D < 90.0 || DoorNearPoint(V, D + DoorWidth * 0.5 + 80.0)) continue;
+			if (D < 90.0 || DoorNearPoint(V, D + PlanDoorWidth * 0.5 + 80.0)) continue;
 			const FVector2D UU = (Up - V) / Dist(Up, V);
 			const FVector2D WW = (Wn - V) / Dist(V, Wn);
 			const FVector2D P1 = V + UU * D, P2 = V + WW * D;
@@ -1312,7 +1312,7 @@ bool FFloorPlan::FindOutsideSite(int32 RoomIndex, float GapWidth, float Width, f
 			for (const FVector2D& D : DoorPoints)
 			{
 				bDoor |= PointSeg(D, Mid - U * (Width * 0.5 + 300.0), Mid + U * (Width * 0.5 + 300.0)) < 60.f;   // on this wall
-				bDoor |= Dist(D, Mid) < GapWidth * 0.5 + DoorWidth * 0.5 + 350.0;                               // or round the corner
+				bDoor |= Dist(D, Mid) < GapWidth * 0.5 + PlanDoorWidth * 0.5 + 350.0;                               // or round the corner
 			}
 			if (bDoor) continue;
 			// The space behind: Width along the wall, Depth out from it.
