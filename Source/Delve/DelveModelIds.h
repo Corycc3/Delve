@@ -53,6 +53,9 @@ namespace EDelveModel
 		Hound = 45,
 		Serpent = 46,
 		Moth = 47,
+		Slagback = 48,
+		RimeLurker = 49,
+		PrismWarden = 50,
 		Num
 	};
 }

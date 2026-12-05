@@ -172,17 +172,20 @@ REGULARS = {
     "Giant Spider": (38, 11, 0.6, False), "Goblin Raider": (26, 9, 0.5, False), "Cultist": (30, 10, 0.9, False),
     "Stone Golem": (170, 28, 1.1, True), "Wraith": (26, 10, 0.8, False), "Mushroom Brute": (85, 14, 0.9, True),
     "Imp": (20, 8, 0.6, False), "Bog Corpse": (60, 12, 0.8, False),
+    # Native monsters, health adjusted for their ability (DelveNatives): the slag shell halves damage
+    # for much of the fight, the prism ward soaks the blows you can't hold back, a buried lurker gets hit first.
+    "Slagback": (70 * 1.6, 13, 0.75, True), "Rime Lurker": (42 / 1.15, 12, 0.65, False), "Prism Warden": (40 * 1.25, 11, 0.9, False),
 }
 # Themes and their spawn weights (BuildThemes).
 THEMES = [
     {"Zombie": 3, "Skeleton": 3, "Skeleton Archer": 2, "Wraith": 1.5, "Cave Bat": 1},
     {"Slime": 3, "Giant Spider": 2, "Mushroom Brute": 2, "Cave Bat": 1.5},
     {"Giant Rat": 4, "Goblin Raider": 3, "Cave Bat": 1.5, "Slime": 1},
-    {"Imp": 3, "Stone Golem": 1.5, "Cultist": 2, "Skeleton": 1.5},
-    {"Skeleton": 2.5, "Wraith": 2, "Stone Golem": 1, "Giant Spider": 1.5, "Skeleton Archer": 1.5},
+    {"Imp": 3, "Stone Golem": 1.5, "Cultist": 2, "Skeleton": 1.5, "Slagback": 2},
+    {"Skeleton": 2.5, "Wraith": 2, "Stone Golem": 1, "Giant Spider": 1.5, "Skeleton Archer": 1.5, "Rime Lurker": 2},
     {"Bog Corpse": 3, "Slime": 2.5, "Zombie": 1.5, "Cultist": 1.5},
     {"Skeleton": 3, "Skeleton Archer": 2.5, "Zombie": 2, "Cultist": 1},
-    {"Stone Golem": 1.5, "Wraith": 2, "Giant Spider": 2, "Imp": 2, "Slime": 1},
+    {"Stone Golem": 1.5, "Wraith": 2, "Giant Spider": 2, "Imp": 2, "Slime": 1, "Prism Warden": 2},
     {"Cultist": 3, "Imp": 2, "Skeleton": 1.5, "Goblin Raider": 1},
     {"Giant Spider": 2, "Giant Rat": 2, "Mushroom Brute": 1.5, "Goblin Raider": 2},
 ]
