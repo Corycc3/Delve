@@ -408,6 +408,18 @@ FVector ADungeonRoom::RandomInteriorPoint(const ADungeonCharacter* Player, float
 	return Fallback;
 }
 
+TArray<FItemData> ADungeonRoom::RollMimicHoard(const FEnemyDef& Def) const
+{
+	// Luck is rolled once for the whole hoard (rolling it in the loop's condition re-rolled it every item).
+	TArray<FItemData> Items;
+	const int32 Count = Def.BonusLoot + RollLuckExtras();
+	for (int32 i = 0; i < Count; ++i)
+	{
+		Items.Add(Dungeon::RollItem(DropLevel() + 1, Dungeon::EnchantChance * 3.f));
+	}
+	return Items;
+}
+
 void ADungeonRoom::OnEnemyKilled(ADungeonEnemy* Enemy, const FVector& Location, bool bGiveLoot)
 {
 	if (Enemy && Enemy->IsSecretFight())
@@ -419,11 +431,7 @@ void ADungeonRoom::OnEnemyKilled(ADungeonEnemy* Enemy, const FVector& Location, 
 			if (Def.BonusLoot > 0)
 			{
 				// A mimic leaves a proper hoard behind.
-				TArray<FItemData> Items;
-				for (int32 i = 0; i < Def.BonusLoot + RollLuckExtras(); ++i)
-				{
-					Items.Add(Dungeon::RollItem(DropLevel() + 1, Dungeon::EnchantChance * 3.f));
-				}
+				const TArray<FItemData> Items = RollMimicHoard(Def);
 				const int32 Gold = FMath::RoundToInt(FMath::FRandRange(40.f, 80.f) * GetPower() * Def.GoldMult);
 				if (ADungeonInteractable* Pile = SpawnInteractable(EInteractKind::LootPile, TEXT("Mimic's Hoard"), Location, 320.f))
 				{
@@ -619,7 +627,7 @@ void ADungeonRoom::SpawnBossRewards(const FEnemyDef& BossDef)
 	}
 
 	// A bunch of gear from the floor's current tier, any rating (mostly for selling).
-	const int32 TierBase = Dungeon::TierOf(Dungeon::FloorItemLevel(Floor)) * Dungeon::RatingsPerTier;
+	const int32 TierBase = Dungeon::SpareGearBase(Floor);
 	const int32 Fodder = FMath::RandRange(3, 6);
 	for (int32 i = 0; i < Fodder; ++i)
 	{
@@ -754,6 +762,10 @@ bool ADungeonRoom::RollEcho(Dungeon::EEchoSource Source, FItemData& OutItem, boo
 				Weights.Add(static_cast<float>(FMath::Min(Gap, 10)));
 				Total += Weights.Last();
 			}
+		}
+		if (Behind.Num() == 0 && !bForce)
+		{
+			return false;   // caught up everywhere: an echo would be one more piece at your own level
 		}
 		float Pick = FMath::FRand() * Total;
 		for (int32 i = 0; i < Behind.Num(); ++i)

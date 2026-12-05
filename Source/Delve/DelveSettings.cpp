@@ -436,4 +436,23 @@ namespace DelveInput
 		const FKey& Key = Settings.Key(Action, 0).IsValid() ? Settings.Key(Action, 0) : Settings.Key(Action, 1);
 		return KeyName(Key);
 	}
+
+	FString ControlsLine(const FDelveSettings& Settings, bool bInTown)
+	{
+		auto H = [&Settings](EDelveAction Action) { return Hint(Settings, Action); };
+		// "WASD" when the four are single letters, otherwise spelled out.
+		const FString Moves[4] = { H(EDelveAction::MoveForward), H(EDelveAction::MoveLeft), H(EDelveAction::MoveBack), H(EDelveAction::MoveRight) };
+		const bool bLetters = Moves[0].Len() == 1 && Moves[1].Len() == 1 && Moves[2].Len() == 1 && Moves[3].Len() == 1;
+		const FString Move = bLetters ? Moves[0] + Moves[1] + Moves[2] + Moves[3]
+			: FString::Printf(TEXT("%s/%s/%s/%s"), *Moves[0], *Moves[1], *Moves[2], *Moves[3]);
+		if (bInTown)
+		{
+			return FString::Printf(TEXT("%s move   %s run   %s talk / use   %s inventory"),
+				*Move, *H(EDelveAction::Sprint), *H(EDelveAction::Interact), *H(EDelveAction::Inventory));
+		}
+		return FString::Printf(TEXT("%s attack   %s heavy   %s block (tap to parry)   %s+%s / %s dodge   %s sprint   %s switch weapons   %s draught   %s use   %s inventory"),
+			*H(EDelveAction::LightAttack), *H(EDelveAction::HeavyAttack), *H(EDelveAction::Block), *H(EDelveAction::Jump), *H(EDelveAction::Block),
+			*H(EDelveAction::Dodge), *H(EDelveAction::Sprint), *H(EDelveAction::SwapWeapons), *H(EDelveAction::Drink), *H(EDelveAction::Interact),
+			*H(EDelveAction::Inventory));
+	}
 }

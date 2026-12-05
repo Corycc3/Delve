@@ -208,6 +208,8 @@ private:
 	FItemData UpgradeFor(const ADungeonCharacter* Player, int32 Bonus, float InEnchantChance) const;
 	/** Rolls the player's luck: 0, or 1-2 extra items for a drop. */
 	int32 RollLuckExtras() const;
+	/** What a mimic leaves behind: its bonus loot plus whatever luck adds (rolled once). */
+	TArray<FItemData> RollMimicHoard(const FEnemyDef& Def) const;
 	/** Spawns a gear drop plus any extra items luck adds, scattered around the spot. */
 	void SpawnGearWithLuck(const FVector& Location, const FItemData& Item);
 	/** Now and then, one of the Enchanter's Bench's missing tools (see DelveEnchanter::DropChance). Returns which, or INDEX_NONE. */

@@ -94,7 +94,8 @@ public:
 	/** Puts an item in the pack (never equips it - that's your call). False if the pack is full. */
 	bool CollectItem(const FItemData& Item, bool bKeepBankState = false);
 	/** Takes what fits; anything that does not fit is returned in OutLeftovers. */
-	void GatherLoot(const TArray<FItemData>& Items, int32 Gold, int32 Draughts, TArray<FItemData>& OutLeftovers);
+	/** Takes a hoard: what fits in the pack, all the gold, the draughts you can carry. Returns the draughts left over. */
+	int32 GatherLoot(const TArray<FItemData>& Items, int32 Gold, int32 Draughts, TArray<FItemData>& OutLeftovers);
 	void ReceiveBlessing();
 	bool HasKey(int32 KeyIndex) const { return Keys.Contains(KeyIndex); }
 	void ConsumeKey(int32 KeyIndex) { Keys.RemoveSingle(KeyIndex); }

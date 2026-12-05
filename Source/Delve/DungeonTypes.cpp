@@ -1006,6 +1006,14 @@ namespace Dungeon
 		return FMath::FloorToInt((FMath::Max(Floor, 1) - 1) * 1.5f);
 	}
 
+	int32 SpareGearBase(int32 Floor)
+	{
+		// Not TierOf(...) * RatingsPerTier: TierOf stops at the last tier, so from about floor 80 the spare gear
+		// stayed at levels 117-125 however deep you went.
+		const int32 Level = FloorItemLevel(Floor);
+		return Level - Level % RatingsPerTier;
+	}
+
 	float EnemyPower(int32 Floor, int32 Depth)
 	{
 		const int32 F = FMath::Max(Floor, 1);

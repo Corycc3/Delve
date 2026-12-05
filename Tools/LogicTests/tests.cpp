@@ -14,6 +14,7 @@
 #include "DelveThemeScore.h"
 #include "DungeonGameMode.h"
 #include "DungeonCharacter.h"
+#include "DungeonCharacterShared.h"
 #include "DelveSettings.h"
 #include "EnemyCatalog.h"
 #include "DungeonTypes.h"
@@ -2418,6 +2419,103 @@ static void TestDeathDuringFade()
 	UWorld::MockGameMode = nullptr;
 }
 
+// Review fixes in the loot code: a mimic's luck, the boss hoard's spare gear deep down, draughts in a hoard
+// when you're full, and echo drops once you've caught up.
+static void TestLootFixes()
+{
+	// Spare gear in the boss hoard: the nine levels holding the floor's level, at any depth. (TierOf stops at
+	// the last tier, so from about floor 80 it was stuck at 117-125.)
+	for (int32 Floor = 1; Floor <= 400; ++Floor)
+	{
+		const int32 Level = Dungeon::FloorItemLevel(Floor);
+		const int32 Base = Dungeon::SpareGearBase(Floor);
+		CHECK(Base <= Level && Level < Base + Dungeon::RatingsPerTier && Base % Dungeon::RatingsPerTier == 0,
+			"floor %d: spare gear %d-%d holds the floor's level %d", Floor, Base, Base + 8, Level);
+		if (Level < Dungeon::LastTierStart) CHECK(Base == Dungeon::TierOf(Level) * Dungeon::RatingsPerTier, "floor %d: the floor's own tier, as before", Floor);
+	}
+
+	ADungeonGameMode* GM = new ADungeonGameMode();
+	ADungeonCharacter* Player = new ADungeonCharacter();
+	UGameplayStatics::MockPlayerPawn = Player;
+	UWorld::MockGameMode = GM;
+	Player->GiveStarterKit();
+	ADungeonRoom* Room = new ADungeonRoom();
+	Room->Floor = 1;
+
+	// A mimic's hoard: luck rolled once. At 60% luck, 1 and 2 extra items are each 30% likely (it was
+	// rolled again before every item, so two extras came only 18% of the time).
+	Player->Stats.Luck = 0.6f;
+	const FEnemyDef& Mimic = EnemyCatalog::Regular(EnemyCatalog::Mimic);
+	CHECK(Mimic.BonusLoot > 0, "the mimic has bonus loot");
+	int32 Counts[3] = { 0, 0, 0 }, Odd = 0;
+	const int32 Trials = 6000;
+	for (int32 t = 0; t < Trials; ++t)
+	{
+		const int32 Extra = Room->RollMimicHoard(Mimic).Num() - Mimic.BonusLoot;
+		if (Extra >= 0 && Extra <= 2) ++Counts[Extra]; else ++Odd;
+	}
+	CHECK(Odd == 0, "a mimic leaves its bonus loot plus 0-2 extras");
+	CHECK(FMath::Abs(Counts[1] / float(Trials) - 0.3f) < 0.03f && FMath::Abs(Counts[2] / float(Trials) - 0.3f) < 0.03f,
+		"luck adds 1 or 2 items 30%% of the time each (got %.2f and %.2f)", Counts[1] / float(Trials), Counts[2] / float(Trials));
+	Player->Stats.Luck = 0.f;
+	CHECK(Room->RollMimicHoard(Mimic).Num() == Mimic.BonusLoot, "no luck, no extras");
+
+	// Echoes: a boss echo always rolls with your deepest at 4 on floor 1; caught up everywhere, there's none.
+	GM->DeepestFloor = 4;
+	for (int32 s = 0; s < Dungeon::NumGearSlots; ++s)
+	{
+		const EGearSlot Slot = static_cast<EGearSlot>(s);
+		EItemType Type = EItemType::None;
+		for (int32 t = 1; t < Dungeon::NumItemTypes && Type == EItemType::None; ++t)
+		{
+			if (Dungeon::FitsSlot(static_cast<EItemType>(t), Slot) && !(Slot == EGearSlot::MainHand && Dungeon::WeaponProfile(static_cast<EItemType>(t)).bTwoHanded)) Type = static_cast<EItemType>(t);
+		}
+		Player->Equipped[s] = Dungeon::MakeItem(Type, 30, 0.f);
+	}
+	int32 Echoes = 0;
+	FItemData Echo;
+	for (int32 t = 0; t < 200; ++t) Echoes += Room->RollEcho(Dungeon::EEchoSource::Boss, Echo) ? 1 : 0;
+	CHECK(Echoes == 0, "caught up in every slot: no echo (got %d of 200)", Echoes);
+	Player->Equipped[static_cast<int32>(EGearSlot::Neck)] = FItemData();
+	bool bAllNeck = true;
+	for (int32 t = 0; t < 50; ++t)
+	{
+		const bool bGot = Room->RollEcho(Dungeon::EEchoSource::Boss, Echo);
+		bAllNeck &= bGot && Echo.Type == EItemType::Necklace;
+	}
+	CHECK(bAllNeck, "behind in one slot: the echo is for that slot");
+
+	// A hoard's draughts when you're nearly full: what you can't carry stays behind.
+	Player->Draughts = DelveHero::MaxDraughts - 1;
+	TArray<FItemData> Left;
+	const int32 DraughtsLeft = Player->GatherLoot(TArray<FItemData>(), 0, 2, Left);
+	CHECK(Player->Draughts == DelveHero::MaxDraughts && DraughtsLeft == 1, "one draught taken, one left in the hoard (left %d)", DraughtsLeft);
+	CHECK(Player->GatherLoot(TArray<FItemData>(), 0, 1, Left) == 1, "full: the draught stays");
+
+	UGameplayStatics::MockPlayerPawn = nullptr;
+	UWorld::MockGameMode = nullptr;
+}
+
+// Review fix: the controls reminder on the HUD was fixed text, so after rebinding it still named the old keys
+// (the interaction prompts already followed the bindings).
+static void TestControlsLine()
+{
+	FDelveSettings Settings;
+	auto Has = [](const FString& Line, const char* Part) { return Line.S.find(Part) != std::string::npos; };
+	const FString Dungeon0 = DelveInput::ControlsLine(Settings, false);
+	const FString Town0 = DelveInput::ControlsLine(Settings, true);
+	CHECK(Has(Dungeon0, "LMB attack") && Has(Dungeon0, "Q draught") && Has(Dungeon0, "E use") && Has(Dungeon0, "I inventory"), "default dungeon line: %s", Dungeon0.S.c_str());
+	CHECK(Has(Town0, "WASD move") && Has(Town0, "E talk"), "default town line: %s", Town0.S.c_str());
+	Settings.Bindings[static_cast<int32>(EDelveAction::Drink)][0] = EKeys::R;
+	Settings.Bindings[static_cast<int32>(EDelveAction::Interact)][0] = EKeys::F;
+	Settings.Bindings[static_cast<int32>(EDelveAction::MoveForward)][0] = EKeys::Up;
+	const FString Dungeon1 = DelveInput::ControlsLine(Settings, false);
+	const FString Town1 = DelveInput::ControlsLine(Settings, true);
+	CHECK(Has(Dungeon1, "R draught") && !Has(Dungeon1, "Q draught"), "rebinding the draught changes the reminder: %s", Dungeon1.S.c_str());
+	CHECK(Has(Dungeon1, "F use") && Has(Town1, "F talk"), "rebinding interact changes both reminders");
+	CHECK(!Has(Town1, "WASD"), "rebinding a move key changes the move hint: %s", Town1.S.c_str());
+}
+
 // The whole profile, saved by the real ADungeonGameMode::SaveProfile and read back by LoadProfile (through
 // the mock's save slots): gold, worn gear, both weapon sets, the pack's layout, the bank, records; the
 // expedition's haul isn't saved; a damaged main save falls back to the newest backup.
@@ -4182,6 +4280,8 @@ int main(int argc, char** argv)
 	Run("Save round trip", TestSaveRoundTrip);
 	Run("Death during a fade", TestDeathDuringFade);
 	Run("Lock-on", TestLockOn);
+	Run("Loot fixes", TestLootFixes);
+	Run("Controls reminder", TestControlsLine);
 	Run("The Enchanter's Bench", TestEnchanter);
 	std::printf("\n%d checks, %d failed\n", GChecks, GFailures);
 	return GFailures == 0 ? 0 : 1;

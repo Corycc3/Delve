@@ -471,6 +471,9 @@ namespace Dungeon
 	// ---- Difficulty ---------------------------------------------------------------------
 	/** The item level the dungeon "expects" on a floor. */
 	int32 FloorItemLevel(int32 Floor);
+	/** The lowest level of the boss hoard's spare gear on a floor: the start of the nine levels holding the floor's
+	 *  item level (a tier, or in the endless last tier the run of nine it has reached). */
+	int32 SpareGearBase(int32 Floor);
 	/** Enemy strength multiplier: matches gear growth, plus a slow extra ramp per floor. */
 	float EnemyPower(int32 Floor, int32 Depth);
 
