@@ -408,9 +408,9 @@ namespace
 			{ TEXT("Cultist Sanctum"), FLinearColor(0.13f, 0.05f, 0.055f), FLinearColor(0.055f, 0.05f, 0.055f), FLinearColor(0.04f, 0.022f, 0.025f), ESurface::Brick, ESurface::Stone, ESurface::Stone },
 			{ TEXT("Overgrown Halls"), FLinearColor(0.13f, 0.15f, 0.09f), FLinearColor(0.10f, 0.085f, 0.06f), FLinearColor(0.05f, 0.06f, 0.04f), ESurface::Brick, ESurface::Earth, ESurface::Stone },
 			{ TEXT("Engine Halls"), FLinearColor(0.10f, 0.105f, 0.115f), FLinearColor(0.055f, 0.055f, 0.06f), FLinearColor(0.045f, 0.045f, 0.05f), ESurface::Brick, ESurface::Metal, ESurface::Brick },
-			{ TEXT("The Gloam"), FLinearColor(0.03f, 0.03f, 0.042f), FLinearColor(0.022f, 0.022f, 0.03f), FLinearColor(0.018f, 0.018f, 0.025f), ESurface::Rock, ESurface::Rock, ESurface::Rock },
-			{ TEXT("Petrified Court"), FLinearColor(0.55f, 0.52f, 0.46f), FLinearColor(0.42f, 0.40f, 0.36f), FLinearColor(0.30f, 0.28f, 0.25f), ESurface::Stone, ESurface::Stone, ESurface::Stone },
-			{ TEXT("Heartstone Deep"), FLinearColor(0.065f, 0.022f, 0.022f), FLinearColor(0.048f, 0.018f, 0.018f), FLinearColor(0.04f, 0.014f, 0.014f), ESurface::Rock, ESurface::Rock, ESurface::Rock },
+			{ TEXT("The Gloam"), FLinearColor(0.03f, 0.03f, 0.042f), FLinearColor(0.022f, 0.022f, 0.03f), FLinearColor(0.018f, 0.018f, 0.025f), ESurface::Rock, ESurface::Earth, ESurface::Rock },   // ash over the ground
+			{ TEXT("Petrified Court"), FLinearColor(0.55f, 0.52f, 0.46f), FLinearColor(0.42f, 0.40f, 0.36f), FLinearColor(0.30f, 0.28f, 0.25f), ESurface::Brick, ESurface::Stone, ESurface::Stone },
+			{ TEXT("Heartstone Deep"), FLinearColor(0.065f, 0.022f, 0.022f), FLinearColor(0.048f, 0.018f, 0.018f), FLinearColor(0.04f, 0.014f, 0.014f), ESurface::Rock, ESurface::Earth, ESurface::Rock },   // wet, soft ground
 			{ TEXT("Unmade Deep"), FLinearColor(0.13f, 0.12f, 0.16f), FLinearColor(0.10f, 0.10f, 0.12f), FLinearColor(0.06f, 0.06f, 0.075f), ESurface::Brick, ESurface::Stone, ESurface::Stone },
 		};
 		for (FDungeonTheme& Theme : T)

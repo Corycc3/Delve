@@ -2907,7 +2907,8 @@ static void TestDoorsAndRoomColours()
 		CHECK(C < W && C < F, "%s: the ceiling is the darkest", T.Name.S.c_str());
 		CHECK(FMath::Abs(W - F) > 0.012f || T.WallSurface != T.FloorSurface, "%s: floor and walls look different", T.Name.S.c_str());
 		CHECK(T.WallSurface != T.FloorSurface, "%s: floor and walls are different materials", T.Name.S.c_str());
-		const bool bCave = T.Name.Contains(TEXT("Fungal")) || T.Name.Contains(TEXT("Frost")) || T.Name.Contains(TEXT("Crystal"));
+		const bool bCave = T.Name.Contains(TEXT("Fungal")) || T.Name.Contains(TEXT("Frost")) || T.Name.Contains(TEXT("Crystal"))
+			|| T.Name.Contains(TEXT("Gloam")) || T.Name.Contains(TEXT("Heartstone"));
 		CHECK(bCave == (T.WallSurface == DelveSurfaces::ESurface::Rock), "%s: caves are rough rock, halls dressed masonry", T.Name.S.c_str());
 	}
 }
