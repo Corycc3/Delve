@@ -2193,6 +2193,88 @@ static void TestSaveBackups()
 }
 
 
+// Save versions: older saves are upgraded step by step, never wiped.
+static UDelveSaveGame* OldStyleSave()
+{
+	// What an unversioned DelveProfile_v3 file reads back as: SaveVersion is missing, so it keeps its default.
+	UDelveSaveGame* Save = new UDelveSaveGame();
+	Save->Gold = 1234;
+	Save->Draughts = 3;
+	Save->Equipped.SetNum(Dungeon::NumGearSlots + 2);   // worn gear, then the second weapon set
+	FItemData Sword;
+	Sword.Type = EItemType::ShortSword;
+	Sword.Level = 40;
+	Sword.Enchant = EEnchant::Fire;
+	Save->Equipped[0] = Sword;
+	FItemData Ring;
+	Ring.Type = EItemType::Ring;
+	Ring.Level = 22;
+	FItemProperty Luck;
+	Luck.Type = EItemProperty::Luck;
+	Luck.Roll = 77;
+	Ring.Properties.Add(Luck);
+	Save->Pack.SetNum(6);
+	Save->Pack[4] = Ring;
+	Save->Bank.SetNum(3);
+	Save->Bank[2] = Sword;
+	Save->DeepestFloor = 9;
+	Save->Expeditions = 17;
+	Save->BossesDefeated.Add(42);
+	Save->BossesDefeated.Add(117);
+	Save->LifetimeKills = 900;
+	Save->LifetimeDeaths = 6;
+	Save->LifetimeGold = 55000;
+	Save->BestRenown = 3100;
+	Save->LifetimeSecrets = 11;
+	Save->SavedAt = 638000000000000000LL;
+	Save->NextBackup = 2;
+	return Save;
+}
+
+static void TestSaveVersions()
+{
+	CHECK(UDelveSaveGame::CurrentVersion >= 1, "versioned saves start at 1");
+	UDelveSaveGame Fresh;
+	CHECK(Fresh.SaveVersion == 0, "a missing version field reads as 0, the unversioned format");
+	CHECK(UDelveSaveGame::SlotName.S == std::string("DelveProfile_v3"), "the slot keeps its name, so existing saves are still found");
+
+	// Today's unversioned saves load with everything intact.
+	UDelveSaveGame* Old = OldStyleSave();
+	CHECK(Old->UpgradeToCurrent(), "an unversioned save loads");
+	CHECK(Old->SaveVersion == UDelveSaveGame::CurrentVersion, "and is brought up to the current version");
+	CHECK(Old->Gold == 1234 && Old->Draughts == 3, "gold and draughts kept");
+	CHECK(Old->Equipped.Num() == Dungeon::NumGearSlots + 2 && Old->Equipped[0].Type == EItemType::ShortSword && Old->Equipped[0].Level == 40 && Old->Equipped[0].Enchant == EEnchant::Fire, "gear kept");
+	CHECK(Old->Pack.Num() == 6 && Old->Pack[3].IsEmpty() && Old->Pack[4].Type == EItemType::Ring, "pack kept, gaps and all");
+	CHECK(Old->Pack[4].Properties.Num() == 1 && Old->Pack[4].Properties[0].Type == EItemProperty::Luck && Old->Pack[4].Properties[0].Roll == 77, "jewellery properties kept");
+	CHECK(Old->Bank.Num() == 3 && Old->Bank[2].Type == EItemType::ShortSword, "bank kept");
+	CHECK(Old->DeepestFloor == 9 && Old->Expeditions == 17 && Old->BossesDefeated.Num() == 2 && Old->BossesDefeated[1] == 117, "progress kept");
+	CHECK(Old->LifetimeKills == 900 && Old->LifetimeDeaths == 6 && Old->LifetimeGold == 55000 && Old->BestRenown == 3100 && Old->LifetimeSecrets == 11, "lifetime records kept");
+	CHECK(Old->SavedAt == 638000000000000000LL && Old->NextBackup == 2, "backup bookkeeping kept, so the rotation carries on");
+	CHECK(Old->UpgradeToCurrent() && Old->SaveVersion == UDelveSaveGame::CurrentVersion && Old->Gold == 1234, "upgrading twice changes nothing");
+	delete Old;
+
+	// Every version from the unversioned format up has a step to the current one.
+	for (int32 V = 0; V <= UDelveSaveGame::CurrentVersion; ++V)
+	{
+		UDelveSaveGame* S = OldStyleSave();
+		S->SaveVersion = V;
+		CHECK(S->UpgradeToCurrent() && S->SaveVersion == UDelveSaveGame::CurrentVersion, "every older version upgrades");
+		delete S;
+	}
+
+	// A save from a newer build is kept, not refused (refusing it would end in a fresh profile written over it).
+	UDelveSaveGame* Newer = OldStyleSave();
+	Newer->SaveVersion = UDelveSaveGame::CurrentVersion + 3;
+	CHECK(Newer->UpgradeToCurrent() && Newer->SaveVersion == UDelveSaveGame::CurrentVersion + 3 && Newer->Gold == 1234, "a newer save still loads what this build knows");
+	delete Newer;
+
+	// A damaged version is caught, so the loader falls back to a backup.
+	UDelveSaveGame* Bad = OldStyleSave();
+	Bad->SaveVersion = -1;
+	CHECK(!Bad->UpgradeToCurrent(), "a negative version is damage: try a backup");
+	delete Bad;
+}
+
 // Doors and room colours: wooden doors in every archway; walls, floors and ceilings each their own.
 static void TestDoorsAndRoomColours()
 {
@@ -3165,6 +3247,7 @@ int main(int argc, char** argv)
 	Run("Monster and boss catalogue", TestCatalogue);
 	Run("Settings save and load", TestSettings);
 	Run("Save backups", TestSaveBackups);
+	Run("Save versions", TestSaveVersions);
 	Run("Expedition stats", TestRunStats);
 	Run("Pathfinding (2,000 random rooms)", TestNavigation);
 	Run("Rooms building from their shapes", TestRoomBuilding);

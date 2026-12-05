@@ -549,6 +549,7 @@ When an expedition ends, by portal or by death, a summary comes up in town:
 - **Monster catalogue:** 250 distinct bosses, no zero stats, and themes only list monsters that exist.
 - **Settings:** settings survive a save, and saves from older versions still load.
 - **Save backups:** three slots in rotation, each overwriting the oldest; on restore the newest readable one wins and missing ones are skipped.
+- **Save versions:** an unversioned save from before versioning loads with every field intact and is brought up to the current version; every older version has an upgrade step; a save from a newer build still loads; damaged saves still fall back to a backup.
 - **Expedition stats:** renown halves on death.
 - **Pathfinding:** 24,000 routes in 2,000 random rooms with inward corners, pillars and props, for bodies 35-130 cm across:
   - Every route stays inside and keeps its distance from walls.
@@ -932,6 +933,8 @@ The project enables three built-in plugins that ship with the engine: **Procedur
 
 **Backups:** each time you come home from an expedition, and once each time you launch, your profile is also saved to one of three backup slots in rotation (`DelveProfile_v3_Backup1` to `3`), so the last three are always kept. If the main save is missing or can't be read, the game loads the newest backup that works, tells you which one it restored, and rewrites the main save from it.
 
+**Save versions:** every profile records the format it was written in (`SaveVersion`). When the format changes, the game upgrades older saves one step at a time as it loads them instead of starting a fresh profile, and the backups are upgraded the same way. Saves written before versioning count as version 0 and load unchanged. A save from a newer build still loads whatever this build understands. (Changing the format means bumping `UDelveSaveGame::CurrentVersion` and adding the step to `UpgradeToCurrent`; the slot name stays `DelveProfile_v3`.)
+
 To wipe your save, delete `Saved/SaveGames/DelveProfile_v3.sav` and the three `DelveProfile_v3_Backup` files (otherwise the newest backup is restored). To reset settings and bindings, delete `DelveSettings.sav`.
 
 ## Code map (`Source/Delve`)
@@ -962,7 +965,7 @@ To wipe your save, delete `Saved/SaveGames/DelveProfile_v3.sav` and the three `D
 | `DungeonPickup`, `DungeonProjectile`, `DungeonDoor` | Loot on the floor, enemy shots, the wooden doors in every archway (they shut for fights, and locked ones need a key) |
 | `DungeonHUD` | Health, stamina and statuses, gear, minimap and dungeon map, boss bar, labels, menus with item comparison, expedition summary |
 | `DungeonTypes` | Tiers and ratings, enchantments, item naming and value, stat and difficulty curves |
-| `DelveSaveGame` | Persistent profile |
+| `DelveSaveGame` | Persistent profile, its format version and the upgrade steps for older saves |
 | `DelveRoomProps` | The room pieces: every piece built from basic shapes, the theme kits, and the floor's colours for them |
 | `DelveSurfaces` | The surfaces: their settings, the texture painter, and loading the master materials |
 | `DelveModels`, `DelveModelLibrary` (generated), `DelveModelIds` (generated) | The model library, and building animated rigs from it with colours per material role |

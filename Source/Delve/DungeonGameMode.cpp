@@ -737,7 +737,8 @@ bool ADungeonGameMode::LoadProfile(ADungeonCharacter* Player)
 			return nullptr;
 		}
 		UDelveSaveGame* Loaded = Cast<UDelveSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, 0));
-		return Loaded && Loaded->Equipped.Num() == Dungeon::NumGearSlots ? Loaded : nullptr;
+		// Older formats are migrated, not wiped; the upgrade comes first, as it may change the gear layout.
+		return Loaded && Loaded->UpgradeToCurrent() && Loaded->Equipped.Num() == Dungeon::NumGearSlots ? Loaded : nullptr;
 	};
 	UDelveSaveGame* Save = Read(UDelveSaveGame::SlotName);
 	if (!Save)
@@ -805,6 +806,7 @@ void ADungeonGameMode::SaveProfile(bool bWaitForDisk, bool bBackup)
 	Save->LifetimeGold = Lifetime.GoldBanked;
 	Save->BestRenown = Lifetime.BestRenown;
 	Save->LifetimeSecrets = Lifetime.SecretsFound;
+	Save->SaveVersion = UDelveSaveGame::CurrentVersion;
 	Save->SavedAt = FDateTime::UtcNow().GetTicks();
 	const int32 BackupIndex = NextBackup;
 	if (bBackup)
