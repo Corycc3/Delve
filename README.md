@@ -776,7 +776,7 @@ Its first finding: boss hoards and treasure rooms upgraded *your current item* +
 - **What it measures:** *threat* is the damage a boss deals you over a whole fight, in units of your max health (fought to the end without dying or drinking), compared with the median of all 250. It also reports win rate with three draughts, fight length and staggers.
 - **Fair fights first:** at bare par gear almost every boss wins past the first floors (the difficulty curve outgrows par gear), so each floor's gear is first raised until an average player beats the plain archetypes (the Gilded variant: health, damage and timing all 1.0) three times in four.
 - **Odd pairings:** pairings more than about 22% harder or easier than their archetype and variant predict on their own.
-- **Robustness:** `--sensitivity` reruns with each player assumption changed (how often you're at range, parries, minions, barrages, dodging). Rankings barely move (rank correlation 0.96 or more in every case).
+- **Robustness:** `--sensitivity` reruns with each player assumption changed (how often you're at range, parries, minions, barrages, dodging). Rankings barely move (rank correlation 0.90 or more in every case; how you handle summoned minions matters most).
 - **What-if tuning:** `--tuning proposed_tuning.json` scales archetypes and variants without touching the C++.
 - `python3 boss_sim.py` writes `boss_results.json` (floors 5, 20 and 60; novice, average and skilled). `python3 -m unittest test_boss_sim` tests it, including that `data/bosses.json` still matches the C++.
 
