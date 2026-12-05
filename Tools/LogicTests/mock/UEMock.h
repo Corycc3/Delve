@@ -560,7 +560,7 @@ public:
 };
 class UCameraComponent : public USceneComponent { public: bool bUsePawnControlRotation = false; void SetFieldOfView(float) {} };
 class ULightComponentBase : public USceneComponent { public: uint32 CastShadows : 1 = 0; void SetCastShadows(bool) {} };
-class ULightComponent : public ULightComponentBase { public: void SetVolumetricScatteringIntensity(float) {} void SetIntensity(float) {} void SetLightColor(const FLinearColor&, bool = true) {} };
+class ULightComponent : public ULightComponentBase { public: void SetVolumetricScatteringIntensity(float) {} void SetIntensity(float V) { Intensity = V; } float Intensity = 0.f; void SetLightColor(const FLinearColor&, bool = true) {} };
 class ULocalLightComponent : public ULightComponent { public: void SetIntensityUnits(ELightUnits) {} void SetAttenuationRadius(float) {} };
 class UPointLightComponent : public ULocalLightComponent { public: float AttenuationRadius = 1000.f; void SetSourceRadius(float) {} };
 class UDirectionalLightComponent : public ULightComponent { public: void SetAtmosphereSunLight(bool) {} };

@@ -348,6 +348,12 @@ void ADungeonRoom::OpenChest(ADungeonInteractable* Chest, int32 Tier)
 	{
 		SpawnPickup(EPickupType::Draught, Front + Chest->GetActorForwardVector() * 70.f);
 	}
+	if (T == 2)
+	{
+		// Ornate chests sometimes hold one of the enchanter's tools (more often in a hidden chamber).
+		MaybeDropBenchPiece(RoomType == ERoomType::Hidden ? DelveEnchanter::ESource::HiddenChest : DelveEnchanter::ESource::OrnateChest,
+			Front + Chest->GetActorForwardVector() * 120.f);
+	}
 }
 
 void ADungeonRoom::RevealVault(const FVector& Location, int32 Tier)

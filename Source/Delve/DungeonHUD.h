@@ -54,9 +54,14 @@ private:
 	void DrawShop(ADungeonCharacter* Player, float S);
 	/** Hadda's anvil: pick anything you own to temper, with a before-and-after. */
 	void DrawForge(ADungeonCharacter* Player, float S);
+	/** The anvil's and the bench's left side: worn gear, the second set under it, and the pack. Mark (panel, cell) is
+	 *  outlined like an item picked up (the bench's chosen donor). Returns the top of the panels; OutDX/OutDW: the
+	 *  side panel's left edge and width. */
+	float DrawGearPanels(ADungeonCharacter* Player, float X, float Y, float W, float H, float S, int32 MarkPanel, int32 MarkCell, float& OutDX, float& OutDW);
+	void DrawEnchanter(ADungeonCharacter* Player, float S);
 	void DrawPanelFrame(ADungeonCharacter* Player, float X, float Y, float W, float H, float S);
 	/** Draws a scrolling grid of item cells; returns nothing, highlights cursor and held item. */
-	void DrawItemGrid(ADungeonCharacter* Player, const TArray<FItemData>& Items, int32 Capacity, int32 Container, int32 Cursor, bool bFocused, float X, float Y, int32 VisibleRows, float S);
+	void DrawItemGrid(ADungeonCharacter* Player, const TArray<FItemData>& Items, int32 Capacity, int32 Container, int32 Cursor, bool bFocused, float X, float Y, int32 VisibleRows, float S, int32 MarkIndex = INDEX_NONE);
 	void DrawItemCell(const FItemData* Item, const FString& EmptyLabel, float X, float Y, float W, float H, bool bSelected, bool bDimmed, float S, bool bHeld = false);
 	void DrawItemDetails(ADungeonCharacter* Player, const FItemData& Item, float X, float Y, float W, float S);
 

@@ -451,6 +451,7 @@ void ADungeonRoom::OnEnemyKilled(ADungeonEnemy* Enemy, const FVector& Location, 
 				{
 					Pile->SetLoot(Items, Gold, 0);
 				}
+				MaybeDropBenchPiece(DelveEnchanter::ESource::Mimic, Location);   // (over the hoard, where the room is surely clear)
 			}
 			else
 			{
@@ -671,6 +672,7 @@ void ADungeonRoom::SpawnBossRewards(const FEnemyDef& BossDef)
 	{
 		Pile->SetLoot(Hoard, Gold, Draughts);
 	}
+	MaybeDropBenchPiece(DelveEnchanter::ESource::Boss, Center);   // (hovering over the hoard)
 
 	// --- The way on, and the way home ---
 	// Stairs one side of the hoard and the portal the other, along whichever line has the most room.
@@ -875,4 +877,25 @@ ADungeonInteractable* ADungeonRoom::SpawnInteractable(EInteractKind Kind, const 
 		}
 	}
 	return Thing;
+}
+
+int32 ADungeonRoom::MaybeDropBenchPiece(DelveEnchanter::ESource Source, const FVector& Location)
+{
+	ADungeonCharacter* Player = Cast<ADungeonCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+	if (!Player || DelveEnchanter::IsComplete(Player->GetPiecesAccountedFor()))
+	{
+		return INDEX_NONE;   // (no dice rolled: the bench is whole, or every missing tool is already in hand or on the floor)
+	}
+	const float Roll = FMath::FRand();
+	if (Roll >= DelveEnchanter::DropChance(Source))
+	{
+		return INDEX_NONE;
+	}
+	const int32 Piece = DelveEnchanter::RollPiece(Source, Player->GetPiecesAccountedFor(), Roll, FMath::FRand());
+	if (Piece != INDEX_NONE)
+	{
+		SpawnPickup(EPickupType::BenchPiece, Location, FItemData(), Piece);
+		Player->NoteFloorPiece(Piece);
+	}
+	return Piece;
 }

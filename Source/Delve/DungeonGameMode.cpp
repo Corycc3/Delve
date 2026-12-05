@@ -786,6 +786,7 @@ bool ADungeonGameMode::LoadProfile(ADungeonCharacter* Player)
 	Lifetime.BestRenown = Save->BestRenown;
 	Lifetime.SecretsFound = Save->LifetimeSecrets;
 	Player->ApplyProfile(Save->Gold, Save->Draughts, Save->Equipped, Save->Pack, Save->Bank);
+	Player->SetBenchPieces(Save->BenchPieces);
 	return true;
 }
 
@@ -818,6 +819,7 @@ void ADungeonGameMode::SaveProfile(bool bWaitForDisk, bool bBackup)
 	Save->LifetimeGold = Lifetime.GoldBanked;
 	Save->BestRenown = Lifetime.BestRenown;
 	Save->LifetimeSecrets = Lifetime.SecretsFound;
+	Save->BenchPieces = Player->GetBenchPieces();   // (only the tools brought home: those carried are haul)
 	Save->SaveVersion = UDelveSaveGame::CurrentVersion;
 	Save->SavedAt = FDateTime::UtcNow().GetTicks();
 	const int32 BackupIndex = NextBackup;
