@@ -517,11 +517,11 @@ static void TestCatalogue()
 	for (int32 v = 0; v < 10; ++v)
 	{
 		const FEnemyDef& First = EnemyCatalog::Boss(v);
-		const FEnemyDef& FirstPlain = EnemyCatalog::Boss(3);    // the Venomous: all 1.0
+		const FEnemyDef& FirstPlain = EnemyCatalog::Boss(8);    // the Gilded: health, damage and stagger all 1.0
 		for (int32 a = 1; a < 25; ++a)
 		{
 			const FEnemyDef& B = EnemyCatalog::Boss(a * 10 + v);
-			const FEnemyDef& Plain = EnemyCatalog::Boss(a * 10 + 3);
+			const FEnemyDef& Plain = EnemyCatalog::Boss(a * 10 + 8);
 			CHECK(FMath::Abs(B.Health / Plain.Health - First.Health / FirstPlain.Health) < 1e-4f
 				&& FMath::Abs(B.Damage / Plain.Damage - First.Damage / FirstPlain.Damage) < 1e-4f
 				&& FMath::Abs(B.StaggerThreshold / Plain.StaggerThreshold - First.StaggerThreshold / FirstPlain.StaggerThreshold) < 1e-4f

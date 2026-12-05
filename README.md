@@ -801,17 +801,23 @@ Its first finding: boss hoards and treasure rooms upgraded *your current item* +
 `Tools/BalanceSim/boss_sim.py` duels every boss, one at a time, against a player in matching gear. The bosses come from `data/bosses.json`, which the logic-test binary writes from the real tables (`delve_tests --bosses`), so the sim can't drift from the C++.
 - **What it models:** the boss picks attacks by weight among those in range, winds up (faster when enraged under half health), recovers and summons (fewer than 8 alive), as `DungeonEnemy` does. Your block, armour, parries, the stagger meter and its drain, 0.3 s of invulnerability after a hit (so a fan or ring of shots lands once), element statuses (burn, poison and bleed tick unarmoured; withered halves healing; chill and shock cost damage), and three draughts.
 - **What it measures:** *threat* is the damage a boss deals you over a whole fight, in units of your max health (fought to the end without dying or drinking), compared with the median of all 250. It also reports win rate with three draughts, fight length and staggers.
-- **Fair fights first:** at bare par gear almost every boss wins past the first floors (the difficulty curve outgrows par gear), so each floor's gear is first raised until an average player beats the plain archetypes (the Venomous variant, all 1.0) three times in four.
+- **Fair fights first:** at bare par gear almost every boss wins past the first floors (the difficulty curve outgrows par gear), so each floor's gear is first raised until an average player beats the plain archetypes (the Gilded variant: health, damage and timing all 1.0) three times in four.
 - **Odd pairings:** pairings more than about 22% harder or easier than their archetype and variant predict on their own.
-- **Robustness:** `--sensitivity` reruns with each player assumption changed (how often you're at range, parries, minions, barrages, dodging). Rankings barely move (rank correlation 0.96 or more in every case).
+- **Robustness:** `--sensitivity` reruns with each player assumption changed (how often you're at range, parries, minions, barrages, dodging). Rankings barely move (rank correlation 0.90 or more in every case; how you handle summoned minions matters most).
 - **What-if tuning:** `--tuning proposed_tuning.json` scales archetypes and variants without touching the C++.
 - `python3 boss_sim.py` writes `boss_results.json` (floors 5, 20 and 60; novice, average and skilled). `python3 -m unittest test_boss_sim` tests it, including that `data/bosses.json` still matches the C++.
 
-First findings (December 2026; nothing in the game changed yet):
+First findings (December 2026, before tuning):
 - The archetype matters far more than the variant. At floor 20 the hardest archetypes (Fungal Behemoth, Headsman, Rotting Abomination) deal about twice the median, and the easiest (Dusk Moth Queen, Wailing Spectre) about a third of it.
 - Fire, poison and blood statuses tick unarmoured, so those bosses are much harder than ice, lightning and shadow ones. Because a variant's element replaces the archetype's, an elemental variant can make a poison archetype easier.
 - The Ancient (1.5× health, 1.1× damage, 1.3× stagger, slower windups) is the hardest variant, about 1.6× the median, and the top four pairings are all Ancients.
 - With the longsword, light attacks fill a boss's stagger meter more slowly than it drains (15% of the threshold a second), so only parries stagger a boss; the threshold multipliers (Ancient, Unyielding) barely matter to sword users.
+
+Tuning applied (December 2026), the nerfs only:
+- **Archetypes** (health / damage): Fungal Behemoth 1.0 / 0.8, Rotting Abomination 1.05 / 0.8, Headsman 0.9 / 1.0, Broodmother 0.9 / 0.9, Iron Juggernaut 1.25 / 1.05, Goblin Warchief 0.95 / 1.05, Ooze Tyrant 1.25 / 0.95.
+- **Variants:** the Ancient 1.3× health, 1.0× damage, 1.2× stagger; the Smouldering 0.9× damage; the Bloodsoaked 0.95× damage; the Venomous 0.9× health.
+- At floor 20 with the same gear, the hardest boss now deals 2.2× your max health over a fight instead of 4.4×, and no boss beats an average player more than half the time (35 did).
+- The buffs for the easy caster archetypes and for the Frostbound and Stormcalled are still only proposed (`proposed_tuning.json`), until projectile danger can be judged in Unreal.
 
 ## Pause, settings and controls
 

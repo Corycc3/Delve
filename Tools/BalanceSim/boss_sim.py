@@ -79,7 +79,7 @@ def apply_tuning(data, tuning):
     archetype (by title) and by variant (by epithet without "the"), e.g.
         {"archetypes": {"Headsman": {"health": 0.8}}, "variants": {"Ancient": {"health": 0.87, "stagger": 0.92}}}
     A boss's numbers are archetype x variant products in BuildBosses, so scaling either side is exact.
-    Calibration (gear above par) uses the Venomous variant, so tune it knowing that moves the baseline."""
+    Calibration (gear above par) uses the Gilded variant, so tune it knowing that moves the baseline."""
     for b in data["bosses"]:
         for scale in (tuning.get("archetypes", {}).get(b["title"], {}),
                       tuning.get("variants", {}).get(VARIANTS[b["variant"]], {})):
@@ -323,11 +323,11 @@ def flag_outliers(rows, high=1.4, low=0.7):
 
 
 def calibrate(floor, data, seed=1, target=0.75, duels=40):
-    """Gear levels above par at which an Average player beats the plain archetypes (the Venomous variant,
-    whose multipliers are all 1.0) `target` of the time with three draughts. At bare par gear almost
+    """Gear levels above par at which an Average player beats the plain archetypes (the Gilded variant,
+    whose health, damage and timing multipliers are all 1.0) `target` of the time with three draughts. At bare par gear almost
     every boss wins past the first few floors, which would hide the differences this sim is after;
     normalising to a fair fight first keeps the comparison about the bosses, not the gear curve."""
-    plain = [b for b in data["bosses"] if b["variant"] == VARIANTS.index("Venomous")]
+    plain = [b for b in data["bosses"] if b["variant"] == VARIANTS.index("Gilded")]
     for ahead in range(0, 61):
         wins = 0
         for b in plain:
