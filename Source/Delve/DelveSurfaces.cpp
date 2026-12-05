@@ -488,7 +488,7 @@ namespace DelveSurfaces
 	{
 		struct FRule { const TCHAR* Word; ESurface Surface; };
 		static const FRule Rules[] = {
-			{ TEXT("Crystal"), ESurface::Plain }, { TEXT("Slime"), ESurface::Plain }, { TEXT("Ooze"), ESurface::Plain },
+			{ TEXT("Crystal"), ESurface::Plain }, { TEXT("Prism"), ESurface::Plain }, { TEXT("Slime"), ESurface::Plain }, { TEXT("Ooze"), ESurface::Plain },
 			{ TEXT("Wraith"), ESurface::Plain }, { TEXT("Spectre"), ESurface::Plain }, { TEXT("Ghost"), ESurface::Plain },
 			{ TEXT("Fungal"), ESurface::Plain }, { TEXT("Mushroom"), ESurface::Plain }, { TEXT("Ember"), ESurface::Plain },
 			{ TEXT("Skeleton"), ESurface::Bone }, { TEXT("Bone"), ESurface::Bone }, { TEXT("Lich"), ESurface::Bone },

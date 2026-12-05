@@ -589,9 +589,177 @@ def moth():
     return m
 
 
+# ---------------------------------------------------------------------------------------------------
+# Native monsters: one for each of Ember Forge, Frost Hollows and Crystal Grotto.
+
+def crystal_pts(base, tip, r, n=5, point=0.32, twist=0.0):
+    """A faceted crystal: an n-sided prism from base that comes to a point at tip (raw facets, no QUALITY)."""
+    a, b = np.array(base, float), np.array(tip, float)
+    d = b - a
+    L = np.linalg.norm(d)
+    d = d / L
+    helper = np.array([0, 0, 1.0]) if abs(d[2]) < 0.9 else np.array([1.0, 0, 0])
+    u = np.cross(d, helper); u /= np.linalg.norm(u)
+    v = np.cross(d, u)
+    shoulder = a + d * L * (1 - point)
+    pts = []
+    for i in range(n):
+        ang = twist + 2 * math.pi * i / n
+        off = (u * math.cos(ang) + v * math.sin(ang)) * r
+        pts.append(tuple(a + off * 0.85))
+        pts.append(tuple(shoulder + off))
+    pts.append(tuple(b))
+    return pts
+
+
+def slagback():
+    """Ember Forge: a squat forge lizard under a shell of cooled slag. Break the shell (the Shell piece) and
+    the molten hide underneath shows."""
+    m = Model("Slagback", 50, 55, category="enemy")
+    b = m.piece("Body", (0, 0, -18))
+    b.add(BODY, ellipsoid_pts(46, 27, 17, (-4, 0, 0), 12, 6))
+    b.add(BODY, ellipsoid_pts(22, 25, 18, (26, 0, 1), 10, 5))
+    b.add(BODY, ellipsoid_pts(22, 22, 15, (-34, 0, -1), 10, 5))
+    b.add(ACCENT, ellipsoid_pts(40, 23, 12, (-4, 0, 6), 12, 5))                   # molten back under the shell
+    b.add(ACCENT, ellipsoid_pts(34, 15, 5, (-2, 0, -14), 10, 3))                  # glowing belly seam
+    h = m.piece("Head", (42, 0, -16))
+    h.add(BODY, ellipsoid_pts(15, 17, 11, (6, 0, 4), 10, 5))
+    h.add(BODY, [(8, y, z) for y in (-14, 14) for z in (-2, 10)] + [(30, y, z) for y in (-9, 9) for z in (0, 7)])     # broad flat snout
+    h.add(BODY, [(6, y, -6) for y in (-13, 13)] + [(28, y, -4) for y in (-8, 8)] + [(6, y, -1) for y in (-13, 13)] + [(28, 0, -1.5)])  # jaw
+    h.add(ACCENT, [(9, y, -2) for y in (-12.5, 12.5)] + [(29, y, -1) for y in (-7.6, 7.6)] + [(9, 0, -0.5), (29, 0, -0.2)])   # glowing mouth line
+    eyes(h, 18, 9.5, 10, 2.2, EYE, socket=TRIM)
+    for s in (1, -1):                                                              # brow ridges
+        h.add(TRIM, rock_pts((14, s * 9, 13.5), 4.5, 10, 70 + s, (1.4, 1, 0.6)))
+    sh = m.piece("Shell", (0, 0, -18))
+    rng = random.Random(11)
+    k = 0
+    for row, (y, z, r, xs) in enumerate([(0, 19, 10, (-34, 36)), (11, 16, 9, (-30, 32)), (-11, 16, 9, (-30, 32)),
+                                          (20, 9, 8, (-22, 26)), (-20, 9, 8, (-22, 26))]):
+        n = int((xs[1] - xs[0]) / (r * 1.45)) + 1
+        for i in range(n):
+            x = xs[0] + (xs[1] - xs[0]) * i / max(1, n - 1) + (row % 2) * 3
+            hump = 1 - (x / 46) ** 2
+            sh.add(TRIM, rock_pts((x, y + rng.uniform(-1.2, 1.2), z * (0.75 + 0.25 * hump)), r * rng.uniform(0.95, 1.15), 12, 80 + k, (1.15, 1.0, 0.55)))
+            k += 1
+    for name, x, y in (("Leg0", 24, -20), ("Leg1", 24, 20), ("Leg2", -26, -20), ("Leg3", -26, 20)):
+        s = 1 if y > 0 else -1
+        l = m.piece(name, (x, y, -26))
+        knee = (2, s * 20, 2)
+        l.add(BODY, limb_pts((0, 0, 4), knee, 8, 6.5, 8))
+        l.add(BODY, limb_pts(knee, (4, s * 24, -26), 6.5, 5, 8))
+        l.add(BODY, ellipsoid_pts(8, 6.5, 3, (7, s * 24, -27), 8, 3))
+        for k in (-1, 0, 1):
+            l.add(DARK, cone_pts((12, s * 24 + k * 3.5, -27), (17, s * 24 + k * 4.5, -28.5), 1.3, 4))
+    tl = m.piece("Tail", (-50, 0, -20))
+    prev = (0, 0, 0)
+    for i in range(1, 6):
+        pt = (-10 * i, 3 * math.sin(i * 0.8), -1.6 * i)
+        tl.add(BODY, limb_pts(prev, pt, 10 - i * 1.6, 10 - (i + 1) * 1.6 + 0.4, 6))
+        if i < 4:
+            tl.add(TRIM, rock_pts((pt[0] + 4, pt[1], pt[2] + 7 - i), 5 - i * 0.8, 8, 140 + i, (1.2, 1, 0.6)))
+        prev = pt
+    return m
+
+
+def rime_lurker():
+    """Frost Hollows: a gaunt, long-armed stalker with a ridge of ice along its back. It waits buried under
+    the floor with only the ice showing."""
+    m = Model("RimeLurker", 45, 70, category="enemy")
+    b = m.piece("Body", (0, 0, 0))
+    b.add(BODY, ellipsoid_pts(22, 21, 19, (16, 0, 14), 10, 6))                   # deep chest, high at the front
+    b.add(BODY, limb_pts((14, 0, 12), (-22, 0, 2), 17, 13, 10))
+    b.add(BODY, ellipsoid_pts(16, 17, 14, (-26, 0, 2), 10, 5))
+    spines = [(26, 31, 26), (16, 33, 32), (6, 30, 28), (-4, 26, 22), (-14, 22, 18), (-24, 17, 13), (-32, 13, 9)]
+    for i, (x, z, hgt) in enumerate(spines):
+        for s, lean in ((0, 0), (1, 7), (-1, 7)):
+            if s and i % 2:
+                continue
+            k = 1 if s == 0 else 0.6
+            b.add(ACCENT, crystal_pts((x, s * 6, z - 5), (x - 8 - lean * 0.3, s * lean, z + hgt * k), 4.2 * k, 5, 0.35, i * 0.7))
+    h = m.piece("Head", (36, 0, 22))
+    h.add(BODY, ellipsoid_pts(11, 10, 10, (2, 0, 2), 8, 5))
+    h.add(BODY, [(4, y, z) for y in (-8, 8) for z in (-2, 8)] + [(28, y, z) for y in (-3.5, 3.5) for z in (0, 5)])     # long narrow skull
+    h.add(BODY, [(2, y, -7) for y in (-7, 7)] + [(24, y, -6) for y in (-3, 3)] + [(2, y, -2) for y in (-7, 7)] + [(25, 0, -3)])  # jaw
+    h.add(DARK, [(6, y, -2.5) for y in (-6.5, 6.5)] + [(24.5, y, -2) for y in (-3, 3)] + [(6, 0, -1.5)])
+    for i in range(4):
+        for s in (1, -1):
+            h.add(ACCENT, cone_pts((20 - i * 4, s * (3 - i * 0.3), -1), (20.5 - i * 4, s * (3 - i * 0.3), -7 + i * 0.8), 1.0, 4))   # ice fangs
+    eyes(h, 15.5, 5.6, 6, 1.6, EYE, socket=DARK)
+    for s in (1, -1):
+        h.add(ACCENT, crystal_pts((0, s * 6, 9), (-14, s * 12, 20), 2.6, 5, 0.4))       # ice horns swept back
+    # Long front legs reaching down to knuckles; short, bent back legs.
+    for name, x, y in (("Leg0", 24, -17), ("Leg1", 24, 17)):
+        s = 1 if y > 0 else -1
+        l = m.piece(name, (x, y, 12))
+        elbow = (-4, s * 6, -40)
+        l.add(BODY, limb_pts((0, 0, 0), elbow, 7.5, 5.5, 8))
+        l.add(BODY, limb_pts(elbow, (8, s * 4, -78), 5.5, 4, 8))
+        l.add(ACCENT, crystal_pts((-5, s * 9, -36), (-14, s * 14, -26), 2.4, 5, 0.4))   # frost on the elbow
+        for k in (-1, 0, 1):
+            l.add(BONE, limb_pts((9, s * 4 + k * 3, -79), (17, s * 4 + k * 4, -81), 1.6, 0.8, 5, 3))
+    for name, x, y in (("Leg2", -28, -15), ("Leg3", -28, 15)):
+        s = 1 if y > 0 else -1
+        l = m.piece(name, (x, y, 0))
+        knee = (14, s * 5, -24)
+        hock = (-6, s * 5, -50)
+        l.add(BODY, limb_pts((0, 0, 0), knee, 10, 6, 8))
+        l.add(BODY, limb_pts(knee, hock, 6, 4, 8))
+        l.add(BODY, limb_pts(hock, (4, s * 5, -69), 4, 3.4, 8))
+        l.add(BONE, limb_pts((5, s * 5, -70), (13, s * 5, -71), 2, 1, 5, 3))
+    tl = m.piece("Tail", (-38, 0, 2))
+    prev = (0, 0, 0)
+    for i in range(1, 5):
+        pt = (-9 * i, 0, -6 * i + 1.0 * i * i)
+        tl.add(BODY, limb_pts(prev, pt, 6 - i * 1.1, 6 - (i + 1) * 1.1 + 0.3, 6))
+        prev = pt
+    tl.add(ACCENT, crystal_pts(prev, (prev[0] - 14, 0, prev[2] + 4), 2.6, 5, 0.5))
+    return m
+
+
+def prism_warden():
+    """Crystal Grotto: a floating crystal construct. It raises a ward of crystal panels (the Ward piece)
+    that turns blows back on whoever strikes it."""
+    m = Model("PrismWarden", 45, 95, category="enemy")
+    b = m.piece("Body", (0, 0, 0))
+    b.add(BODY, crystal_pts((0, 0, 8), (0, 0, -88), 22, 6, 0.62, 0.3))           # long point hanging below
+    b.add(BODY, crystal_pts((0, 0, 4), (0, 0, 46), 22, 6, 0.3, 0.3))
+    b.add(EYE, [(19.5, y, z) for y in (-5, 5) for z in (2, 10)] + [(23, 0, 6), (18, 0, -2), (18, 0, 14)])    # the core showing through a facet
+    for i in range(6):
+        a = 2 * math.pi * i / 6 + 0.3
+        c = (17 * math.cos(a), 17 * math.sin(a), 18)
+        b.add(ACCENT, crystal_pts(c, (27 * math.cos(a), 27 * math.sin(a), 38 + (i % 2) * 8), 4, 5, 0.4, i))
+    for i in range(3):                                                             # chips orbiting low
+        a = 2 * math.pi * i / 3
+        c = (20 * math.cos(a), 20 * math.sin(a), -40)
+        b.add(ACCENT, crystal_pts(c, (c[0] * 1.4, c[1] * 1.4, -62), 3, 5, 0.5))
+    h = m.piece("Head", (0, 0, 62))                                                # a crown shard floating above, apart from the body
+    h.add(BODY, crystal_pts((0, 0, -10), (0, 0, 26), 9, 5, 0.5, 0.6))
+    h.add(BODY, crystal_pts((0, 0, -4), (0, 0, -18), 7, 5, 0.7, 0.6))
+    for side in (-1, 1):                                                           # loose shards drifting at its flanks
+        a = m.piece("ArmL" if side < 0 else "ArmR", (2, side * 50, 6))
+        a.add(BODY, crystal_pts((0, 0, -26), (0, side * 3, 30), 6.5, 5, 0.3, 0.2))
+        a.add(BODY, crystal_pts((0, 0, -20), (0, side * 2, -42), 6.5, 5, 0.6, 0.2))
+        a.add(ACCENT, crystal_pts((-4, side * 10, -4), (-6, side * 20, 18), 3.2, 5, 0.45))
+        a.add(ACCENT, crystal_pts((5, side * 9, -14), (8, side * 18, -32), 3, 5, 0.45))
+    w = m.piece("Ward", (0, 0, 0))
+    for i in range(6):
+        a = 2 * math.pi * i / 6
+        c, t = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+        R = 62
+        pts = []
+        for dz in (-46, 36):
+            for dt in (-11, 11):
+                for dr in (0, 2):
+                    pts.append(((R + dr) * c[0] + dt * t[0], (R + dr) * c[1] + dt * t[1], dz - abs(dt) * 0.6))
+        pts += [((R + 1) * c[0], (R + 1) * c[1], 52), ((R + 1) * c[0], (R + 1) * c[1], -60)]
+        w.add(ACCENT, pts)
+    return m
+
+
 def build_enemies():
     return [zombie(), skeleton(), slime(), rat(), bat(), spider(), goblin(), cultist(), golem(), wraith(),
-            mushroom(), imp(), mimic(), knight(), ogre(False), ogre(True), hound(), serpent(), moth()]
+            mushroom(), imp(), mimic(), knight(), ogre(False), ogre(True), hound(), serpent(), moth(),
+            slagback(), rime_lurker(), prism_warden()]
 
 
 # Preview colours taken from the enemy data.
@@ -615,4 +783,7 @@ PREVIEW_COLOURS = {
     "Hound": {BODY: (0.55, 0.12, 0.10), ACCENT: (0.95, 0.9, 0.8)},
     "Serpent": {BODY: (0.15, 0.40, 0.38), ACCENT: (0.9, 0.85, 0.3)},
     "Moth": {BODY: (0.45, 0.40, 0.55), ACCENT: (0.95, 0.85, 0.5), EYE: (0.2, 0.2, 0.25)},
+    "Slagback": {BODY: (0.24, 0.13, 0.10), ACCENT: (1.0, 0.42, 0.08), EYE: (1.0, 0.78, 0.3), TRIM: (0.28, 0.26, 0.24)},
+    "RimeLurker": {BODY: (0.60, 0.68, 0.76), ACCENT: (0.72, 0.92, 1.0), EYE: (0.86, 1.0, 1.0)},
+    "PrismWarden": {BODY: (0.55, 0.35, 0.85), ACCENT: (0.85, 0.92, 1.0), EYE: (1.0, 1.0, 1.0)},
 }

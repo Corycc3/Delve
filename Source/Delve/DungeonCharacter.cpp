@@ -419,6 +419,7 @@ void ADungeonCharacter::Tick(float DeltaSeconds)
 		HandleMovement(PC, DeltaSeconds, Now);
 	}
 
+	UpdateLockOn(PC);
 	UpdateAttack(DeltaSeconds, Now);
 	UpdateRoll(Now);
 	UpdateStamina(DeltaSeconds, Now);
@@ -468,6 +469,13 @@ void ADungeonCharacter::HandleLook(APlayerController* PC)
 	if (Settings.bInvertY)
 	{
 		DeltaY = -DeltaY;
+	}
+
+	// Locked on: the camera holds the target, and a sideways flick of the mouse or stick switches foe.
+	if (bLockedOn && LockTarget.IsValid() && !bDead)
+	{
+		SteerLockOn(PC, DeltaX, static_cast<float>(Stick.X), Dt);
+		return;
 	}
 
 	FRotator Control = PC->GetControlRotation();
@@ -533,6 +541,12 @@ void ADungeonCharacter::HandleActions(APlayerController* PC, float Now)
 	}
 
 	const bool bCanAct = !bStaggered && !bRolling;
+
+	// Lock on to the foe you're looking at (R / R3), or let go.
+	if (DelveInput::WasPressed(PC, Settings, EDelveAction::LockOn))
+	{
+		ToggleLockOn(PC);
+	}
 
 	// Block (RMB). Raising the shield restarts the parry window.
 	bWantsBlock = DelveInput::IsDown(PC, Settings, EDelveAction::Block);
@@ -624,8 +638,9 @@ void ADungeonCharacter::HandleMovement(APlayerController* PC, float DeltaSeconds
 	}
 	Move->MaxWalkSpeed = Speed;
 
-	// Face the camera while fighting; face where you run otherwise.
-	const bool bFaceCamera = (bBlocking || bAttacking) && !bRolling;
+	// Face the camera while fighting or locked on (the camera holds the target, so you face it and
+	// strafe round it); face where you run otherwise, and when sprinting away from a locked foe.
+	const bool bFaceCamera = (bBlocking || bAttacking || (bLockedOn && !bSprinting)) && !bRolling;
 	Move->bOrientRotationToMovement = !bFaceCamera;
 	Move->bUseControllerDesiredRotation = bFaceCamera;
 

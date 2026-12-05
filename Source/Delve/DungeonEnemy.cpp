@@ -98,6 +98,17 @@ void ADungeonEnemy::InitEnemy(const FEnemyDef& InDef, float InPower, ADungeonRoo
 	NextHopTime = Now + FMath::FRandRange(0.5f, 1.2f);
 	StrafeSign = FMath::RandBool() ? 1.f : -1.f;
 
+	// Native abilities: lurkers start buried, wardens' first ward comes a little after they appear.
+	bBuried = Def.Native == ENativeAbility::Ambush;
+	BuriedSince = Now;
+	NextAwakeCount = Now + 0.5f;    // the rest of the room is still arriving over the next few frames
+	ShellBackAt = 0.f;
+	if (Def.Native == ENativeAbility::PrismWard)
+	{
+		WardClockStart = Now + FMath::FRandRange(2.5f, 4.5f);
+	}
+	UpdateNative(Now);
+
 	if (IsBoss())
 	{
 		if (ADungeonGameMode* GM = GetWorld()->GetAuthGameMode<ADungeonGameMode>())
@@ -138,6 +149,7 @@ void ADungeonEnemy::BuildBody()
 }
 
 float ADungeonEnemy::GetRadius() const       { return GetCapsuleComponent()->GetScaledCapsuleRadius(); }
+ADungeonRoom* ADungeonEnemy::GetRoom() const { return Room.Get(); }
 bool ADungeonEnemy::IsPackFighter() const    { return !IsBoss() && (Def.Behavior == EEnemyBehavior::Melee || Def.Behavior == EEnemyBehavior::Erratic); }
 float ADungeonEnemy::GetHalfHeight() const   { return GetCapsuleComponent()->GetScaledCapsuleHalfHeight(); }
 
@@ -249,6 +261,7 @@ void ADungeonEnemy::Tick(float DeltaSeconds)
 	{
 		return;
 	}
+	UpdateNative(Now);
 	ADungeonCharacter* Player = Cast<ADungeonCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
 
 	// Animation detail: beyond 15 m a monster's pose updates every other frame (half the monsters on
@@ -275,6 +288,25 @@ void ADungeonEnemy::Tick(float DeltaSeconds)
 	const float Distance = static_cast<float>(ToPlayer.Size());
 	const FVector Dir = Distance > 1.f ? ToPlayer / Distance : GetActorForwardVector();
 	const float SurfaceDistance = Distance - GetRadius() - PlayerRadius;
+
+	// A buried lurker does nothing but wait for its moment.
+	if (bBuried)
+	{
+		if (Now >= NextAwakeCount)
+		{
+			CachedOthersAwake = CountOthersAwake();
+			NextAwakeCount = Now + 0.5f;
+		}
+		if (!DelveNatives::ShouldWake(SurfaceDistance, false, CachedOthersAwake, Now - BuriedSince))
+		{
+			return;
+		}
+		WakeFromAmbush(Now, SurfaceDistance);
+		if (State != EEnemyState::Chase)
+		{
+			return;   // already winding up its leap
+		}
+	}
 
 	GetCharacterMovement()->MaxWalkSpeed = Def.Speed * SpeedFactor();
 
@@ -667,7 +699,9 @@ ESfx ADungeonEnemy::GetHitSound() const
 	{
 	case EDelveModel::Skeleton:
 	case EDelveModel::Golem:
+	case EDelveModel::PrismWarden:
 	case EDelveModel::Mimic:     return ESfx::HitBone;
+	case EDelveModel::Slagback:  return IsShellOn() ? ESfx::HitBone : ESfx::HitFlesh;   // the crust, or the hide under it
 	case EDelveModel::Knight:    return ESfx::HitMetal;
 	case EDelveModel::Slime:     return ESfx::Squelch;
 	default:                     return ESfx::HitFlesh;
@@ -686,8 +720,10 @@ ESfx ADungeonEnemy::GetVoice() const
 	case EDelveModel::Imp:
 	case EDelveModel::Moth:          return ESfx::Screech;
 	case EDelveModel::Spider:
-	case EDelveModel::Serpent:       return ESfx::Hiss;
+	case EDelveModel::Serpent:
+	case EDelveModel::Slagback:      return ESfx::Hiss;
 	case EDelveModel::Golem:         return ESfx::Rumble;
+	case EDelveModel::PrismWarden:   return ESfx::RuneTone;
 	case EDelveModel::Cultist:
 	case EDelveModel::Wraith:        return ESfx::Chant;
 	default:                         return IsBoss() ? ESfx::Roar : ESfx::Growl;
@@ -947,6 +983,17 @@ void ADungeonEnemy::FaceTowards(const FVector& Dir, float DeltaSeconds, float De
 void ADungeonEnemy::FireProjectile(const FVector& Direction, float Speed, float DamageMult)
 {
 	Delve::Sfx(this, ESfx::ProjectileFire, GetActorLocation(), 0.8f);
+	const bool bArrow = CurrentAttack.Kind == EAttackKind::Shot && CurrentAttack.Element == EElement::None;
+	FLinearColor Color = bArrow ? FLinearColor(0.8f, 0.75f, 0.6f) : Dungeon::ElementColor(CurrentAttack.Element);
+	if (Def.Native == ENativeAbility::PrismWard && CurrentAttack.Element == EElement::None)
+	{
+		Color = Def.Accent;   // crystal shards, not fire
+	}
+	SpawnShot(Direction, Speed, AttackDamage(DamageMult), Color, bArrow, CurrentAttack.Element);
+}
+
+void ADungeonEnemy::SpawnShot(const FVector& Direction, float Speed, float Damage, const FLinearColor& Color, bool bArrow, EElement Element)
+{
 	// Shots fly level at chest height so they can be blocked with the shield.
 	const FVector Dir = Direction.GetSafeNormal2D();
 	FVector Start = GetActorLocation() + Dir * (GetRadius() + 40.f);
@@ -957,9 +1004,7 @@ void ADungeonEnemy::FireProjectile(const FVector& Direction, float Speed, float 
 		ADungeonProjectile::StaticClass(), SpawnTransform, this, this, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (Shot)
 	{
-		const bool bArrow = CurrentAttack.Kind == EAttackKind::Shot && CurrentAttack.Element == EElement::None;
-		const FLinearColor Color = bArrow ? FLinearColor(0.8f, 0.75f, 0.6f) : Dungeon::ElementColor(CurrentAttack.Element);
-		Shot->InitProjectile(AttackDamage(DamageMult), Speed, Color, IsBoss() ? 1.6f : 1.f, bArrow, CurrentAttack.Element);
+		Shot->InitProjectile(Damage, Speed, Color, IsBoss() ? 1.6f : 1.f, bArrow, Element);
 		Shot->FinishSpawning(SpawnTransform);
 	}
 }
@@ -1039,6 +1084,13 @@ float ADungeonEnemy::ReceiveHit(const FPlayerHit& Hit)
 
 	float Mult = bWasStaggered ? 2.f : 1.f;    // stunned (and frozen) enemies take double damage
 
+	// Native abilities: a slag shell or a prism ward soaks most of it; a buried lurker is caught unawares.
+	const bool bShellOn = IsShellOn();
+	const bool bWardUp = IsWardUp();
+	const bool bWasBuried = bBuried;
+	const float NativeMult = DelveNatives::DamageTakenMult(Def.Native, bShellOn, bWasBuried, bWardUp);
+	Mult *= NativeMult;
+
 	// Element reactions: the first element on the hit that reacts with what this foe carries.
 	const DelveElements::FTargetState Carrying = GetElementState();
 	EElementCombo Combo = EElementCombo::None;
@@ -1104,6 +1156,11 @@ float ADungeonEnemy::ReceiveHit(const FPlayerHit& Hit)
 			NumberColor = FLinearColor(1.f, 0.8f, 0.2f);   // double damage on a staggered foe
 			NumberScale *= 1.35f;
 		}
+		if (NativeMult < 1.f)
+		{
+			NumberColor = FLinearColor(0.6f, 0.6f, 0.66f);  // soaked up by a shell or a ward
+			NumberScale *= 0.85f;
+		}
 		GM->AddDamageNumber(GetActorLocation() + FVector(0.f, 0.f, GetHalfHeight() + 20.f), Dealt, NumberColor, NumberScale);
 		GM->NoteDamageDealt(Dealt);
 	}
@@ -1153,7 +1210,16 @@ float ADungeonEnemy::ReceiveHit(const FPlayerHit& Hit)
 		}
 	}
 
-	if (!IsBoss() && !Def.bHeavy && Def.Radius < 60.f && State != EEnemyState::Active)
+	if (Def.Native == ENativeAbility::SlagShell && bShellOn && DelveNatives::CracksShell(Hit.bHeavy, Hit.Enchant, Hit.ProcStatus, false))
+	{
+		CrackShell(Now);
+	}
+	if (bWasBuried)
+	{
+		WakeFromAmbush(Now, -1.f);
+	}
+
+	if (!bWasBuried && !IsBoss() && !Def.bHeavy && Def.Radius < 60.f && State != EEnemyState::Active)
 	{
 		const FVector Push = (GetActorLocation() - Hit.FromLocation).GetSafeNormal2D();
 		LaunchCharacter(Push * 300.f, true, false);
@@ -1162,6 +1228,10 @@ float ADungeonEnemy::ReceiveHit(const FPlayerHit& Hit)
 	if (Health <= 0.f)
 	{
 		Die(true);
+	}
+	else if (bWardUp)
+	{
+		ReflectShards(Hit.FromLocation, Now);
 	}
 	return Dealt;
 }
@@ -1289,6 +1359,10 @@ void ADungeonEnemy::Stagger(bool bFromParry)
 	StateStart = Now;
 	StateEnd = Now + Duration;
 	HideTelegraph();   // interrupted: the blow never comes
+	if (Def.Native == ENativeAbility::SlagShell && IsShellOn())
+	{
+		CrackShell(Now);   // reeling, the crust splits
+	}
 	StaggerMeter = 0.f;
 	NextAttackTime = StateEnd + 0.3f;
 	GetCharacterMovement()->StopMovementImmediately();
@@ -1395,6 +1469,13 @@ void ADungeonEnemy::UpdateVisuals(float Now)
 	if (IsFrozen())       AddTint(FLinearColor(0.85f, 0.95f, 1.f), 0.7f);
 	if (Now < PoisonUntil && PoisonStacks > 0) AddTint(FLinearColor(0.35f, 0.9f, 0.15f), 0.3f);
 	if (Now < BleedUntil && BleedStacks > 0)   AddTint(FLinearColor(0.8f, 0.02f, 0.02f), 0.3f);
+	if (Def.Native == ENativeAbility::PrismWard)
+	{
+		// The ward's tell: the crystal brightens and pulses; while it's up it stays lit.
+		const DelveNatives::EWardPhase Ward = WardPhase(Now);
+		if (Ward == DelveNatives::EWardPhase::Tell) AddTint(FLinearColor(0.95f, 0.9f, 1.f), 0.35f + 0.3f * FMath::Abs(FMath::Sin(Now * 14.f)));
+		if (IsWardUp())                            AddTint(Def.Accent, 0.3f);
+	}
 
 	float WeaponPitch = 20.f;
 	switch (State)
@@ -1501,6 +1582,12 @@ void ADungeonEnemy::UpdateVisuals(float Now)
 	if (!bHovers)
 	{
 		RootOffset.Z -= GetHalfHeight() * (1.f - ScaleZ);
+	}
+	if (Def.Native == ENativeAbility::Ambush)
+	{
+		// Buried with only the ice on its back above the floor; it bursts up when it wakes.
+		const float Rise = bBuried ? 0.f : EnemyEaseOut(FMath::Clamp((Now - WokeAt) / 0.35f, 0.f, 1.f));
+		RootOffset.Z -= (1.f - Rise) * GetHalfHeight() * 2.f * DelveNatives::AmbushSink;
 	}
 	VisualRoot->SetRelativeScale3D(FVector(ScaleXY, ScaleXY, ScaleZ));
 	VisualRoot->SetRelativeRotation(LeanRot);
@@ -1706,6 +1793,151 @@ void ADungeonEnemy::SpawnGore(const FVector& Where, const FVector& Direction, in
 	ADungeonFX::Burst(GetWorld(), Where, Direction, Color, Style, Count, Size);
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// Native abilities (rules in DelveNatives)
+
+DelveNatives::EWardPhase ADungeonEnemy::WardPhase(float Now) const
+{
+	if (Def.Native != ENativeAbility::PrismWard || bDead || State == EEnemyState::Staggered || IsFrozen())
+	{
+		return DelveNatives::EWardPhase::Down;   // a stagger or a freeze breaks the ward
+	}
+	return DelveNatives::WardPhaseAt(Now - WardClockStart);
+}
+
+bool ADungeonEnemy::IsWardUp() const
+{
+	return WardPhase(GetWorld()->GetTimeSeconds()) == DelveNatives::EWardPhase::Up;
+}
+
+bool ADungeonEnemy::IsShellOn() const
+{
+	return Def.Native == ENativeAbility::SlagShell && GetWorld()->GetTimeSeconds() >= ShellBackAt;
+}
+
+void ADungeonEnemy::UpdateNative(float Now)
+{
+	static const FName ShellSlot(TEXT("Shell")), WardSlot(TEXT("Ward"));
+	if (Def.Native == ENativeAbility::SlagShell)
+	{
+		const bool bOn = IsShellOn();
+		if (bOn != bShellShown)
+		{
+			bShellShown = bOn;
+			if (USceneComponent* Shell = Rig.Find(ShellSlot))
+			{
+				Shell->SetVisibility(bOn, true);
+			}
+			if (bOn)
+			{
+				Delve::Sfx(this, ESfx::StoneGrind, GetActorLocation(), 0.7f);   // the crust sets again
+			}
+		}
+	}
+	else if (Def.Native == ENativeAbility::PrismWard)
+	{
+		const DelveNatives::EWardPhase WardNow = WardPhase(Now);
+		const bool bUp = WardNow == DelveNatives::EWardPhase::Up;
+		if (WardNow != LastWardPhase)
+		{
+			if (WardNow == DelveNatives::EWardPhase::Tell)
+			{
+				Delve::Sfx(this, ESfx::WindupCast, GetActorLocation(), 0.9f);
+			}
+			else if (bUp)
+			{
+				Delve::Sfx(this, ESfx::RuneTone, GetActorLocation(), 1.f);
+				ADungeonFX::Burst(GetWorld(), GetActorLocation(), FVector::UpVector, Def.Accent, EBurstStyle::Sparks, 10, 0.8f);
+			}
+			else if (LastWardPhase == DelveNatives::EWardPhase::Up && State == EEnemyState::Staggered)
+			{
+				Delve::Sfx(this, ESfx::PotShatter, GetActorLocation(), 0.9f);   // knocked down mid-ward
+			}
+			LastWardPhase = WardNow;
+		}
+		if (USceneComponent* Ward = Rig.Find(WardSlot))
+		{
+			if (bUp != bWardShown)
+			{
+				bWardShown = bUp;
+				Ward->SetVisibility(bUp, true);
+			}
+			if (bUp)
+			{
+				Ward->SetRelativeRotation(FRotator(0.f, FMath::Fmod(Now * 50.f, 360.f), 0.f));
+			}
+		}
+	}
+}
+
+void ADungeonEnemy::CrackShell(float Now)
+{
+	ShellBackAt = Now + DelveNatives::ShellRegrowSeconds;
+	const FVector Back = GetActorLocation() + FVector(0.f, 0.f, GetHalfHeight() * 0.4f);
+	ADungeonFX::Burst(GetWorld(), Back, FVector::UpVector, FLinearColor(0.28f, 0.26f, 0.24f), EBurstStyle::Chips, 12, 1.1f);
+	ADungeonFX::Burst(GetWorld(), Back, FVector::UpVector, Def.Accent, EBurstStyle::Sparks, 10, 0.9f);
+	Delve::Sfx(this, ESfx::WallCrumble, Back, 0.8f);
+	UpdateNative(Now);
+}
+
+void ADungeonEnemy::WakeFromAmbush(float Now, float SurfaceDistance)
+{
+	if (!bBuried)
+	{
+		return;
+	}
+	bBuried = false;
+	WokeAt = Now;
+	const FVector Feet = GetActorLocation() - FVector(0.f, 0.f, GetHalfHeight() * 0.8f);
+	ADungeonFX::Burst(GetWorld(), Feet, FVector::UpVector, Def.Accent, EBurstStyle::Chips, 14, 1.f);
+	Delve::Sfx(this, ESfx::ComboShatter, Feet, 0.9f);
+	Delve::Sfx(this, GetVoice(), GetActorLocation(), 1.f);
+	State = EEnemyState::Chase;
+	NextAttackTime = Now;
+	// Out of the ice with a leap, if the player is in reach of one.
+	for (int32 i = 0; i < Def.Attacks.Num() && SurfaceDistance >= 0.f; ++i)
+	{
+		const FEnemyAttack& A = Def.Attacks[i];
+		if (A.Kind == EAttackKind::Leap && SurfaceDistance >= A.MinRange && SurfaceDistance <= A.MaxRange)
+		{
+			BeginAttack(i, Now);
+			break;
+		}
+	}
+}
+
+void ADungeonEnemy::ReflectShards(const FVector& Towards, float Now)
+{
+	if (Now < NextReflectTime)
+	{
+		return;
+	}
+	NextReflectTime = Now + DelveNatives::ReflectCooldown;
+	const FVector Dir = (Towards - GetActorLocation()).GetSafeNormal2D();
+	const FVector Aim = Dir.IsNearlyZero() ? GetActorForwardVector() : Dir;
+	Delve::Sfx(this, ESfx::Glint, GetActorLocation(), 1.f);
+	Delve::Sfx(this, ESfx::ProjectileFire, GetActorLocation(), 0.9f);
+	for (int32 i = 0; i < DelveNatives::ReflectShards; ++i)
+	{
+		const float Angle = (i - (DelveNatives::ReflectShards - 1) * 0.5f) * DelveNatives::ReflectSpread;
+		SpawnShot(Aim.RotateAngleAxis(Angle, FVector::UpVector), DelveNatives::ReflectSpeed, AttackDamage(DelveNatives::ReflectDamageMult), Def.Accent, false, EElement::None);
+	}
+}
+
+int32 ADungeonEnemy::CountOthersAwake() const
+{
+	int32 Awake = 0;
+	for (TActorIterator<ADungeonEnemy> It(GetWorld()); It; ++It)
+	{
+		const ADungeonEnemy* Other = *It;
+		if (Other && Other != this && !Other->IsDying() && !Other->IsBuried() && Other->Room == Room)
+		{
+			++Awake;
+		}
+	}
+	return Awake;
+}
 
 void ADungeonEnemy::PrewarmModel(const FEnemyDef& Def)
 {

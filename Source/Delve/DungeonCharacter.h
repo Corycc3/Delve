@@ -7,12 +7,14 @@
 #include "DelveSettings.h"
 #include "DelveMoves.h"
 #include "DelveElements.h"
+#include "DelveLockOn.h"
 #include "DungeonCharacter.generated.h"
 
 class USpringArmComponent;
 class UCameraComponent;
 class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
+class ADungeonEnemy;
 class ADungeonPickup;
 class ADungeonDoor;
 class ADungeonInteractable;
@@ -190,6 +192,8 @@ public:
 	bool IsDead() const { return bDead; }
 	bool IsBlocking() const { return bBlocking; }
 	bool IsRolling() const { return bRolling; }
+	/** The foe the camera and swings are locked on, or null. */
+	ADungeonEnemy* GetLockTarget() const;
 	float GetHealth() const { return Health; }
 	float GetStamina() const { return Stamina; }
 	float GetMaxHealth() const;
@@ -268,6 +272,15 @@ private:
 	void HandleLook(APlayerController* PC);
 	void HandleMovement(APlayerController* PC, float DeltaSeconds, float Now);
 	void HandleActions(APlayerController* PC, float Now);
+	// Lock-on (DungeonCharacterLockOn.cpp)
+	void ToggleLockOn(APlayerController* PC);
+	/** Lets go of a target that died, left the room or got too far (switching to the next foe if one died). */
+	void UpdateLockOn(APlayerController* PC);
+	/** Steers the camera onto the locked target and switches target on a mouse or stick flick. */
+	void SteerLockOn(APlayerController* PC, float MouseYaw, float StickX, float DeltaSeconds);
+	/** The foes that can be locked: alive and in the room you're in. Out and Enemies line up. */
+	void GatherLockCandidates(TArray<ADungeonEnemy*>& Enemies, TArray<DelveLockOn::FCandidate>& Out) const;
+	void ReleaseLock();
 	void HandleMenuInput(APlayerController* PC);
 	void HandleInventoryInput(APlayerController* PC);
 	void HandleBankInput(APlayerController* PC);
@@ -450,6 +463,12 @@ private:
 	TWeakObjectPtr<ADungeonDoor> InteractDoor;
 	TWeakObjectPtr<ADungeonInteractable> InteractThing;
 	TWeakObjectPtr<ADungeonPickup> InteractPickup;
+
+	// Lock-on
+	TWeakObjectPtr<ADungeonEnemy> LockTarget;
+	/** Set while locked, so a target destroyed mid-frame is noticed (its weak pointer just goes null). */
+	bool bLockedOn = false;
+	DelveLockOn::FFlick LockFlick;
 
 	// Inventory cursor
 	int32 InvPanel = 1;

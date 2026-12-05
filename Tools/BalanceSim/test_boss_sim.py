@@ -38,13 +38,14 @@ class BossData(unittest.TestCase):
                 self.assertLess(s, len(self.data["regulars"]))
 
     def test_ancient_is_the_variant_the_tables_say(self):
-        # EnemyCatalog BuildVariants: the Ancient has 1.5x health, 1.1x damage, 1.3x stagger threshold and
-        # 1.1x slower windups, against the Venomous variant's plain 1.0s.
+        # EnemyCatalog BuildVariants (tuned December 2026): the Ancient has 1.3x health, 1.0x damage, 1.2x
+        # stagger threshold and 1.1x slower windups, against the Gilded variant's plain 1.0s.
+        gilded = b.VARIANTS.index("Gilded")
         for a in range(25):
-            plain, ancient = self.data["bosses"][a * 10 + VENOMOUS], self.data["bosses"][a * 10 + ANCIENT]
-            self.assertAlmostEqual(ancient["health"] / plain["health"], 1.5, places=3)
-            self.assertAlmostEqual(ancient["damage"] / plain["damage"], 1.1, places=3)
-            self.assertAlmostEqual(ancient["stagger"] / plain["stagger"], 1.3, places=3)
+            plain, ancient = self.data["bosses"][a * 10 + gilded], self.data["bosses"][a * 10 + ANCIENT]
+            self.assertAlmostEqual(ancient["health"] / plain["health"], 1.3, places=3)
+            self.assertAlmostEqual(ancient["damage"] / plain["damage"], 1.0, places=3)
+            self.assertAlmostEqual(ancient["stagger"] / plain["stagger"], 1.2, places=3)
             for pa, aa in zip(plain["attacks"], ancient["attacks"]):
                 self.assertAlmostEqual(aa["windup"] / pa["windup"], 1.1, places=3)
 

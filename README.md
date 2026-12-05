@@ -91,6 +91,16 @@ These are generic fantasy creatures, each with its own fighting style:
 | Mushroom Brute | Heavy swings and poison spore rings |
 | Imp | Fast flier that shoots fireballs |
 
+**Native monsters.** Three floors each have a monster found nowhere else, with a rule of its own, so those floors play differently and don't just look different (rules in `DelveNatives`):
+
+| Monster | Floor | What makes it different |
+|---|---|---|
+| **Slagback** | Ember Forge | A squat forge lizard under a shell of cooled slag. While the shell is on it takes **half damage** (grey numbers) and sounds like stone. A **heavy attack**, any **frost** (weapon or jewellery proc) or a **stagger** cracks the shell off in a burst of chips and sparks, showing the glowing molten hide underneath; it sets again after 6 s. It bites, and spits fire from range. Too heavy to shove. |
+| **Rime Lurker** | Frost Hollows | A gaunt, long-armed stalker with a ridge of ice down its back. It waits **buried**, with only the ice above the floor and no health bar. It bursts out when you come within 5 m, when it's hit, once nothing else in the room is awake (so a room never stalls on it), or after 40 s at most, and opens with a **leap** if you're in reach. Hit one before it wakes for **1.5× damage**. Its claws chill. |
+| **Prism Warden** | Crystal Grotto | A floating crystal construct that keeps its distance, fires shard volleys and throws a shard ring if you close in. Every 7 s, after a **0.7 s tell** (it brightens and pulses, with a casting hum), it raises a **ward** of spinning crystal panels for 2.5 s. Blows on the ward deal only **20%** and throw a fan of **three shards** back at you (blockable, or roll through them). A stagger or a freeze breaks the ward. |
+
+Each makes up roughly a fifth of its floor's monsters. Bosses have no native abilities.
+
 Every attack has a windup: the enemy glows yellow and raises its weapon. It tracks you for most of the windup, then commits, so you can block, parry, sidestep or roll.
 
 **Floor marks.** During every windup the danger zone is painted on the floor: a dark red outline of exactly where the blow lands, plus a bright fill that grows to the edge as the windup runs out. When it's full, the attack lands. Each attack draws its real shape:
@@ -391,11 +401,12 @@ Previews are in `Docs/Models/`:
 | `adventurer.png` | The adventurer from the front and back, and how gear looks worn: plate, chain, helmet, legs, boots, gloves, backpack, jewellery. It also shows a townsperson. |
 | `weapons.png` | All weapons and shields, plus the monsters' bow. Grey means "tier colour": in game each piece takes its tier's colour, tinted by any enchantment. |
 | `armour_and_pickups.png` | Armour pieces, jewellery, the draught, the key and the coins. |
-| `monsters.png` | 19 bodies: zombie, skeleton, slime, rat, bat, spider, goblin, cultist, golem, wraith, mushroom brute, imp, mimic, knight, ogre (one and two heads), hound, serpent and moth. The humanoids share the adventurer's frame. |
+| `monsters.png` | 22 bodies: zombie, skeleton, slime, rat, bat, spider, goblin, cultist, golem, wraith, mushroom brute, imp, mimic, knight, ogre (one and two heads), hound, serpent, moth, and the three native monsters (slagback, rime lurker, prism warden). The humanoids share the adventurer's frame. |
+| `natives.png`, `natives_side.png` | The native monsters in each of their states: the slagback with and without its shell, the rime lurker standing and buried, the prism warden with its ward down and up. Made by `Tools/ModelBuilder/preview_natives.py`. |
 
 Details:
 - **Worn gear shows on your body** in its tier's colour. Weapons sit in your right hand, and shields are held on your left arm.
-- **Animation:** your arms reach for your weapon and shield, and your legs stride as you walk. Monster legs walk, wings flap, tails sway, mimics chomp, and slimes wobble.
+- **Animation:** your arms reach for your weapon and shield, and your legs stride as you walk. Monster legs walk, wings flap, tails sway, mimics chomp, and slimes wobble. The slagback's `Shell` piece hides when cracked, the prism warden's `Ward` piece shows and spins while the ward is up, and a buried rime lurker sits sunk into the floor until it bursts up.
 - **Monster colours** come from each monster's data.
 - **Bosses** use their archetype's body, scaled up.
 
@@ -509,6 +520,16 @@ Everything is posed in code every frame, in layers: locomotion, then actions, th
 
 Key poses are rendered offline from the same maths in `Docs/Animation` (`Tools/ModelBuilder/pose_preview.py`).
 
+## Lock-on
+
+Press **R** (or **R3**) to lock on to a foe. The camera holds it, you face it and strafe round it, and your swings snap to it, so combos and heavies land on the one you chose rather than wherever the camera drifted.
+- **Which foe:** it has to be in the room you're in, within 18 m and in front of the camera. Of those, you lock the one nearest the middle of the view, and a nearer foe wins a close call.
+- **Switching:** flick the mouse or the right stick left or right to move to the next foe that way round the view. The stick switches once per push. Slow mouse drift never switches.
+- **Letting go:** press the key again. The lock also lets go if the foe leaves the room, gets more than 24 m away, or you die or go home. When your target dies, the lock moves to the next foe in front of you, if there is one.
+- **With nobody to lock,** the key swings the camera round behind you.
+- **Sprinting** turns you to run where you're going, and the camera stays on the foe. A small gold diamond marks the target.
+- **Rebinding:** you can rebind it in the controls menu like any other action. Older settings saves pick up the default.
+
 ## Minimap and dungeon map
 
 - **Minimap** (top right): about four rooms across, scrolling smoothly with you. Your arrow points where the camera looks.
@@ -582,7 +603,9 @@ When an expedition ends, by portal or by death, a summary comes up in town:
 - **Weapon sounds:** every move of every weapon has its own swing and hit sound (no plain swing). Spins whirl, stabs hiss and pierce, hammers thud, fists add no weapon layer, and every new sound renders.
 - **Item icons:** every item type has an icon of at least three valid pieces (convex shapes inside the box, good radii), with some part in the tier colour. No two are the same, and an empty slot draws none. Painted in four tiers, each has a solid picture, clear corners and real light and shade (not one flat colour).
 - **Wandering trader:** traders come every 3-5 floors at the start and thin out with depth (over many simulated expeditions there are about 7 in the first 30 floors, and far fewer between floors 120 and 150). Prices are checked. Over 300 floors, every floor that asks for a camp gets exactly one, never in the start room or a room holding keys, and no other floor gets one.
+- **Native monsters:** each native lives on exactly its own floor (a fifth to a third of the spawns), has its ability, model and description, and no other monster or boss has one; old monster ids are unchanged. The shell cracks only on heavy blows, frost (weapon or proc) and staggers and halves damage while on; a lurker wakes on a hit, on approach, when nothing else in the room is awake or after its longest wait, and buried only its ice stands above the floor (15-60 cm) with hide, head and limbs below; the ward runs tell, up, down on its timeline, up under 45% of the time, with a readable tell. The models carry the `Shell` and `Ward` pieces the game hides and shows, and the shell sits over the molten back.
 - **Element reactions:** each pairing gives the right reaction or none, steam takes priority over douse, nothing refreezes straight after a thaw, one dose of poison won't flare, and every reaction has a callout, a description and a sound.
+- **Lock-on:** the toggle picks the foe nearest the middle of the view that's in front, in range and in your room, and a nearer foe wins at the same angle. Switching takes the next foe left or right round the view, skips foes it can't lock, stays put at the end of the line and works across the wrap at 180°. The camera's aim clamps its pitch, turns the short way round without overshooting, and settles. The stick switches once per push and needs releasing first, a quick mouse flick switches and slow drift never does. The lock breaks beyond its range, and the control has its own default key, survives a save and is added to older saves.
 - **Atmosphere:** each of the 10 themes has its own non-silent ambience loop and footsteps, and every new windup and footstep sound renders.
 
 Bugs they've found (all fixed):
@@ -782,17 +805,23 @@ Its first finding: boss hoards and treasure rooms upgraded *your current item* +
 `Tools/BalanceSim/boss_sim.py` duels every boss, one at a time, against a player in matching gear. The bosses come from `data/bosses.json`, which the logic-test binary writes from the real tables (`delve_tests --bosses`), so the sim can't drift from the C++.
 - **What it models:** the boss picks attacks by weight among those in range, winds up (faster when enraged under half health), recovers and summons (fewer than 8 alive), as `DungeonEnemy` does. Your block, armour, parries, the stagger meter and its drain, 0.3 s of invulnerability after a hit (so a fan or ring of shots lands once), element statuses (burn, poison and bleed tick unarmoured; withered halves healing; chill and shock cost damage), and three draughts.
 - **What it measures:** *threat* is the damage a boss deals you over a whole fight, in units of your max health (fought to the end without dying or drinking), compared with the median of all 250. It also reports win rate with three draughts, fight length and staggers.
-- **Fair fights first:** at bare par gear almost every boss wins past the first floors (the difficulty curve outgrows par gear), so each floor's gear is first raised until an average player beats the plain archetypes (the Venomous variant, all 1.0) three times in four.
+- **Fair fights first:** at bare par gear almost every boss wins past the first floors (the difficulty curve outgrows par gear), so each floor's gear is first raised until an average player beats the plain archetypes (the Gilded variant: health, damage and timing all 1.0) three times in four.
 - **Odd pairings:** pairings more than about 22% harder or easier than their archetype and variant predict on their own.
-- **Robustness:** `--sensitivity` reruns with each player assumption changed (how often you're at range, parries, minions, barrages, dodging). Rankings barely move (rank correlation 0.96 or more in every case).
+- **Robustness:** `--sensitivity` reruns with each player assumption changed (how often you're at range, parries, minions, barrages, dodging). Rankings barely move (rank correlation 0.90 or more in every case; how you handle summoned minions matters most).
 - **What-if tuning:** `--tuning proposed_tuning.json` scales archetypes and variants without touching the C++.
 - `python3 boss_sim.py` writes `boss_results.json` (floors 5, 20 and 60; novice, average and skilled). `python3 -m unittest test_boss_sim` tests it, including that `data/bosses.json` still matches the C++.
 
-First findings (December 2026; nothing in the game changed yet):
+First findings (December 2026, before tuning):
 - The archetype matters far more than the variant. At floor 20 the hardest archetypes (Fungal Behemoth, Headsman, Rotting Abomination) deal about twice the median, and the easiest (Dusk Moth Queen, Wailing Spectre) about a third of it.
 - Fire, poison and blood statuses tick unarmoured, so those bosses are much harder than ice, lightning and shadow ones. Because a variant's element replaces the archetype's, an elemental variant can make a poison archetype easier.
 - The Ancient (1.5× health, 1.1× damage, 1.3× stagger, slower windups) is the hardest variant, about 1.6× the median, and the top four pairings are all Ancients.
 - With the longsword, light attacks fill a boss's stagger meter more slowly than it drains (15% of the threshold a second), so only parries stagger a boss; the threshold multipliers (Ancient, Unyielding) barely matter to sword users.
+
+Tuning applied (December 2026), the nerfs only:
+- **Archetypes** (health / damage): Fungal Behemoth 1.0 / 0.8, Rotting Abomination 1.05 / 0.8, Headsman 0.9 / 1.0, Broodmother 0.9 / 0.9, Iron Juggernaut 1.25 / 1.05, Goblin Warchief 0.95 / 1.05, Ooze Tyrant 1.25 / 0.95.
+- **Variants:** the Ancient 1.3× health, 1.0× damage, 1.2× stagger; the Smouldering 0.9× damage; the Bloodsoaked 0.95× damage; the Venomous 0.9× health.
+- At floor 20 with the same gear, the hardest boss now deals 2.2× your max health over a fight instead of 4.4×, and no boss beats an average player more than half the time (35 did).
+- The buffs for the easy caster archetypes and for the Frostbound and Stormcalled are still only proposed (`proposed_tuning.json`), until projectile danger can be judged in Unreal.
 
 ## Pause, settings and controls
 
@@ -940,6 +969,7 @@ Each was checked by planting the mistake it looks for and seeing it reported.
 | Pause | Esc or P | Menu |
 | Dungeon map | M or Tab | D-pad up |
 | Switch weapon set | C | D-pad right |
+| Lock on / let go (flick mouse or right stick to switch foe) | R | R3 |
 | Debug console | ` or F10 | - |
 
 Menus:
@@ -991,10 +1021,12 @@ To wipe your save, delete `Saved/SaveGames/DelveProfile_v3.sav` and the three `D
 | `DelveIcons` | Inventory pictures for all 21 kinds of item: shapes, materials and the pixel painter (height, lighting, metal reflections, wood, leather, gold, gems) |
 | `DelveTrade` | The wandering trader: how often one turns up by depth, stock and prices |
 | `DelveElements` | Element reactions: wet, steam, freeze, shatter, conduct, flare, cauterise, douse |
+| `DelveNatives` | The native monsters' rules: slag shell, ambush, prism ward (timings, damage multipliers, when to wake) |
 | `DelveTelegraph` | The floor marks for each attack's windup: real shape and size, as convex pieces |
 | `DelveKeys` | The iron key designs: silhouettes as convex pieces, used for pickups, gate emblems and HUD icons |
+| `DelveLockOn` | Lock-on maths: which foe to lock, switching left and right, the camera's aim and turn, mouse and stick flicks |
 | `DelveNav` | Pathfinding inside a room: walkable outline plus obstacles, routes sized to each monster |
-| `DungeonCharacter` | The player, split by subject. `DungeonCharacter.cpp`: construction, stats and the frame update (look, movement, stamina, statuses). `DungeonCharacterCombat.cpp`: attacks, rolls, taking hits, wards, elements, draughts, death. `DungeonCharacterVisuals.cpp`: body, weapon and shield poses. `DungeonCharacterInteract.cpp`: what's in reach, interacting, digging. `DungeonCharacterLoot.cpp`: gear, pack and bank, shops and the anvil, picking up. `DungeonCharacterRun.cpp`: entering the dungeon, new floors, coming home, the profile. `DungeonCharacterMenus.cpp`: menus, settings, key capture. `DungeonCharacterDebug.cpp`: the debug console. `DungeonCharacterShared.h`: combat-feel tuning and helpers they share |
+| `DungeonCharacter` | The player, split by subject. `DungeonCharacter.cpp`: construction, stats and the frame update (look, movement, stamina, statuses). `DungeonCharacterCombat.cpp`: attacks, rolls, taking hits, wards, elements, draughts, death. `DungeonCharacterVisuals.cpp`: body, weapon and shield poses. `DungeonCharacterInteract.cpp`: what's in reach, interacting, digging. `DungeonCharacterLoot.cpp`: gear, pack and bank, shops and the anvil, picking up. `DungeonCharacterRun.cpp`: entering the dungeon, new floors, coming home, the profile. `DungeonCharacterMenus.cpp`: menus, settings, key capture. `DungeonCharacterDebug.cpp`: the debug console. `DungeonCharacterLockOn.cpp`: target lock-on. `DungeonCharacterShared.h`: combat-feel tuning and helpers they share |
 | `DungeonInteractable` | Inn, merchant, blacksmith, gate, hoard, stairs, portal, shrine, chests and mimics, lever torch, rune plates, buried cache, trial plinth |
 | `DungeonBreakable` | Pots, crates and cracked walls |
 | `DungeonPickup`, `DungeonProjectile`, `DungeonDoor` | Loot on the floor, enemy shots, the wooden doors in every archway (they shut for fights, and locked ones need a key) |
@@ -1014,7 +1046,9 @@ To wipe your save, delete `Saved/SaveGames/DelveProfile_v3.sav` and the three `D
 
 - **Stat and difficulty curves:** `DungeonTypes.cpp` (`LevelPower`, `FloorItemLevel`, `EnemyPower`).
 - **Monsters, themes and bosses:** `EnemyCatalog.cpp`.
+- **Native monsters' abilities:** the constants in `DelveNatives.h` (shell regrow, wake radius, ward timing, reflected shards).
 - **Drop rates, gold and hoard contents:** `DungeonRoomCombat.cpp` (`OnEnemyKilled`, `OnCleared`, `SpawnBossRewards`).
+- **Lock-on:** ranges, view cone, camera turn speed and pitch limits, and flick thresholds at the top of `DelveLockOn.h`.
 - **Combat feel:** the constants in `DungeonCharacterShared.h` (roll timing and speed, stamina costs and regeneration, sprint, the weapon rest pose).
 - **Sounds and music:** each effect's recipe is a few lines in `DelveSounds.cpp`; per-sound volumes are in `DelveAudio.cpp` (`BaseVolume`). Music: each theme's style sheet (key, mode, chords, tempo, instruments, tune seed, loudness) is in `DelveThemeScoreData::Build` in `DelveThemeScore.cpp`, the general and boss scores in `DelveSounds.cpp`; fade speeds and the hand-over to the fight are in `UDelveAudio::Tick`, the mood rules in `Delve::FightMood`, and the ranges and combat hold in `ADungeonGameMode::UpdateMusicIntensity`.
 - **Hit feedback:** gore styles per body in `DungeonEnemy.cpp` (`SpawnGore`); number colours in `ReceiveHit`.

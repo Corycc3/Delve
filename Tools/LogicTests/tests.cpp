@@ -26,6 +26,7 @@
 #include "DelveTrade.h"
 #include "DelveIcons.h"
 #include "DelveElements.h"
+#include "DelveNatives.h"
 #include "DelveSounds.h"
 #include "DelveSurfaces.h"
 #include "DelveRoomProps.h"
@@ -35,6 +36,7 @@
 #include "DungeonInteractable.h"
 #include "DelveTownKit.h"
 #include "DelveModels.h"
+#include "DelveLockOn.h"
 #undef private
 #undef protected
 
@@ -516,11 +518,11 @@ static void TestCatalogue()
 	for (int32 v = 0; v < 10; ++v)
 	{
 		const FEnemyDef& First = EnemyCatalog::Boss(v);
-		const FEnemyDef& FirstPlain = EnemyCatalog::Boss(3);    // the Venomous: all 1.0
+		const FEnemyDef& FirstPlain = EnemyCatalog::Boss(8);    // the Gilded: health, damage and stagger all 1.0
 		for (int32 a = 1; a < 25; ++a)
 		{
 			const FEnemyDef& B = EnemyCatalog::Boss(a * 10 + v);
-			const FEnemyDef& Plain = EnemyCatalog::Boss(a * 10 + 3);
+			const FEnemyDef& Plain = EnemyCatalog::Boss(a * 10 + 8);
 			CHECK(FMath::Abs(B.Health / Plain.Health - First.Health / FirstPlain.Health) < 1e-4f
 				&& FMath::Abs(B.Damage / Plain.Damage - First.Damage / FirstPlain.Damage) < 1e-4f
 				&& FMath::Abs(B.StaggerThreshold / Plain.StaggerThreshold - First.StaggerThreshold / FirstPlain.StaggerThreshold) < 1e-4f
@@ -1431,6 +1433,152 @@ static void TestMoves()
 	CHECK(!DelveMoves::InShape(Slam, O, F, FVector2D(-150.f, -200.f), 30.f), "slam: far from the impact");
 	FWeaponMove Flurry = Line; Flurry.ActiveStart = 0.2f; Flurry.ActiveEnd = 0.8f; Flurry.Hits = 3;
 	CHECK(DelveMoves::HitWindow(Flurry, 0.1f) == INDEX_NONE && DelveMoves::HitWindow(Flurry, 0.25f) == 0 && DelveMoves::HitWindow(Flurry, 0.5f) == 1 && DelveMoves::HitWindow(Flurry, 0.8f) == 2, "hit windows");
+}
+
+// Highest point (cm, capsule-centred) of a model's triangles in one role, with every piece at rest.
+static float ModelTop(int32 ModelId, EModelRole Role)
+{
+	const DelveModels::FModelData& M = DelveModels::GetModel(ModelId);
+	const int16* Tris = DelveModels::GetTriangleData();
+	float Top = -1e9f;
+	for (int32 p = M.FirstPiece; p < M.FirstPiece + M.NumPieces; ++p)
+	{
+		const DelveModels::FPieceData& Piece = DelveModels::GetPiece(p);
+		for (int32 sct = Piece.FirstSection; sct < Piece.FirstSection + Piece.NumSections; ++sct)
+		{
+			const DelveModels::FSectionData& Sec = DelveModels::GetSection(sct);
+			if (Sec.Role != static_cast<uint8>(Role)) continue;
+			for (int32 t = Sec.FirstTri; t < Sec.FirstTri + Sec.NumTris; ++t)
+				for (int32 v = 0; v < 3; ++v)
+					Top = std::max(Top, Tris[t * 9 + v * 3 + 2] * 0.1f + Piece.PivotZ);
+		}
+	}
+	return Top;
+}
+
+static bool ModelHasPiece(int32 ModelId, const char* Slot)
+{
+	const DelveModels::FModelData& M = DelveModels::GetModel(ModelId);
+	for (int32 p = M.FirstPiece; p < M.FirstPiece + M.NumPieces; ++p)
+		if (std::string(DelveModels::GetPiece(p).Slot) == Slot) return true;
+	return false;
+}
+
+static void TestNatives()
+{
+	using namespace DelveNatives;
+	using EnemyCatalog::Regular;
+
+	// Each native lives on exactly one floor, its own, and nobody else has an ability.
+	struct FNative { int32 Id; const char* Theme; ENativeAbility Ability; int32 Model; };
+	const FNative Natives[] = {
+		{ EnemyCatalog::Slagback, "Ember Forge", ENativeAbility::SlagShell, EDelveModel::Slagback },
+		{ EnemyCatalog::RimeLurker, "Frost Hollows", ENativeAbility::Ambush, EDelveModel::RimeLurker },
+		{ EnemyCatalog::PrismWarden, "Crystal Grotto", ENativeAbility::PrismWard, EDelveModel::PrismWarden },
+	};
+	for (const FNative& N : Natives)
+	{
+		const FEnemyDef& D = Regular(N.Id);
+		CHECK(D.Native == N.Ability, "%s has the wrong ability", *D.Name);
+		CHECK(DelveModels::EnemyModel(D) == N.Model, "%s uses model %d", *D.Name, DelveModels::EnemyModel(D));
+		CHECK(std::string(Describe(N.Ability)).size() > 20, "%s ability has no description", *D.Name);
+		int32 Homes = 0;
+		for (const FDungeonTheme& T : EnemyCatalog::Themes())
+		{
+			for (int32 i = 0; i < T.Enemies.Num(); ++i)
+			{
+				if (T.Enemies[i] != N.Id) continue;
+				++Homes;
+				CHECK(T.Name.S == N.Theme, "%s turns up in %s", *D.Name, *T.Name);
+				float Total = 0.f;
+				for (float W : T.Weights) Total += W;
+				const float Share = T.Weights[i] / Total;
+				CHECK(Share > 0.12f && Share < 0.35f, "%s is %.0f%% of %s: a regular sight, not the whole floor", *D.Name, Share * 100.f, *T.Name);
+			}
+		}
+		CHECK(Homes == 1, "%s lives on %d floors", *D.Name, Homes);
+		for (const FEnemyAttack& A : D.Attacks)
+		{
+			CHECK(A.Kind != EAttackKind::Summon, "%s summons: natives fight alone", *D.Name);
+		}
+	}
+	for (int32 r = 0; r < EnemyCatalog::NumRegular; ++r)
+	{
+		const bool bNative = r == EnemyCatalog::Slagback || r == EnemyCatalog::RimeLurker || r == EnemyCatalog::PrismWarden;
+		CHECK(bNative == (Regular(r).Native != ENativeAbility::None), "%s ability", *Regular(r).Name);
+	}
+	for (int32 b = 0; b < EnemyCatalog::NumBosses(); ++b)
+	{
+		CHECK(EnemyCatalog::Boss(b).Native == ENativeAbility::None, "boss %d has a native ability", b);
+	}
+	// The old roster keeps its ids (saves and the debug console know them by number and name).
+	CHECK(EnemyCatalog::Mimic == 15 && EnemyCatalog::Slagback == 16 && EnemyCatalog::NumRegular == 19, "regular ids moved");
+	CHECK(EnemyCatalog::Regulars().Num() == EnemyCatalog::NumRegular, "regular list size");
+	CHECK(Regular(EnemyCatalog::Slagback).bHeavy, "a shelled slagback is too heavy to shove (and kept off the first rooms)");
+	CHECK(DelveSurfaces::ForMonster(TEXT("Prism Warden")) == DelveSurfaces::ESurface::Plain, "the warden is smooth crystal");
+
+	// Slag Shell: heavy blows, frost (weapon or proc) and staggers crack it; ordinary blows don't.
+	CHECK(!CracksShell(false, EEnchant::None, EEnchant::None, false), "a light blow cracks the shell");
+	CHECK(!CracksShell(false, EEnchant::Fire, EEnchant::Poison, false), "fire and poison crack the shell");
+	CHECK(CracksShell(true, EEnchant::None, EEnchant::None, false), "a heavy blow doesn't crack the shell");
+	CHECK(CracksShell(false, EEnchant::Ice, EEnchant::None, false), "frost doesn't crack the shell");
+	CHECK(CracksShell(false, EEnchant::Fire, EEnchant::Ice, false), "a frost proc doesn't crack the shell");
+	CHECK(CracksShell(false, EEnchant::None, EEnchant::None, true), "a stagger doesn't crack the shell");
+	CHECK(DamageTakenMult(ENativeAbility::SlagShell, true, false, false) == ShellDamageMult && ShellDamageMult == 0.5f, "shell halves damage");
+	CHECK(DamageTakenMult(ENativeAbility::SlagShell, false, false, false) == 1.f, "cracked shell: full damage");
+	CHECK(ShellRegrowSeconds >= 4.f && ShellRegrowSeconds <= 10.f, "shell regrows in %.1f s", ShellRegrowSeconds);
+
+	// Ambush: wakes on a hit, on approach, when the room is otherwise asleep, or after a long wait.
+	CHECK(!ShouldWake(AmbushWakeRadius + 1.f, false, 2, 1.f), "woke with the player far away");
+	CHECK(ShouldWake(AmbushWakeRadius - 1.f, false, 2, 1.f), "didn't wake with the player close");
+	CHECK(ShouldWake(3000.f, true, 2, 1.f), "didn't wake when hit");
+	CHECK(ShouldWake(3000.f, false, 0, 1.f), "stayed buried with nothing else awake: the room would never clear");
+	CHECK(ShouldWake(3000.f, false, 3, AmbushMaxSeconds), "stayed buried forever");
+	CHECK(DamageTakenMult(ENativeAbility::Ambush, false, true, false) == AmbushBonus && AmbushBonus > 1.f, "buried bonus");
+	CHECK(DamageTakenMult(ENativeAbility::Ambush, false, false, false) == 1.f, "awake: normal damage");
+	// Buried, only the ice shows: the hide, head and limbs are all under the floor; the spikes stand above it.
+	{
+		const DelveModels::FModelData& M = DelveModels::GetModel(EDelveModel::RimeLurker);
+		const float Floor = -M.RefHalfHeight;
+		const float Sink = M.RefHalfHeight * 2.f * AmbushSink;
+		for (EModelRole Role : { EModelRole::Body, EModelRole::Bone, EModelRole::Eye, EModelRole::Dark })
+		{
+			CHECK(ModelTop(EDelveModel::RimeLurker, Role) - Sink < Floor, "buried lurker shows role %d above the floor (%.1f over)", (int)Role,
+				ModelTop(EDelveModel::RimeLurker, Role) - Sink - Floor);
+		}
+		const float Ice = ModelTop(EDelveModel::RimeLurker, EModelRole::Accent) - Sink - Floor;
+		CHECK(Ice > 15.f && Ice < 60.f, "buried lurker's ice stands %.1f cm above the floor", Ice);
+	}
+
+	// Prism Ward: down, a clear tell, up for a while, down again, repeating; never up most of the time.
+	CHECK(WardPhaseAt(-0.1f) == EWardPhase::Down, "ward before the first cycle");
+	CHECK(WardPhaseAt(0.f) == EWardPhase::Tell && WardPhaseAt(WardTell - 0.01f) == EWardPhase::Tell, "the tell opens the cycle");
+	CHECK(WardPhaseAt(WardTell + 0.01f) == EWardPhase::Up && WardPhaseAt(WardTell + WardSeconds - 0.01f) == EWardPhase::Up, "ward up after the tell");
+	CHECK(WardPhaseAt(WardTell + WardSeconds + 0.01f) == EWardPhase::Down, "ward drops");
+	CHECK(WardPhaseAt(WardEvery + 0.01f) == EWardPhase::Tell && WardPhaseAt(3.f * WardEvery + WardTell + 0.5f) == EWardPhase::Up, "ward repeats");
+	CHECK(WardTell >= 0.5f, "ward tell %.2f s is too short to read", WardTell);
+	CHECK(WardSeconds / WardEvery < 0.45f, "ward up %.0f%% of the time", 100.f * WardSeconds / WardEvery);
+	{
+		int32 Up = 0, Tell = 0;
+		for (int32 i = 0; i < 7000; ++i)
+		{
+			const EWardPhase Ph = WardPhaseAt(i * 0.01f);
+			Up += Ph == EWardPhase::Up; Tell += Ph == EWardPhase::Tell;
+		}
+		CHECK(std::abs(Up - 7000 * WardSeconds / WardEvery) < 30 && std::abs(Tell - 7000 * WardTell / WardEvery) < 30, "ward timeline (%d up, %d tell)", Up, Tell);
+	}
+	CHECK(DamageTakenMult(ENativeAbility::PrismWard, false, false, true) == WardDamageMult && WardDamageMult < 0.5f, "ward soaks blows");
+	CHECK(DamageTakenMult(ENativeAbility::PrismWard, false, false, false) == 1.f, "no ward: normal damage");
+	CHECK(ReflectShards >= 1 && ReflectCooldown > 0.f && ReflectDamageMult > 0.f, "reflection tuning");
+	CHECK(DamageTakenMult(ENativeAbility::None, true, true, true) == 1.f, "ordinary monsters ignore native rules");
+
+	// The parts the game hides and shows exist in the models.
+	CHECK(ModelHasPiece(EDelveModel::Slagback, "Shell"), "slagback model has no Shell piece");
+	CHECK(ModelHasPiece(EDelveModel::PrismWarden, "Ward"), "warden model has no Ward piece");
+	CHECK(ModelHasPiece(EDelveModel::Slagback, "Leg3") && ModelHasPiece(EDelveModel::RimeLurker, "Leg3"), "four-legged natives trot");
+	CHECK(!ModelHasPiece(EDelveModel::PrismWarden, "LegL"), "the warden floats");
+	// The shell covers the molten back: its top stands over the hide's.
+	CHECK(ModelTop(EDelveModel::Slagback, EModelRole::Trim) > ModelTop(EDelveModel::Slagback, EModelRole::Accent) + 2.f, "shell doesn't cover the molten back");
 }
 
 static void TestElements()
@@ -3399,6 +3547,154 @@ static void DumpTownSounds(const char* Dir)
 	std::fclose(F);
 }
 
+// ---------------------------------------------------------------------------------------------
+// Lock-on: which foe the toggle picks, switching left and right, the camera's aim and turn, the
+// mouse and stick flick, when the lock lets go, and the rebindable control.
+
+static void TestLockOn()
+{
+	using namespace DelveLockOn;
+	auto Near = [](float A, float B, float Tol) { return FMath::Abs(A - B) <= Tol; };
+	const FVector O(0.f, 0.f, 0.f);
+	auto At = [](float YawDeg, float Dist) { const float R = FMath::DegreesToRadians(YawDeg); return FVector(FMath::Cos(R) * Dist, FMath::Sin(R) * Dist, 0.f); };
+	auto Cand = [](const FVector& L, bool bValid = true) { FCandidate C; C.Location = L; C.bValid = bValid; return C; };
+
+	// Angles round the view, wrapping at 180.
+	CHECK(Near(YawOffset(O, 0.f, FVector(0.f, 100.f, 0.f)), 90.f, 0.01f), "a foe on +Y is 90 degrees right");
+	CHECK(Near(YawOffset(O, 350.f, FVector(100.f, 0.f, 0.f)), 10.f, 0.01f), "the offset doesn't wrap: %f", YawOffset(O, 350.f, FVector(100.f, 0.f, 0.f)));
+	CHECK(Near(YawOffset(O, -170.f, At(170.f, 500.f)), -20.f, 0.01f), "the offset doesn't wrap across 180");
+
+	// The toggle: in front, in range, nearest the centre; nearer wins at the same angle.
+	{
+		TArray<FCandidate> C;
+		CHECK(PickTarget(O, 0.f, C) == INDEX_NONE, "picked a target from nobody");
+		C.Add(Cand(At(50.f, 600.f)));    // off to the side
+		C.Add(Cand(At(5.f, 900.f)));     // almost dead ahead
+		C.Add(Cand(At(0.f, 2500.f)));    // dead ahead but out of range
+		C.Add(Cand(At(180.f, 300.f)));   // behind
+		C.Add(Cand(At(0.f, 400.f), false));   // in another room
+		CHECK(PickTarget(O, 0.f, C) == 1, "didn't pick the foe in front: %d", PickTarget(O, 0.f, C));
+		C.Add(Cand(At(5.f, 500.f)));
+		CHECK(PickTarget(O, 0.f, C) == 5, "at the same angle the nearer foe should win");
+		// Turn round and the one behind is the target.
+		CHECK(PickTarget(O, 180.f, C) == 3, "the view yaw is ignored");
+		// Nobody in range and in front.
+		TArray<FCandidate> Far;
+		Far.Add(Cand(At(0.f, LockRange + 10.f)));
+		Far.Add(Cand(At(LockHalfAngle + 5.f, 300.f)));
+		CHECK(PickTarget(O, 0.f, Far) == INDEX_NONE, "locked a foe out of range or outside the view");
+	}
+
+	// Switching: nearest round the view in the asked direction, staying put at the end of the line.
+	{
+		TArray<FCandidate> C;
+		C.Add(Cand(At(-30.f, 700.f)));   // left
+		C.Add(Cand(At(0.f, 700.f)));     // centre (current)
+		C.Add(Cand(At(40.f, 700.f)));    // right
+		C.Add(Cand(At(15.f, 700.f), false));   // not lockable: skipped
+		C.Add(Cand(At(20.f, LockRange + 50.f)));   // out of range: skipped
+		C.Add(Cand(At(90.f, 700.f)));    // further right
+		CHECK(SwitchTarget(O, 0.f, C, 1, 1) == 2, "switching right didn't take the next foe right: %d", SwitchTarget(O, 0.f, C, 1, 1));
+		CHECK(SwitchTarget(O, 0.f, C, 1, -1) == 0, "switching left didn't take the foe on the left");
+		CHECK(SwitchTarget(O, 0.f, C, 2, 1) == 5, "switching right again didn't move on");
+		CHECK(SwitchTarget(O, 0.f, C, 0, -1) == 0, "switching past the end should stay put");
+		CHECK(SwitchTarget(O, 0.f, C, 1, 0) == 1 && SwitchTarget(O, 0.f, C, INDEX_NONE, 1) == INDEX_NONE, "no direction or no target should change nothing");
+		// Across the back of the view (yaw 180): the foe at 190 is just to the right of the one at 160.
+		TArray<FCandidate> W;
+		W.Add(Cand(At(160.f, 700.f)));
+		W.Add(Cand(At(-170.f, 700.f)));
+		W.Add(Cand(At(100.f, 700.f)));
+		CHECK(SwitchTarget(O, 175.f, W, 0, 1) == 1, "switching right broke where the angle wraps");
+		CHECK(SwitchTarget(O, 175.f, W, 1, -1) == 0, "switching left broke where the angle wraps");
+	}
+
+	// The camera's aim: level, and clamped when the foe is right below or towering above.
+	{
+		const FRotator Level = AimAt(FVector(0.f, 0.f, 100.f), FVector(0.f, 500.f, 100.f));
+		CHECK(Near(static_cast<float>(Level.Yaw), 90.f, 0.01f) && Near(static_cast<float>(Level.Pitch), 0.f, 0.01f), "level aim is off: %f %f", Level.Yaw, Level.Pitch);
+		const FRotator Down = AimAt(FVector(0.f, 0.f, 100.f), FVector(500.f, 0.f, -100.f));
+		CHECK(Down.Pitch < -20.f && Down.Pitch >= MinPitch, "looking down at a foe: %f", Down.Pitch);
+		CHECK(Near(static_cast<float>(AimAt(FVector(0.f, 0.f, 500.f), FVector(10.f, 0.f, 0.f)).Pitch), MinPitch, 0.01f), "a foe at your feet should clamp the pitch");
+		CHECK(Near(static_cast<float>(AimAt(FVector(0.f, 0.f, 0.f), FVector(100.f, 0.f, 900.f)).Pitch), MaxPitch, 0.01f), "a towering foe should clamp the pitch");
+		CHECK(Near(static_cast<float>(AimAt(O, O).Pitch), 0.f, 0.01f), "aiming at your own position should be harmless");
+	}
+
+	// Turning the camera: eases in, the short way round, never overshooting, and settles.
+	{
+		const FRotator Desired(-10.f, -170.f, 0.f);
+		FRotator R(0.f, 170.f, 5.f);
+		const FRotator First = TurnToward(R, Desired, 1.f / 60.f);
+		CHECK(First.Yaw > 170.f && First.Yaw < 190.f, "the camera turned the long way round: %f", First.Yaw);
+		CHECK(First.Roll == 0.f, "the camera rolled");
+		CHECK(TurnToward(R, Desired, 0.f) .Yaw == R.Yaw, "no time passed but the camera moved");
+		for (int32 i = 0; i < 120; ++i)
+		{
+			R = TurnToward(R, Desired, 1.f / 60.f);
+		}
+		CHECK(Near(static_cast<float>(FRotator::NormalizeAxis(R.Yaw - Desired.Yaw)), 0.f, 0.05f) && Near(static_cast<float>(R.Pitch), -10.f, 0.05f), "the camera didn't settle on the target: %f %f", R.Yaw, R.Pitch);
+		// A long frame lands on the target rather than past it.
+		const FRotator Long = TurnToward(FRotator(0.f, 0.f, 0.f), FRotator(0.f, 60.f, 0.f), 5.f);
+		CHECK(Long.Yaw > 59.9f && Long.Yaw <= 60.f, "a long frame overshot: %f", Long.Yaw);
+		// Pitch stored as 350 (Unreal's 0-360 form) means -10.
+		CHECK(Near(static_cast<float>(TurnToward(FRotator(350.f, 0.f, 0.f), FRotator(-10.f, 0.f, 0.f), 1.f).Pitch), -10.f, 0.01f), "pitch in 0-360 form confused the turn");
+	}
+
+	// Flicks: one switch per stick push; a quick mouse flick switches, slow drift never does.
+	{
+		FFlick F;
+		CHECK(F.Update(0.f, 0.8f, 0.016f) == 1, "pushing the stick right didn't switch");
+		CHECK(F.Update(0.f, 0.9f, 0.016f) == 0, "holding the stick switched again");
+		CHECK(F.Update(0.f, 0.45f, 0.016f) == 0 && F.Update(0.f, 0.8f, 0.016f) == 0, "easing off only half-way re-armed the stick");
+		CHECK(F.Update(0.f, 0.1f, 0.016f) == 0 && F.Update(0.f, -0.7f, 0.016f) == -1, "pushing the stick left after letting go didn't switch left");
+		F.Reset();
+		CHECK(F.Update(MouseFlick + 1.f, 0.f, 0.016f) == 1, "a quick mouse flick right didn't switch");
+		CHECK(F.Update(0.f, 0.f, 0.016f) == 0, "a flick switched twice");
+		CHECK(F.Update(-(MouseFlick * 0.6f), 0.f, 0.016f) == 0 && F.Update(-(MouseFlick * 0.6f), 0.f, 0.016f) == -1, "a two-frame flick left didn't switch");
+		F.Reset();
+		int32 Switches = 0;
+		for (int32 i = 0; i < 600; ++i)
+		{
+			Switches += FMath::Abs(F.Update(0.25f, 0.f, 1.f / 60.f));   // 15 degrees a second of drift
+		}
+		CHECK(Switches == 0, "slow mouse drift switched target %d times", Switches);
+	}
+
+	// Letting go.
+	CHECK(!ShouldBreak(O, At(30.f, BreakRange - 10.f)) && ShouldBreak(O, At(30.f, BreakRange + 10.f)), "the lock breaks at the wrong distance");
+	CHECK(BreakRange > LockRange, "a foe could be locked and let go at once");
+
+	// The control: rebindable, its own key, and older settings saves pick up its default.
+	CHECK(FDelveSettings::DefaultKey(EDelveAction::LockOn, 0) == EKeys::R && FDelveSettings::DefaultKey(EDelveAction::LockOn, FDelveSettings::GamepadColumn) == EKeys::Gamepad_RightThumbstick, "lock-on defaults changed");
+	CHECK(!FDelveSettings::ActionName(EDelveAction::LockOn).IsEmpty(), "lock-on has no name in the controls menu");
+	for (int32 a = 0; a < static_cast<int32>(EDelveAction::Num); ++a)
+	{
+		for (int32 c = 0; c < FDelveSettings::NumColumns; ++c)
+		{
+			const FKey K = FDelveSettings::DefaultKey(EDelveAction::LockOn, c);
+			if (a != static_cast<int32>(EDelveAction::LockOn) && K.IsValid())
+			{
+				for (int32 c2 = 0; c2 < FDelveSettings::NumColumns; ++c2)
+				{
+					CHECK(!(FDelveSettings::DefaultKey(static_cast<EDelveAction>(a), c2) == K), "lock-on's default key is shared with action %d", a);
+				}
+			}
+		}
+	}
+	{
+		FDelveSettings Custom;
+		Custom.Bindings[static_cast<int32>(EDelveAction::LockOn)][0] = EKeys::X;
+		UDelveSettingsSave Save;
+		Save.From(Custom);
+		FDelveSettings Back;
+		Save.To(Back);
+		CHECK(Back.Key(EDelveAction::LockOn, 0) == EKeys::X, "a rebound lock-on key didn't survive a save");
+		Save.Bindings.SetNum(static_cast<int32>(EDelveAction::LockOn) * FDelveSettings::NumColumns);   // saved before lock-on existed
+		FDelveSettings Old;
+		Save.To(Old);
+		CHECK(Old.Key(EDelveAction::LockOn, 0) == EKeys::R && Old.Key(EDelveAction::SwapWeapons, 0) == EKeys::C, "an older settings save broke the lock-on default");
+	}
+}
+
 static void DumpBosses(const char* Path)
 {
 	// Every boss exactly as the game builds it, plus the regular monsters they summon, as JSON for
@@ -3548,6 +3844,7 @@ int main(int argc, char** argv)
 	Run("Wear", TestWear);
 	Run("Moves", TestMoves);
 	Run("Elements", TestElements);
+	Run("Native monsters", TestNatives);
 	Run("Trade", TestTrade);
 	Run("Icons", TestIcons);
 	Run("Weapon sounds", TestWeaponSounds);
@@ -3556,6 +3853,7 @@ int main(int argc, char** argv)
 	Run("Surfaces", TestSurfaces);
 	Run("Save round trip", TestSaveRoundTrip);
 	Run("Death during a fade", TestDeathDuringFade);
+	Run("Lock-on", TestLockOn);
 	Run("Loot fixes", TestLootFixes);
 	Run("Controls reminder", TestControlsLine);
 	std::printf("\n%d checks, %d failed\n", GChecks, GFailures);
