@@ -39,18 +39,11 @@ jobs:
           set -o pipefail
           ./build/delve_tests | tee build/test-output.txt
 
-      # Runs every audit script in Tools/Audits once that folder exists.
-      # Each script is run from the repo root and must exit non-zero on a finding.
+      # Runs the audits (format strings, anonymous names, include-what-you-use, -Wshadow)
+      # once Tools/Audits exists. run_all.py exits 1 if any audit has findings.
       - name: Run audits
-        if: ${{ !cancelled() && hashFiles('Tools/Audits/*.py') != '' }}
-        run: |
-          status=0
-          for f in Tools/Audits/*.py; do
-            echo "::group::$f"
-            python3 "$f" || { echo "::error file=$f::audit failed"; status=1; }
-            echo "::endgroup::"
-          done
-          exit $status
+        if: ${{ !cancelled() && hashFiles('Tools/Audits/run_all.py') != '' }}
+        run: python3 Tools/Audits/run_all.py
 
       - name: Keep the test output
         if: ${{ always() }}
