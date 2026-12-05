@@ -1056,6 +1056,9 @@ bool ADungeonCharacter::TryCollect(ADungeonPickup* Pickup)
 		AddMessage(FString::Printf(TEXT("Picked up the %s key"), *Dungeon::KeyName(KeyIndex)), Dungeon::KeyColor(KeyIndex));
 		return true;
 	}
+
+	case EPickupType::BenchPiece:
+		return CollectBenchPiece(Pickup->GetAmount());
 	}
 	return false;
 }

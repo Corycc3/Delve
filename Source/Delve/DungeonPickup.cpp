@@ -8,6 +8,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "ProceduralMeshComponent.h"
 #include "DelveKeys.h"
+#include "DelveEnchanter.h"
 
 ADungeonPickup::ADungeonPickup()
 {
@@ -103,6 +104,37 @@ void ADungeonPickup::InitPickup(EPickupType InType, const FItemData& InItem, int
 		Dungeon::ApplySurface(KeyMesh, Dungeon::KeyIron(KeyIndex), DelveSurfaces::ESurface::Metal, 0, false, false);   // it turns: the pattern turns with it
 		break;
 	}
+
+	case EPickupType::BenchPiece:
+	{
+		// One of the enchanter's tools, made large enough to spot, turning in a violet glow.
+		BaseHeight = 110.f;   // (it can hover over a hoard)
+		constexpr float Enlarge = 3.5f;
+		for (const DelveProps::FPart& Part : DelveEnchanter::PieceProp(Amount).Parts)
+		{
+			UStaticMeshComponent* Piece = NewObject<UStaticMeshComponent>(this);
+			Piece->SetMobility(EComponentMobility::Movable);
+			Piece->SetStaticMesh(Dungeon::LoadMesh(DelveProps::MeshPath(Part.Shape)));
+			Piece->SetupAttachment(Holder);
+			Piece->SetRelativeLocation(Part.Location * Enlarge);
+			Piece->SetRelativeRotation(Part.Rotation);
+			Piece->SetRelativeScale3D(Part.Size * (Enlarge / 100.f));
+			Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Piece->RegisterComponent();
+			Dungeon::ApplySurface(Piece, Part.Color, Part.Surface, 0, false, false);
+		}
+		MagicGlow = NewObject<UPointLightComponent>(this);
+		MagicGlow->SetMobility(EComponentMobility::Movable);
+		MagicGlow->SetupAttachment(Root);
+		MagicGlow->SetRelativeLocation(FVector(0.f, 0.f, 120.f));
+		MagicGlow->SetIntensityUnits(ELightUnits::Candelas);
+		MagicGlow->SetIntensity(260.f);
+		MagicGlow->SetAttenuationRadius(600.f);
+		MagicGlow->SetLightColor(DelveEnchanter::GlowColor());
+		MagicGlow->SetCastShadows(false);
+		MagicGlow->RegisterComponent();
+		break;
+	}
 	}
 
 	if (ModelId != INDEX_NONE)
@@ -126,6 +158,7 @@ FString ADungeonPickup::GetDisplayName() const
 	case EPickupType::Gold:    return FString::Printf(TEXT("%d gold"), Amount);
 	case EPickupType::Draught: return TEXT("Healing draught");
 	case EPickupType::Key:     return FString::Printf(TEXT("%s key"), *Dungeon::KeyName(KeyIndex));
+	case EPickupType::BenchPiece: return FString::Printf(TEXT("The %s"), *DelveEnchanter::PieceName(Amount));
 	}
 	return FString();
 }

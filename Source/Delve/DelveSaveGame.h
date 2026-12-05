@@ -31,7 +31,7 @@ public:
 
 	/** The format this build writes. To change the format, add a field (or change one), bump this, and add
 	 *  the step from the old version to UpgradeToCurrent. Don't rename SlotName: that orphans every save. */
-	static constexpr int32 CurrentVersion = 1;
+	static constexpr int32 CurrentVersion = 2;
 
 	/** Brings a save just read from disk up to CurrentVersion, one step at a time. Run it before checking the
 	 *  contents, since a step may change their layout. False if the version is damaged or has no upgrade step,
@@ -94,4 +94,8 @@ public:
 
 	UPROPERTY()
 	int32 LifetimeSecrets = 0;
+
+	/** (Version 2) The Enchanter's Bench: the tools you've brought home, bit N for piece N. */
+	UPROPERTY()
+	int32 BenchPieces = 0;
 };

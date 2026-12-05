@@ -611,7 +611,7 @@ public:
 };
 class UCameraComponent : public USceneComponent { public: bool bUsePawnControlRotation = false; void SetFieldOfView(float) {} };
 class ULightComponentBase : public USceneComponent { public: uint32 CastShadows : 1 = 0; void SetCastShadows(bool) {} };
-class ULightComponent : public ULightComponentBase { public: void SetVolumetricScatteringIntensity(float) {} void SetIntensity(float) {} void SetLightColor(const FLinearColor&, bool = true) {} };
+class ULightComponent : public ULightComponentBase { public: void SetVolumetricScatteringIntensity(float) {} void SetIntensity(float V) { Intensity = V; } float Intensity = 0.f; void SetLightColor(const FLinearColor&, bool = true) {} };
 class ULocalLightComponent : public ULightComponent { public: void SetIntensityUnits(ELightUnits) {} void SetAttenuationRadius(float) {} };
 class UPointLightComponent : public ULocalLightComponent { public: float AttenuationRadius = 1000.f; void SetSourceRadius(float) {} };
 class UDirectionalLightComponent : public ULightComponent { public: void SetAtmosphereSunLight(bool) {} };
@@ -709,13 +709,14 @@ public:
 	TSubclassOf<APawn> DefaultPawnClass; TSubclassOf<APlayerController> PlayerControllerClass; TSubclassOf<class AHUD> HUDClass;
 	virtual void StartPlay() {}
 };
-class ALight : public AActor { public: ULightComponent* GetLightComponent() const { return nullptr; } void SetMobility(EComponentMobility::Type) {} };
-class ADirectionalLight : public ALight { public: static UClass* StaticClass() { return nullptr; } };
-class ASkyLight : public AInfo { public: static UClass* StaticClass() { return nullptr; } USkyLightComponent* GetLightComponent() const { return nullptr; } };
+// Light actors own their component, as in Unreal (a spawned light is never without one).
+class ALight : public AActor { public: ULightComponent* LightComponent = nullptr; ULightComponent* GetLightComponent() const { return LightComponent; } void SetMobility(EComponentMobility::Type) {} };
+class ADirectionalLight : public ALight { public: ADirectionalLight() { LightComponent = CreateDefaultSubobject<UDirectionalLightComponent>(FName()); } static UClass* StaticClass() { return nullptr; } };
+class ASkyLight : public AInfo { public: USkyLightComponent* LightComponent = CreateDefaultSubobject<USkyLightComponent>(FName()); static UClass* StaticClass() { return nullptr; } USkyLightComponent* GetLightComponent() const { return LightComponent; } };
 class ASkyAtmosphere : public AInfo { public: static UClass* StaticClass() { return nullptr; } };
 class UExponentialHeightFogComponent : public USceneComponent { public: void SetFogDensity(float) {} void SetFogHeightFalloff(float) {} void SetFogInscatteringColor(FLinearColor) {}
 	void SetVolumetricFogScatteringDistribution(float) {} void SetVolumetricFogAlbedo(FColor) {} void SetVolumetricFogExtinctionScale(float) {} void SetVolumetricFog(bool) {} };
-class AExponentialHeightFog : public AInfo { public: static UClass* StaticClass() { return nullptr; } UExponentialHeightFogComponent* GetComponent() const { return nullptr; } };
+class AExponentialHeightFog : public AInfo { public: UExponentialHeightFogComponent* Component = CreateDefaultSubobject<UExponentialHeightFogComponent>(FName()); static UClass* StaticClass() { return nullptr; } UExponentialHeightFogComponent* GetComponent() const { return Component; } };
 struct FVector4 { double X, Y, Z, W; FVector4(double a = 0, double b = 0, double c = 0, double d = 0) : X(a), Y(b), Z(c), W(d) {} };
 struct FPostProcessSettings { bool bOverride_BloomIntensity = false, bOverride_BloomThreshold = false, bOverride_VignetteIntensity = false, bOverride_ColorContrast = false, bOverride_SceneFringeIntensity = false;
 	float BloomIntensity = 0, BloomThreshold = 0, VignetteIntensity = 0, SceneFringeIntensity = 0; FVector4 ColorContrast;

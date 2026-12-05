@@ -37,6 +37,7 @@
 #include "DelveTownKit.h"
 #include "DelveModels.h"
 #include "DelveLockOn.h"
+#include "DelveEnchanter.h"
 #include "DungeonEnemy.h"
 #include "DungeonPickup.h"
 #undef private
@@ -2634,6 +2635,7 @@ static void TestSaveVersions()
 	CHECK(Old->DeepestFloor == 9 && Old->Expeditions == 17 && Old->BossesDefeated.Num() == 2 && Old->BossesDefeated[1] == 117, "progress kept");
 	CHECK(Old->LifetimeKills == 900 && Old->LifetimeDeaths == 6 && Old->LifetimeGold == 55000 && Old->BestRenown == 3100 && Old->LifetimeSecrets == 11, "lifetime records kept");
 	CHECK(Old->SavedAt == 638000000000000000LL && Old->NextBackup == 2, "backup bookkeeping kept, so the rotation carries on");
+	CHECK(Old->BenchPieces == 0, "an older save starts with none of the enchanter's tools");
 	CHECK(Old->UpgradeToCurrent() && Old->SaveVersion == UDelveSaveGame::CurrentVersion && Old->Gold == 1234, "upgrading twice changes nothing");
 	delete Old;
 
@@ -3812,6 +3814,424 @@ static void DumpBosses(const char* Path)
 	std::printf("wrote %d bosses to %s\n", EnemyCatalog::NumBosses(), Path);
 }
 
+
+// The Enchanter's Bench: its eight tools (drops, haul, saving), its two services, and the pavilion in town.
+static void TestEnchanter()
+{
+	using namespace DelveEnchanter;
+	// ---- The tools ----
+	CHECK(NumPieces == 8 && AllPieces == 255, "eight tools");
+	CHECK(Count(0) == 0 && Count(0b1011) == 3 && Count(AllPieces) == 8 && IsComplete(AllPieces) && !IsComplete(127), "counting tools");
+	for (int32 k = 0; k < NumPieces; ++k)
+	{
+		CHECK(!PieceName(k).IsEmpty() && PieceProp(k).Parts.Num() >= 3, "tool %d has a name and a model", k);
+		float Top = 0.f, Bottom = 1e9f, Wide = 0.f;
+		for (const DelveProps::FPart& P : PieceProp(k).Parts)
+		{
+			for (int32 c = 0; c < 8; ++c)
+			{
+				// Each corner of the part's box, turned as the part is.
+				const FVector Corner((c & 1 ? 0.5 : -0.5) * P.Size.X, (c & 2 ? 0.5 : -0.5) * P.Size.Y, (c & 4 ? 0.5 : -0.5) * P.Size.Z);
+				const FVector W = P.Location + DelveProps::RotateBy(P.Rotation, Corner);
+				Top = FMath::Max(Top, (float)W.Z);
+				Bottom = FMath::Min(Bottom, (float)W.Z);
+				Wide = FMath::Max(Wide, (float)FMath::Max(FMath::Abs(W.X), FMath::Abs(W.Y)));
+			}
+		}
+		CHECK(Top > 2.f && Top < 25.f && Bottom > -2.f && Wide < 15.f, "tool %d is hand-sized and stands on the bench (top %.1f, bottom %.1f)", k, Top, Bottom);
+	}
+	CHECK(DropChance(ESource::Mimic) > DropChance(ESource::Boss) && DropChance(ESource::Boss) >= DropChance(ESource::HiddenChest) && DropChance(ESource::HiddenChest) > DropChance(ESource::OrnateChest)
+		&& DropChance(ESource::OrnateChest) > 0.f, "mimics the likeliest, then bosses and hidden chambers, then any ornate chest");
+	{
+		int32 Hits[NumPieces] = {}, Wrong = 0, Rolls = 0;
+		FRandomStream R(77);
+		for (int32 i = 0; i < 200000; ++i)
+		{
+			const int32 Owned = R.RandRange(0, AllPieces - 1);
+			const int32 Got = RollPiece(ESource::Mimic, Owned, R.FRand(), R.FRand());
+			if (Got == INDEX_NONE) continue;
+			++Rolls;
+			Wrong += Has(Owned, Got) ? 1 : 0;
+		}
+		for (int32 i = 0; i < 40000; ++i)
+		{
+			const int32 Got = RollPiece(ESource::Mimic, 0, 0.f, R.FRand());
+			if (Got != INDEX_NONE) ++Hits[Got];
+		}
+		CHECK(Wrong == 0, "%d drops brought a tool already owned, carried or lying on the floor", Wrong);
+		const float Rate = Rolls / 200000.f;
+		CHECK(FMath::Abs(Rate - DropChance(ESource::Mimic)) < 0.01f, "drops come at their chance (%.3f)", Rate);
+		int32 Lo = 1 << 30, Hi = 0;
+		for (int32 k = 0; k < NumPieces; ++k) { Lo = FMath::Min(Lo, Hits[k]); Hi = FMath::Max(Hi, Hits[k]); }
+		CHECK(Lo > 0 && Hi < Lo * 1.5f, "each missing tool is as likely as the next (%d-%d)", Lo, Hi);
+		CHECK(RollPiece(ESource::Mimic, AllPieces, 0.f, 0.5f) == INDEX_NONE, "nothing drops once every tool is accounted for");
+		CHECK(RollPiece(ESource::Boss, 0, DropChance(ESource::Boss), 0.5f) == INDEX_NONE && RollPiece(ESource::Boss, 0, 0.f, 0.999f) == NumPieces - 1, "the roll edges");
+		CHECK(RollPiece(ESource::Boss, AllPieces & ~(1 << 5), 0.f, 0.999f) == 5, "the last missing tool is the one that drops");
+	}
+	// Pacing: from how often floors hold mimics and hidden chambers (measured on real floors) plus a boss each and
+	// some ornate chests elsewhere, losing nothing to deaths, the set should take dozens of floors, not a handful or hundreds.
+	{
+		int32 Mimics = 0, Hidden = 0, Floors = 0;
+		for (int32 f = 0; f < 300; ++f)
+		{
+			BuildFloorLayout(1 + f % 60, 9000 + f);
+			++Floors;
+			for (const FDungeonNode& N : GGen->Nodes)
+			{
+				Mimics += N.Secret == ESecretKind::Mimic ? 1 : 0;
+				Hidden += N.Type == ERoomType::Hidden ? 1 : 0;
+			}
+		}
+		const float MimicsPerFloor = (float)Mimics / Floors, HiddenPerFloor = (float)Hidden / Floors;
+		constexpr float OrnatePerFloor = 0.5f;   // (an estimate: ornate chests in ordinary rooms, vaults and caches)
+		FRandomStream R(4242);
+		double Total = 0.0;
+		constexpr int32 Players = 2000;
+		for (int32 p = 0; p < Players; ++p)
+		{
+			int32 Owned = 0, Floor = 0;
+			while (!IsComplete(Owned) && Floor < 1000)
+			{
+				++Floor;
+				auto Try = [&](ESource Src, float Expected)
+				{
+					for (float Left = Expected; Left > 0.f; Left -= 1.f)
+					{
+						if (R.FRand() >= FMath::Min(Left, 1.f)) break;
+						const int32 Got = RollPiece(Src, Owned, R.FRand(), R.FRand());
+						if (Got != INDEX_NONE) Owned |= 1 << Got;
+					}
+				};
+				Try(ESource::Boss, 1.f);
+				Try(ESource::Mimic, MimicsPerFloor);
+				Try(ESource::HiddenChest, HiddenPerFloor * 1.3f);   // a hidden chamber's sure ornate chest, and sometimes its second
+				Try(ESource::OrnateChest, OrnatePerFloor);
+			}
+			Total += Floor;
+		}
+		const double Mean = Total / Players;
+		std::printf("        tools: %.2f mimics and %.2f hidden chambers a floor; the whole set takes %.0f floors on average\n", MimicsPerFloor, HiddenPerFloor, Mean);
+		CHECK(Mean > 25.0 && Mean < 55.0, "the set takes about 30-50 floors (%.0f)", Mean);
+	}
+
+	// ---- Rerolling a property ----
+	{
+		int32 Bad = 0, Changed = 0, Tried = 0;
+		for (int32 i = 0; i < 3000; ++i)
+		{
+			FItemData Ring = Dungeon::MakeItem(i % 3 == 0 ? EItemType::Ring : i % 3 == 1 ? EItemType::Necklace : EItemType::Bracelet, 80 + i % 40, 0.f);
+			if (Ring.Properties.Num() < 2) continue;
+			++Tried;
+			const FItemData Before = Ring;
+			const int32 Line = i % Ring.Properties.Num();
+			if (!Dungeon::RerollProperty(Ring, Line)) { ++Bad; continue; }
+			for (int32 l = 0; l < Ring.Properties.Num(); ++l)
+			{
+				if (l != Line)
+				{
+					Bad += (Ring.Properties[l].Type != Before.Properties[l].Type || Ring.Properties[l].Roll != Before.Properties[l].Roll || Ring.Properties[l].Element != Before.Properties[l].Element) ? 1 : 0;
+					Bad += Ring.Properties[l].Type == Ring.Properties[Line].Type ? 1 : 0;   // no duplicates
+				}
+			}
+			Bad += Ring.Properties.Num() != Before.Properties.Num() || Ring.Level != Before.Level ? 1 : 0;
+			Changed += (Ring.Properties[Line].Type != Before.Properties[Line].Type || Ring.Properties[Line].Roll != Before.Properties[Line].Roll) ? 1 : 0;
+		}
+		CHECK(Tried > 300 && Bad == 0, "%d rerolls touched another line, duplicated a property or failed (of %d)", Bad, Tried);
+		CHECK(Changed > Tried * 0.95f, "a reroll nearly always changes the line (%d of %d)", Changed, Tried);
+		FItemData Sword = Dungeon::MakeItem(EItemType::Longsword, 20, 0.f);
+		FItemData Ring = Dungeon::MakeItem(EItemType::Ring, 20, 0.f);
+		CHECK(!Dungeon::RerollProperty(Sword, 0) && !Dungeon::RerollProperty(Ring, 5) && !Dungeon::RerollProperty(Ring, -1), "only jewellery, and only a line it has");
+		CHECK(!CanReroll(Sword, 0) && CanReroll(Ring, 0) && !CanReroll(Ring, Ring.Properties.Num()), "CanReroll agrees");
+		Ring.Rerolls = 0;
+		const int32 C0 = RerollCost(Ring);
+		Ring.Rerolls = 1;
+		const int32 C1 = RerollCost(Ring);
+		Ring.Rerolls = 50;
+		const int32 CMax = RerollCost(Ring);
+		Ring.Rerolls = RerollGrowthCap;
+		CHECK(C0 >= 25 && C1 > C0 && FMath::Abs(C1 - C0 * RerollGrowth) <= 2 && CMax == RerollCost(Ring), "each reroll costs half as much again, up to a cap (%d, %d)", C0, C1);
+		FItemData Deep = Dungeon::MakeItem(EItemType::Ring, 100, 0.f);
+		CHECK(RerollCost(Deep) > C0, "deeper jewellery costs more to reroll");
+	}
+
+	// ---- Moving an enchantment ----
+	{
+		FItemData Fire = Dungeon::MakeItem(EItemType::Mace, 30, 0.f); Fire.Enchant = EEnchant::Fire;
+		FItemData Plain = Dungeon::MakeItem(EItemType::PlateArmour, 40, 0.f);
+		FItemData Other = Dungeon::MakeItem(EItemType::Helmet, 40, 0.f); Other.Enchant = EEnchant::Ice;
+		FItemData Ring = Dungeon::MakeItem(EItemType::Ring, 40, 0.f);
+		CHECK(CheckMove(Fire, Plain, false) == EMoveCheck::Ok, "an enchantment can go onto an unenchanted piece");
+		CHECK(CheckMove(Plain, Fire, false) == EMoveCheck::NoEnchant, "nothing to move from a plain item");
+		CHECK(CheckMove(Fire, Fire, true) == EMoveCheck::SameItem, "not onto itself");
+		CHECK(CheckMove(Fire, FItemData(), false) == EMoveCheck::NoTarget, "not onto an empty cell");
+		CHECK(CheckMove(Fire, Other, false) == EMoveCheck::TargetEnchanted, "not onto an enchanted item");
+		CHECK(CheckMove(Fire, Ring, false) == EMoveCheck::TargetJewellery, "jewellery carries properties, never enchantments");
+		for (int32 c = 1; c <= (int32)EMoveCheck::TargetJewellery; ++c) CHECK(!MoveCheckText((EMoveCheck)c).IsEmpty(), "every refusal says why");
+		CHECK(MoveCost(Fire, Plain) >= 100 && MoveCost(Fire, Dungeon::MakeItem(EItemType::PlateArmour, 100, 0.f)) > MoveCost(Fire, Plain), "moving costs more on deeper gear");
+	}
+
+	// ---- At the bench, with the character ----
+	ADungeonGameMode* GM = new ADungeonGameMode();
+	ADungeonCharacter* Player = new ADungeonCharacter();
+	UGameplayStatics::MockPlayerPawn = Player;
+	UWorld::MockGameMode = GM;
+	UGameplayStatics::MockNewSave = [] { return static_cast<USaveGame*>(new UDelveSaveGame()); };
+	UGameplayStatics::MockSlots().clear();
+	Player->GiveStarterKit();
+	Player->bInTown = true;
+	GM->bInTown = true;
+	{
+		// Rerolling a worn ring's second line: gold spent, the count goes up, the first line untouched.
+		FItemData Ring;
+		do { Ring = Dungeon::MakeItem(EItemType::Ring, 90, 0.f); } while (Ring.Properties.Num() < 2);
+		Player->Equipped[(int32)EGearSlot::Ring1] = Ring;
+		Player->RecalcStats();
+		const int32 Cost = RerollCost(Ring);
+		Player->Gold = Cost + 5;
+		CHECK(Player->BenchReroll(0, (int32)EGearSlot::Ring1, 1), "the bench rerolls a worn ring");
+		const FItemData& After = Player->Equipped[(int32)EGearSlot::Ring1];
+		CHECK(Player->Gold == 5 && After.Rerolls == 1, "for its price (gold %d), and counts it", Player->Gold);
+		CHECK(After.Properties[0].Type == Ring.Properties[0].Type && After.Properties[0].Roll == Ring.Properties[0].Roll, "the other line is untouched");
+		const FItemData Snapshot = After;
+		CHECK(!Player->BenchReroll(0, (int32)EGearSlot::Ring1, 1) && Player->Gold == 5 && Player->Equipped[(int32)EGearSlot::Ring1].Properties[1].Roll == Snapshot.Properties[1].Roll
+			&& Player->Equipped[(int32)EGearSlot::Ring1].Rerolls == 1, "too poor: nothing changes");
+		Player->Gold = 1000000;
+		CHECK(!Player->BenchReroll(0, (int32)EGearSlot::MainHand, 0) && Player->Gold == 1000000, "a sword has no properties to reroll, and costs nothing");
+		CHECK(!Player->BenchReroll(1, 0, 0), "an empty cell can't be rerolled");
+		// Its stats follow the new line.
+		const FPlayerStats Expected = Dungeon::ComputeStats(Player->Equipped);
+		CHECK(FMath::IsNearlyEqual(Player->GetStats().Luck, Expected.Luck) && FMath::IsNearlyEqual(Player->GetStats().AttackSpeedMult, Expected.AttackSpeedMult)
+			&& FMath::IsNearlyEqual(Player->GetStats().MaxHealth, Expected.MaxHealth), "worn stats follow a reroll");
+	}
+	{
+		// Moving a pack mace's fire onto the worn body armour: the mace crumbles, the armour wards fire.
+		FItemData Mace = Dungeon::MakeItem(EItemType::Mace, 20, 0.f); Mace.Enchant = EEnchant::Fire;
+		Player->Pack[2] = Mace;
+		Player->Equipped[(int32)EGearSlot::Body] = Dungeon::MakeItem(EItemType::PlateArmour, 25, 0.f);
+		Player->Pack[4] = Dungeon::MakeItem(EItemType::Ring, 25, 0.f);
+		Player->Gold = 0;
+		CHECK(!Player->BenchChooseDonor(1, 3), "an empty cell has nothing to give");
+		CHECK(Player->BenchChooseDonor(1, 2) && Player->GetBenchDonor() && Player->GetBenchDonor()->Enchant == EEnchant::Fire, "the mace's enchantment is chosen");
+		CHECK(Player->CheckBenchMove(1, 2) == EMoveCheck::SameItem && Player->CheckBenchMove(1, 4) == EMoveCheck::TargetJewellery
+			&& Player->CheckBenchMove(0, (int32)EGearSlot::Body) == EMoveCheck::Ok, "the screen's checks");
+		CHECK(!Player->BenchBind(0, (int32)EGearSlot::Body) && Player->Pack[2].Enchant == EEnchant::Fire, "no gold, no binding: the mace keeps it");
+		Player->Gold = MoveCost(Mace, Player->Equipped[(int32)EGearSlot::Body]) + 7;
+		CHECK(Player->BenchBind(0, (int32)EGearSlot::Body), "bound for its price");
+		CHECK(Player->Gold == 7 && Player->Pack[2].IsEmpty() && Player->Equipped[(int32)EGearSlot::Body].Enchant == EEnchant::Fire, "the mace is gone and the armour carries fire (gold %d)", Player->Gold);
+		CHECK(Player->GetBenchDonor() == nullptr, "and the bench is ready for the next");
+		CHECK(Dungeon::ComputeStats(Player->Equipped).Armor == Player->GetStats().Armor, "worn stats are recalculated");
+		CHECK(!Player->BenchBind(1, 4), "with nothing chosen, nothing is bound");
+		// A worn weapon given up as the donor leaves an empty hand and stats to match.
+		FItemData Sword = Dungeon::MakeItem(EItemType::Longsword, 30, 0.f); Sword.Enchant = EEnchant::Lightning;
+		Player->Equipped[(int32)EGearSlot::MainHand] = Sword;
+		Player->SecondSet[1] = Dungeon::MakeItem(EItemType::SmallShield, 30, 0.f);
+		Player->RecalcStats();
+		Player->Gold = 1000000;
+		CHECK(Player->BenchChooseDonor(0, (int32)EGearSlot::MainHand) && Player->BenchBind(2, 1), "a worn sword's lightning onto the second set's shield");
+		CHECK(Player->Equipped[(int32)EGearSlot::MainHand].IsEmpty() && Player->SecondSet[1].Enchant == EEnchant::Lightning, "the sword is gone, the shield wards lightning");
+		CHECK(Player->GetStats().WeaponType == EItemType::None, "and you're empty-handed");
+		CHECK(UGameplayStatics::DoesSaveGameExist(UDelveSaveGame::SlotName, 0), "the bench's work is saved straight away");
+	}
+	{
+		// The tools as haul: lost if you fall, the bench's once you're home, and only the bench's are saved.
+		Player->GiveStarterKit();
+		CHECK(Player->BenchPieces == 0 && Player->HaulPieces == 0, "a fresh profile has none");
+		Player->bInTown = false;
+		GM->bInTown = false;
+		Player->OnEnterDungeon();
+		Player->NoteFloorPiece(3);
+		CHECK(Player->GetPiecesAccountedFor() == (1 << 3), "a tool dropped on the floor can't drop again");
+		CHECK(Player->CollectBenchPiece(3) && Player->HaulPieces == (1 << 3) && Player->BenchPieces == 0 && Player->FloorPieces == 0, "picked up, it's haul");
+		Player->ArriveInTown(true, false);
+		CHECK(Player->HaulPieces == 0 && Player->BenchPieces == 0, "fall, and the dungeon keeps it");
+		Player->bInTown = false;
+		Player->OnEnterDungeon();
+		Player->CollectBenchPiece(3);
+		Player->CollectBenchPiece(6);
+		Player->NoteFloorPiece(1);
+		Player->OnNewFloor(2);
+		CHECK(Player->FloorPieces == 0, "one left lying on the last floor can turn up again");
+		Player->ArriveInTown(false, false);
+		CHECK(Player->BenchPieces == ((1 << 3) | (1 << 6)) && Player->HaulPieces == 0, "home through the portal: the bench has them");
+		Player->bInTown = false;
+		Player->OnEnterDungeon();
+		Player->CollectBenchPiece(0);
+		GM->SaveProfile();
+		Player->BenchPieces = 0;
+		CHECK(GM->LoadProfile(Player) && Player->BenchPieces == ((1 << 3) | (1 << 6)), "the bench's tools are saved, the one being carried isn't");
+		Player->SetBenchPieces(0x7FFF);
+		CHECK(Player->BenchPieces == AllPieces, "a damaged mask is trimmed to the eight tools");
+
+		// Where tools drop: never one in hand, on the bench or on the floor, and nothing once all are accounted for.
+		ADungeonRoom* Room = new ADungeonRoom();
+		Player->SetBenchPieces(0b01011010);
+		Player->HaulPieces = 0b00000100;
+		Player->FloorPieces = 0;
+		int32 Drops = 0, Wrong = 0;
+		for (int32 i = 0; i < 4000 && !IsComplete(Player->GetPiecesAccountedFor()); ++i)
+		{
+			const int32 Before = Player->GetPiecesAccountedFor();
+			const int32 Got = Room->MaybeDropBenchPiece(ESource::Mimic, FVector::ZeroVector);
+			if (Got == INDEX_NONE) continue;
+			++Drops;
+			Wrong += Has(Before, Got) || !Has(Player->FloorPieces, Got) ? 1 : 0;
+		}
+		CHECK(Drops == 3 && Wrong == 0 && IsComplete(Player->GetPiecesAccountedFor()), "the three missing tools drop once each (%d drops, %d wrong)", Drops, Wrong);
+		CHECK(Room->MaybeDropBenchPiece(ESource::Mimic, FVector::ZeroVector) == INDEX_NONE, "then nothing");
+		Player->CollectBenchPiece(0);
+		CHECK(Has(Player->HaulPieces, 0) && !Has(Player->FloorPieces, 0), "picking one up takes it off the floor");
+	}
+	{
+		// The bench in town: its prompt and what pressing E does.
+		ADungeonInteractable* Bench = new ADungeonInteractable();
+		Bench->Init(EInteractKind::Enchanter, TEXT("The Enchanter's Bench"), 380.f, false);
+		CHECK(Bench->ShowsLabel(), "the bench is labelled");
+		Player->bInTown = true;
+		Player->SetBenchPieces(0b111);
+		Player->CloseMenu();
+		CHECK(Bench->GetPrompt(Player).S.find("3 of 8") != std::string::npos, "the prompt counts its tools (%s)", Bench->GetPrompt(Player).S.c_str());
+		Bench->Interact(Player);
+		CHECK(Player->GetMenu() == EDelveMenu::None, "an unfinished bench opens nothing");
+		Player->SetBenchPieces(AllPieces);
+		Bench->Interact(Player);
+		CHECK(Player->GetMenu() == EDelveMenu::Enchanter && Player->GetBenchDonor() == nullptr, "a whole bench opens its screen");
+		CHECK(!Player->GetMenuTitle().IsEmpty() && !Player->GetMenuFooter().IsEmpty(), "with a title and key hints");
+		Player->CloseMenu();
+	}
+	{
+		// A tool lying in the dungeon is named, and collected by walking over it like a key.
+		ADungeonPickup* Tool = new ADungeonPickup();
+		Tool->InitPickup(EPickupType::BenchPiece, FItemData(), 4, INDEX_NONE);
+		CHECK(Tool->GetDisplayName().S == std::string("The Lodestone"), "named (%s)", Tool->GetDisplayName().S.c_str());
+		Player->bInTown = false;
+		Player->SetBenchPieces(0);
+		Player->HaulPieces = 0;
+		CHECK(Player->TryCollect(Tool) && Has(Player->HaulPieces, 4), "collected as haul");
+	}
+	UGameplayStatics::MockSlots().clear();
+	UGameplayStatics::MockNewSave = nullptr;
+	UGameplayStatics::MockPlayerPawn = nullptr;
+	UWorld::MockGameMode = nullptr;
+
+	// ---- The pavilion in town ----
+	{
+		ADelveTown* Town = new ADelveTown();
+		Town->Build();
+		const FVector At = ADelveTown::BenchAt();
+		CHECK(Town->BenchParts.Num() > 30 && Town->BenchParts.Num() == Town->BenchPartTags.Num(), "the bench's tools and glow are built (%d parts)", Town->BenchParts.Num());
+		auto Shown = [&](int32 Tag) { int32 N = 0; for (int32 i = 0; i < Town->BenchParts.Num(); ++i) N += (Town->BenchPartTags[i] == Tag && !Town->BenchParts[i]->bHiddenInGame) ? 1 : 0; return N; };
+		bool bAllHidden = true;
+		for (UStaticMeshComponent* M : Town->BenchParts) bAllHidden &= M->bHiddenInGame;
+		CHECK(bAllHidden && Town->BenchLight && Town->BenchLight->Intensity == 0.f, "a new town: the bench is bare and dark");
+		Town->ShowBenchPieces(0b00100101);
+		CHECK(Shown(0) > 0 && Shown(2) > 0 && Shown(5) > 0 && Shown(1) == 0 && Shown(7) == 0 && Shown(-1) == 0, "the tools brought home lie on the bench, no others");
+		Town->ShowBenchPieces(AllPieces);
+		CHECK(Shown(-1) > 0 && Shown(7) > 0 && Town->BenchLight->Intensity > 0.f, "all eight: it wakes");
+		Town->ShowBenchPieces(0);
+		CHECK(Shown(-1) == 0 && Shown(0) == 0 && Town->BenchLight->Intensity == 0.f, "and goes dark again with a fresh profile");
+		// (The mock spawns no actors, so the station itself can't be counted here: check where it goes.)
+		const FVector Use = DelveProps::PlacePoint(DelveEnchanter::UsePoint(), At, ADelveTown::BenchYaw());
+		CHECK(FVector::Dist2D(Use, At) < 200.f && FVector2D(Use.X, Use.Y).Size() < FVector2D(At.X, At.Y).Size(), "you work it standing in front of the bench, on the plaza side");
+		// Clear of the paths, the buildings and the trees.
+		for (const FVector2D& End : ADelveTown::PathTargets())
+		{
+			const TArray<FVector2D> Way = ADelveTown::PathRoute(End);
+			for (int32 k = 1; k < Way.Num(); ++k)
+			{
+				const double D = SegDist(FVector2D(At.X, At.Y), Way[k - 1], Way[k]);
+				CHECK(D > 350.0 + 115.0, "the pavilion stands clear of the path to (%.0f, %.0f) (%.0f cm)", End.X, End.Y, D);
+			}
+		}
+		int32 Crowded = 0;
+		for (int32 c = 0; c < Town->Scenery.Num(); ++c)
+		{
+			const auto& K = Town->SceneryKeys[c];
+			for (const FTransform& X : Town->Scenery[c]->Instances)
+			{
+				const double D = FVector2D(X.T.X - At.X, X.T.Y - At.Y).Size();
+				// Anything tall inside the pavilion's ring that isn't the pavilion itself (its parts are at most 3.5 m out).
+				if (D < 600.0 && D > 360.0 && X.T.Z + X.S.Z * 50.0 > 60.0) ++Crowded;
+			}
+		}
+		CHECK(Crowded == 0, "%d things stand crowding the pavilion", Crowded);
+		int32 Blocking = 0;
+		for (const DelveTownsfolk::FBlock& B : Town->Blocks) Blocking += FVector2D::Distance(B.Centre, FVector2D(At.X, At.Y)) < 360.0 ? 1 : 0;
+		CHECK(Blocking >= 6, "the townsfolk walk round its columns and bench (%d blocks)", Blocking);
+		// Its tools sit on the bench top, inside its edges.
+		for (int32 i = 0; i < Town->BenchParts.Num(); ++i)
+		{
+			if (Town->BenchPartTags[i] < 0) continue;
+			const FVector L = Town->BenchPartWhere[i].GetLocation() - At;
+			const float Yaw = FMath::DegreesToRadians(-ADelveTown::BenchYaw());
+			const float LX = L.X * FMath::Cos(Yaw) - L.Y * FMath::Sin(Yaw), LY = L.X * FMath::Sin(Yaw) + L.Y * FMath::Cos(Yaw);
+			CHECK(L.Z > 95.f && L.Z < 140.f && FMath::Abs(LX + 60.f) < 50.f && FMath::Abs(LY) < 115.f, "tool part %d lies on the bench top (%.0f, %.0f, %.0f)", i, LX, LY, L.Z);
+		}
+	}
+}
+
+// --bench: the Enchanter's Bench and the town round it, its tools (tagged 0-7) and its glow (tag -1), and each tool
+// on its own, for the previews.
+static void DumpBench(const char* Path)
+{
+	ADelveTown* Town = new ADelveTown();
+	Town->Build();
+	FILE* F = std::fopen(Path, "w");
+	const FVector At = ADelveTown::BenchAt();
+	std::fprintf(F, "{\"at\": [%.1f, %.1f], \"yaw\": %.2f, \"use\": [%.1f, %.1f], \"scenery\": [", At.X, At.Y, ADelveTown::BenchYaw(),
+		DelveProps::PlacePoint(DelveEnchanter::UsePoint(), At, ADelveTown::BenchYaw()).X, DelveProps::PlacePoint(DelveEnchanter::UsePoint(), At, ADelveTown::BenchYaw()).Y);
+	bool bFirst = true;
+	auto Shape = [](const TCHAR* Mesh) { return Mesh == Dungeon::CubePath ? 0 : Mesh == Dungeon::CylinderPath ? 1 : Mesh == Dungeon::SpherePath ? 2 : 3; };
+	for (int32 c = 0; c < Town->Scenery.Num(); ++c)
+	{
+		const auto& K = Town->SceneryKeys[c];
+		if (K.Color.Equals(FLinearColor(1.f, 0.f, 1.f))) continue;   // the invisible bounds
+		for (const FTransform& X : Town->Scenery[c]->Instances)
+		{
+			if (FVector2D(X.T.X - At.X, X.T.Y - At.Y).Size() > 3000.0) continue;
+			std::fprintf(F, "%s[%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d]", bFirst ? "" : ",", Shape(K.Mesh), X.T.X, X.T.Y, X.T.Z, X.R.Pitch, X.R.Yaw, X.R.Roll,
+				X.S.X, X.S.Y, X.S.Z, K.Color.R, K.Color.G, K.Color.B, (int)K.Surface);
+			bFirst = false;
+		}
+	}
+	std::fprintf(F, "], \"bench\": [");
+	for (int32 i = 0; i < Town->BenchParts.Num(); ++i)
+	{
+		const FTransform& W = Town->BenchPartWhere[i];
+		const FVector T = W.GetLocation(), Sc = W.GetScale3D();
+		const FRotator R = W.Rotator();
+		std::fprintf(F, "%s[%d,%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.4f,%.4f,%.4f]", i ? "," : "", (int)Town->BenchPartTags[i], 0, T.X, T.Y, T.Z, R.Pitch, R.Yaw, R.Roll, Sc.X, Sc.Y, Sc.Z);
+	}
+	std::fprintf(F, "], \"benchlook\": [");
+	{
+		// The same parts again, as shape, colour and surface (in build order).
+		int32 n = 0;
+		auto Look = [&](const DelveProps::FProp& P)
+		{
+			for (const DelveProps::FPart& Part : P.Parts)
+			{
+				std::fprintf(F, "%s[%d,%.3f,%.3f,%.3f,%d]", n++ ? "," : "", (int)Part.Shape, Part.Color.R, Part.Color.G, Part.Color.B, (int)Part.Surface);
+			}
+		};
+		for (int32 k = 0; k < DelveEnchanter::NumPieces; ++k) Look(DelveEnchanter::PieceProp(k));
+		Look(DelveEnchanter::Awakened());
+	}
+	std::fprintf(F, "], \"pieces\": [");
+	for (int32 k = 0; k < DelveEnchanter::NumPieces; ++k)
+	{
+		std::fprintf(F, "%s{\"name\": \"%s\", \"parts\": [", k ? "," : "", DelveEnchanter::PieceName(k).S.c_str());
+		const DelveProps::FProp P = DelveEnchanter::PieceProp(k);
+		for (int32 j = 0; j < P.Parts.Num(); ++j)
+		{
+			const DelveProps::FPart& Part = P.Parts[j];
+			std::fprintf(F, "%s[%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%d]", j ? "," : "", (int)Part.Shape, Part.Location.X, Part.Location.Y, Part.Location.Z,
+				Part.Rotation.Pitch, Part.Rotation.Yaw, Part.Rotation.Roll, Part.Size.X / 100.f, Part.Size.Y / 100.f, Part.Size.Z / 100.f, Part.Color.R, Part.Color.G, Part.Color.B, (int)Part.Surface);
+		}
+		std::fprintf(F, "]}");
+	}
+	std::fprintf(F, "]}\n");
+	std::fclose(F);
+}
+
 int main(int argc, char** argv)
 {
 	if (argc > 2 && std::string(argv[1]) == "--bosses")
@@ -3857,6 +4277,11 @@ int main(int argc, char** argv)
 	if (argc > 2 && std::string(argv[1]) == "--pieces")
 	{
 		DumpPieces(argv[2]);
+		return 0;
+	}
+	if (argc > 2 && std::string(argv[1]) == "--bench")
+	{
+		DumpBench(argv[2]);
 		return 0;
 	}
 	if (argc > 2 && std::string(argv[1]) == "--town")
@@ -3931,6 +4356,7 @@ int main(int argc, char** argv)
 	Run("Lock-on", TestLockOn);
 	Run("Loot fixes", TestLootFixes);
 	Run("Controls reminder", TestControlsLine);
+	Run("The Enchanter's Bench", TestEnchanter);
 	Run("Floor bot", TestFloorBot);   // last: it runs the live world and moves the shared random stream a lot
 	std::printf("\n%d checks, %d failed\n", GChecks, GFailures);
 	return GFailures == 0 ? 0 : 1;

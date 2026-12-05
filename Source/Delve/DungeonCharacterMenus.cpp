@@ -67,12 +67,14 @@ void ADungeonCharacter::OpenMenu(EDelveMenu Menu)
 		MenuCell = 0;
 		InvPackIndex = 0;
 	}
-	if (Menu == EDelveMenu::Blacksmith)
+	if (Menu == EDelveMenu::Blacksmith || Menu == EDelveMenu::Enchanter)
 	{
 		InvPanel = 0;
 		InvEquipCell = 6;  // main hand
 		InvPackIndex = 0;
 		MenuCell = 0;
+		BenchLine = 0;
+		BenchDonorPanel = BenchDonorCell = INDEX_NONE;
 	}
 	TArray<FMenuEntry> Entries;
 	BuildMenuEntries(Entries);
@@ -209,6 +211,11 @@ void ADungeonCharacter::HandleMenuInput(APlayerController* PC)
 	if (ActiveMenu == EDelveMenu::Blacksmith)
 	{
 		HandleForgeInput(PC);
+		return;
+	}
+	if (ActiveMenu == EDelveMenu::Enchanter)
+	{
+		HandleBenchInput(PC);
 		return;
 	}
 	TArray<FMenuEntry> Entries;
@@ -410,6 +417,7 @@ FString ADungeonCharacter::GetMenuTitle() const
 	case EDelveMenu::Inn:        return TEXT("The Salted Lantern");
 	case EDelveMenu::Merchant:   return TEXT("Brine & Barter");
 	case EDelveMenu::Blacksmith: return TEXT("Hadda's Anvil");
+	case EDelveMenu::Enchanter:  return TEXT("The Enchanter's Bench");
 	case EDelveMenu::Trader:     return TEXT("The Wanderer's Cart");
 	case EDelveMenu::Gate:       return TEXT("The Shifting Dungeon");
 	case EDelveMenu::Bank:       return TEXT("Lanternrest Strongroom");
@@ -432,6 +440,7 @@ FString ADungeonCharacter::GetMenuSubtitle() const
 	case EDelveMenu::Merchant:   return FString::Printf(TEXT("Trader Osk: \"Anything that glints, I'll buy.\"     Your gold: %d"), Gold);
 	case EDelveMenu::Trader:     return FString::Printf(TEXT("The wanderer: \"Not many get this far. Fewer still come back. I'll pay half, mind.\"     Gold %d  (+%d haul)"), Gold, HaulGold);
 	case EDelveMenu::Blacksmith: return FString::Printf(TEXT("Smith Hadda: \"Bring me gold and I'll make that steel sing.\"     Your gold: %d"), Gold);
+	case EDelveMenu::Enchanter:  return FString::Printf(TEXT("The old tools hum on the bench, waiting for a steady hand.     Your gold: %d"), Gold);
 	case EDelveMenu::Gate:       return TEXT("Cold air breathes up from the stairwell. It never smells the same twice.");
 	case EDelveMenu::Bank:       return FString::Printf(TEXT("Banker Ilse: \"Safe as the bedrock.\"     Stored %d / %d     Pack %d / %d"), GetBankCount(), Dungeon::BankCapacity, GetPackCount(), GetPackCapacity());
 	case EDelveMenu::Pause:      return TEXT("The dungeon holds its breath.");
@@ -462,6 +471,10 @@ FString ADungeonCharacter::GetMenuFooter() const
 	case EDelveMenu::Merchant:
 	case EDelveMenu::Trader:    return TEXT("WASD / D-pad move    E (A) buy / sell    Tab (B) close");
 	case EDelveMenu::Blacksmith: return TEXT("WASD / D-pad move    E (A) temper    Tab (B) close");
+	case EDelveMenu::Enchanter:
+		return BenchMode == 0 ? TEXT("WASD / D-pad move    E (A) reroll the line    F (X) next line    R (RB) move an enchantment instead    Tab (B) close")
+			: BenchDonorPanel == INDEX_NONE ? TEXT("WASD / D-pad move    E (A) take this item's enchantment    R (RB) reroll a property instead    Tab (B) close")
+			: TEXT("WASD / D-pad move    E (A) bind it here    Tab (B) put it back");
 	case EDelveMenu::Bank:      return TEXT("WASD / D-pad move    E (A) deposit / withdraw    F (X) pick up / place    Q (LB) deposit all    R (RB) sort    Tab (B) close");
 	case EDelveMenu::Settings:  return TEXT("W/S select    A/D change    Tab (B) back");
 	case EDelveMenu::Controls:  return TEXT("W/S action    A/D column    E (A) rebind    Tab (B) back");
@@ -510,6 +523,10 @@ void ADungeonCharacter::BuildMenuEntries(TArray<FMenuEntry>& Out) const
 			if (!GM->IsInTown())
 			{
 				Add(FString::Printf(TEXT("Unbanked haul: %d gold and %d items (lost if you fall)"), HaulGold, GetHaulItemCount()), FString(), Info, false, EMenuAction::None, INDEX_NONE);
+				if (HaulPieces != 0)
+				{
+					Add(FString::Printf(TEXT("Carrying %d of the enchanter's tools (also lost if you fall)"), DelveEnchanter::Count(HaulPieces)), FString(), Info, false, EMenuAction::None, INDEX_NONE);
+				}
 			}
 		}
 		Add(FString(), FString(), Info, false, EMenuAction::None, INDEX_NONE);

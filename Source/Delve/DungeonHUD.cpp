@@ -1541,7 +1541,7 @@ void ADungeonHUD::DrawInventory(ADungeonCharacter* Player, float S)
 	DrawShadowText(Player->GetMenuFooter(), FLinearColor(0.7f, 0.7f, 0.7f), X + 30.f * S, Y + H - 40.f * S, Small, S);
 }
 
-void ADungeonHUD::DrawItemGrid(ADungeonCharacter* Player, const TArray<FItemData>& Items, int32 Capacity, int32 Container, int32 Cursor, bool bFocused, float X, float Y, int32 VisibleRows, float S)
+void ADungeonHUD::DrawItemGrid(ADungeonCharacter* Player, const TArray<FItemData>& Items, int32 Capacity, int32 Container, int32 Cursor, bool bFocused, float X, float Y, int32 VisibleRows, float S, int32 MarkIndex)
 {
 	UFont* Small = GEngine->GetSmallFont();
 	const float PW = 62.f * S, PH = 62.f * S, PGap = 6.f * S;
@@ -1553,7 +1553,7 @@ void ADungeonHUD::DrawItemGrid(ADungeonCharacter* Player, const TArray<FItemData
 	{
 		const float CX = X + (i % Cols) * (PW + PGap);
 		const float CY = Y + (i / Cols - FirstRow) * (PH + PGap);
-		const bool bHeld = Player->GetHeldContainer() == Container && Player->GetHeldIndex() == i;
+		const bool bHeld = (Player->GetHeldContainer() == Container && Player->GetHeldIndex() == i) || i == MarkIndex;
 		DrawItemCell(&Items[i], FString(), CX, CY, PW, PH, bFocused && Cursor == i, i >= Capacity, S, bHeld);
 	}
 	if (FirstRow > 0)
@@ -1717,15 +1717,9 @@ void ADungeonHUD::DrawShop(ADungeonCharacter* Player, float S)
 	}
 }
 
-void ADungeonHUD::DrawForge(ADungeonCharacter* Player, float S)
+float ADungeonHUD::DrawGearPanels(ADungeonCharacter* Player, float X, float Y, float W, float H, float S, int32 MarkPanel, int32 MarkCell, float& OutDX, float& OutDW)
 {
 	UFont* Font = GEngine->GetMediumFont();
-	UFont* Small = GEngine->GetSmallFont();
-	const float W = 1420.f * S;
-	const float H = 860.f * S;
-	const float X = (Canvas->ClipX - W) * 0.5f;
-	const float Y = (Canvas->ClipY - H) * 0.5f;
-	const FTextFitScope Fit(TextFitRight, X + W - 20.f * S);
 	DrawPanelFrame(Player, X, Y, W, H, S);
 
 	// --- Worn gear, as in the inventory ---
@@ -1746,7 +1740,7 @@ void ADungeonHUD::DrawForge(ADungeonCharacter* Player, float S)
 		const float CY = EY + (Cell / Dungeon::EquipGridCols) * (CellH + Gap);
 		const FItemData& Item = Player->GetEquippedItem(static_cast<EGearSlot>(Slot));
 		const FString EmptyLabel = Slot == static_cast<int32>(EGearSlot::OffHand) && bTwoHanded ? FString(TEXT("(2-handed)")) : Dungeon::SlotName(static_cast<EGearSlot>(Slot));
-		DrawItemCell(&Item, EmptyLabel, CX, CY, CellW, CellH, Panel == 0 && Player->GetInvEquipCell() == Cell, false, S);
+		DrawItemCell(&Item, EmptyLabel, CX, CY, CellW, CellH, Panel == 0 && Player->GetInvEquipCell() == Cell, false, S, MarkPanel == 0 && MarkCell == Slot);
 	}
 
 	// --- The second weapon set, under the doll ---
@@ -1755,19 +1749,35 @@ void ADungeonHUD::DrawForge(ADungeonCharacter* Player, float S)
 	for (int32 i = 0; i < 2; ++i)
 	{
 		const FItemData& Item = Player->GetSecondSetItem(i);
-		DrawItemCell(&Item, i == 0 ? FString(TEXT("Main hand")) : FString(TEXT("Off hand")), EX + i * (CellW + Gap), SY, CellW, CellH, Panel == 2 && Player->GetMenuCell() == i, false, S);
+		DrawItemCell(&Item, i == 0 ? FString(TEXT("Main hand")) : FString(TEXT("Off hand")), EX + i * (CellW + Gap), SY, CellW, CellH, Panel == 2 && Player->GetMenuCell() == i, false, S,
+			MarkPanel == 2 && MarkCell == i);
 	}
 
 	// --- Pack ---
 	const float PX = X + 400.f * S;
 	const float PW = 62.f * S, PGap = 6.f * S;
 	DrawShadowText(TEXT("Pack"), Panel == 1 ? FLinearColor(1.f, 0.85f, 0.4f) : FLinearColor(0.75f, 0.7f, 0.6f), PX, EY - 38.f * S, Font, S * 0.9f);
-	DrawItemGrid(Player, Player->GetPack(), Player->GetPackCapacity(), 0, Player->GetInvPackIndex(), Panel == 1, PX, EY, 8, S);
+	DrawItemGrid(Player, Player->GetPack(), Player->GetPackCapacity(), 0, Player->GetInvPackIndex(), Panel == 1, PX, EY, 8, S, MarkPanel == 1 ? MarkCell : INDEX_NONE);
+
+	OutDX = PX + Dungeon::PackGridCols * (PW + PGap) + 14.f * S;
+	OutDW = X + W - OutDX - 20.f * S;
+	DrawRect(FLinearColor(0.1f, 0.08f, 0.06f, 0.9f), OutDX, EY - 10.f * S, OutDW, 600.f * S);
+	return EY;
+}
+
+void ADungeonHUD::DrawForge(ADungeonCharacter* Player, float S)
+{
+	UFont* Font = GEngine->GetMediumFont();
+	UFont* Small = GEngine->GetSmallFont();
+	const float W = 1420.f * S;
+	const float H = 860.f * S;
+	const float X = (Canvas->ClipX - W) * 0.5f;
+	const float Y = (Canvas->ClipY - H) * 0.5f;
+	const FTextFitScope Fit(TextFitRight, X + W - 20.f * S);
+	float DX = 0.f, DW = 0.f;
+	const float EY = DrawGearPanels(Player, X, Y, W, H, S, INDEX_NONE, INDEX_NONE, DX, DW);
 
 	// --- The item, and what tempering would make of it ---
-	const float DX = PX + Dungeon::PackGridCols * (PW + PGap) + 14.f * S;
-	const float DW = X + W - DX - 20.f * S;
-	DrawRect(FLinearColor(0.1f, 0.08f, 0.06f, 0.9f), DX, EY - 10.f * S, DW, 600.f * S);
 	const FItemData* Item = Player->GetForgeSelection();
 	if (!Item)
 	{
@@ -1800,6 +1810,100 @@ void ADungeonHUD::DrawForge(ADungeonCharacter* Player, float S)
 		bAfford ? FLinearColor(1.f, 0.85f, 0.4f) : FLinearColor(1.f, 0.5f, 0.4f), DX + 16.f * S, BY + 140.f * S, Small, S);
 }
 
+void ADungeonHUD::DrawEnchanter(ADungeonCharacter* Player, float S)
+{
+	UFont* Font = GEngine->GetMediumFont();
+	UFont* Small = GEngine->GetSmallFont();
+	const float W = 1420.f * S;
+	const float H = 860.f * S;
+	const float X = (Canvas->ClipX - W) * 0.5f;
+	const float Y = (Canvas->ClipY - H) * 0.5f;
+	const FTextFitScope Fit(TextFitRight, X + W - 20.f * S);
+	const int32 Mode = Player->GetBenchMode();
+	float DX = 0.f, DW = 0.f;
+	const float EY = DrawGearPanels(Player, X, Y, W, H, S, Mode == 1 ? Player->GetBenchDonorPanel() : INDEX_NONE, Player->GetBenchDonorCell(), DX, DW);
+	const FLinearColor Gold(1.f, 0.85f, 0.4f), Grey(0.7f, 0.7f, 0.7f), Violet(0.78f, 0.62f, 1.f), Warn(1.f, 0.5f, 0.4f);
+	const float TX = DX + 16.f * S;
+
+	// Which service: the two tabs along the top of the side panel.
+	DrawShadowText(TEXT("Reroll a property"), Mode == 0 ? Violet : FLinearColor(0.45f, 0.42f, 0.4f), TX, EY - 36.f * S, Small, S);
+	DrawShadowText(TEXT("Move an enchantment"), Mode == 1 ? Violet : FLinearColor(0.45f, 0.42f, 0.4f), TX + DW * 0.5f, EY - 36.f * S, Small, S);
+
+	const FItemData* Item = Player->GetBenchSelection();
+	const float BY = EY + 380.f * S;
+	if (Item)
+	{
+		DrawItemDetails(Player, *Item, TX, EY, DW - 32.f * S, S);
+	}
+	DrawRect(FLinearColor(0.45f, 0.32f, 0.6f, 0.6f), TX, BY - 8.f * S, DW - 32.f * S, 2.f * S);
+
+	if (Mode == 0)
+	{
+		if (!Item || !Dungeon::IsJewellery(Item->Type) || Item->Properties.Num() == 0)
+		{
+			DrawShadowText(TEXT("Pick a ring, necklace or bracelet"), FLinearColor(0.55f, 0.55f, 0.55f), TX, BY, Font, S * 0.75f);
+			DrawShadowText(TEXT("One of its lines is rolled afresh. The others stay as they are."), Grey, TX, BY + 34.f * S, Small, S);
+			return;
+		}
+		const int32 Line = FMath::Clamp(Player->GetBenchLine(), 0, Item->Properties.Num() - 1);
+		DrawShadowText(TEXT("Reroll which line?"), FLinearColor(0.75f, 0.7f, 0.6f), TX, BY, Small, S);
+		for (int32 l = 0; l < Item->Properties.Num(); ++l)
+		{
+			const float LY = BY + (24.f + l * 24.f) * S;
+			if (l == Line)
+			{
+				DrawRect(FLinearColor(0.35f, 0.22f, 0.5f, 0.7f), TX - 4.f * S, LY - 2.f * S, DW - 24.f * S, 24.f * S);
+			}
+			DrawShadowText(FString::Printf(TEXT("%s %s"), l == Line ? TEXT(">") : TEXT(" "), *Dungeon::PropertyText(Item->Properties[l], Item->Level)),
+				l == Line ? FLinearColor::White : Grey, TX, LY, Small, S);
+		}
+		const int32 Cost = DelveEnchanter::RerollCost(*Item);
+		const float CY = BY + (34.f + Item->Properties.Num() * 24.f) * S;
+		if (Item->Rerolls > 0)
+		{
+			DrawShadowText(FString::Printf(TEXT("Rerolled %d time%s: each costs more than the last"), Item->Rerolls, Item->Rerolls == 1 ? TEXT("") : TEXT("s")), Grey, TX, CY, Small, S);
+		}
+		const bool bAfford = Player->GetGold() >= Cost;
+		DrawShadowText(bAfford ? FString::Printf(TEXT("E: reroll for %d gold"), Cost) : FString::Printf(TEXT("Costs %d gold (you have %d)"), Cost, Player->GetGold()),
+			bAfford ? Gold : Warn, TX, CY + 26.f * S, Small, S);
+		return;
+	}
+
+	// Moving an enchantment: first the item it comes from, then the item it goes to.
+	const FItemData* Donor = Player->GetBenchDonor();
+	if (!Donor)
+	{
+		if (Item && Item->Enchant != EEnchant::None)
+		{
+			DrawShadowText(FString::Printf(TEXT("E: take its %s enchantment"), *Dungeon::EnchantName(Item->Enchant)), Gold, TX, BY, Small, S);
+			DrawShadowText(TEXT("Then pick the item to bind it to. This one will crumble to dust."), Grey, TX, BY + 24.f * S, Small, S);
+		}
+		else
+		{
+			DrawShadowText(TEXT("Pick an enchanted item"), FLinearColor(0.55f, 0.55f, 0.55f), TX, BY, Font, S * 0.75f);
+			DrawShadowText(TEXT("Its enchantment can be bound to an item that has none."), Grey, TX, BY + 34.f * S, Small, S);
+		}
+		return;
+	}
+	DrawShadowText(FString::Printf(TEXT("Moving %s, from the %s"), *Dungeon::EnchantName(Donor->Enchant), *Dungeon::ItemName(*Donor)), Violet, TX, BY, Small, S);
+	const DelveEnchanter::EMoveCheck Check = Player->CheckBenchMove(Player->GetInvPanel(), Player->ForgeCursorCell());
+	if (Check != DelveEnchanter::EMoveCheck::Ok || !Item)
+	{
+		DrawShadowText(DelveEnchanter::MoveCheckText(Check), FLinearColor(0.9f, 0.7f, 0.5f), TX, BY + 26.f * S, Small, S);
+		return;
+	}
+	FItemData After = *Item;
+	After.Enchant = Donor->Enchant;
+	DrawShadowText(TEXT("It would become"), FLinearColor(0.75f, 0.7f, 0.6f), TX, BY + 26.f * S, Small, S);
+	DrawShadowText(Dungeon::ItemName(After), ItemTextColor(After), TX, BY + 48.f * S, Font, S * 0.8f);
+	DrawShadowText(Dungeon::EnchantDescription(After.Enchant, Dungeon::TypeInfo(After.Type).bWeapon), Grey, TX, BY + 82.f * S, Small, S);
+	DrawShadowText(FString::Printf(TEXT("The %s crumbles to dust."), *Dungeon::ItemName(*Donor)), Warn, TX, BY + 106.f * S, Small, S);
+	const int32 Cost = DelveEnchanter::MoveCost(*Donor, *Item);
+	const bool bAfford = Player->GetGold() >= Cost;
+	DrawShadowText(bAfford ? FString::Printf(TEXT("E: bind it for %d gold"), Cost) : FString::Printf(TEXT("Costs %d gold (you have %d)"), Cost, Player->GetGold()),
+		bAfford ? Gold : Warn, TX, BY + 140.f * S, Small, S);
+}
+
 void ADungeonHUD::DrawMenu(ADungeonCharacter* Player, float S)
 {
 	if (Player->GetMenu() == EDelveMenu::Inventory)
@@ -1820,6 +1924,11 @@ void ADungeonHUD::DrawMenu(ADungeonCharacter* Player, float S)
 	if (Player->GetMenu() == EDelveMenu::Blacksmith)
 	{
 		DrawForge(Player, S);
+		return;
+	}
+	if (Player->GetMenu() == EDelveMenu::Enchanter)
+	{
+		DrawEnchanter(Player, S);
 		return;
 	}
 

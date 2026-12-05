@@ -1,6 +1,8 @@
 #include "DelveTown.h"
 #include "DungeonInteractable.h"
 #include "DelveTownKit.h"
+#include "DelveEnchanter.h"
+#include "DungeonCharacter.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
@@ -753,6 +755,93 @@ ADungeonInteractable* ADelveTown::AddStation(EInteractKind Kind, const FString& 
 	return Station;
 }
 
+FVector ADelveTown::BenchAt()
+{
+	return FVector(1850.f, 1350.f, 0.f);   // in the open ground between the gate, the trading post and the north-east home
+}
+
+float ADelveTown::BenchYaw()
+{
+	const FVector At = BenchAt();
+	return FMath::RadiansToDegrees(FMath::Atan2(-At.Y, -At.X));   // its front (+X) towards the plaza's middle
+}
+
+void ADelveTown::AddBenchParts(const DelveProps::FProp& Prop, const FVector& Location, float Yaw, int32 Tag)
+{
+	for (const DelveProps::FPart& Part : Prop.Parts)
+	{
+		const FTransform Where = DelveProps::PlacePart(Part, Location, Yaw);
+		UStaticMeshComponent* Mesh = NewObject<UStaticMeshComponent>(this);
+		Mesh->SetMobility(EComponentMobility::Movable);
+		Mesh->SetStaticMesh(Dungeon::LoadMesh(DelveProps::MeshPath(Part.Shape)));
+		Mesh->SetupAttachment(Root);
+		Mesh->SetRelativeLocation(Where.GetLocation());
+		Mesh->SetRelativeRotation(Where.Rotator());
+		Mesh->SetRelativeScale3D(Where.GetScale3D());
+		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Mesh->SetCastShadow(false);
+		Mesh->SetHiddenInGame(true);   // until it's been brought home
+		Mesh->RegisterComponent();
+		Dungeon::ApplySurface(Mesh, Dungeon::Opaque(Part.Color), Part.Surface);
+		BenchParts.Add(Mesh);
+		BenchPartTags.Add(static_cast<int8>(Tag));
+		BenchPartWhere.Add(Where);
+	}
+}
+
+void ADelveTown::BuildBench()
+{
+	const FVector At = BenchAt();
+	const float Yaw = BenchYaw();
+	for (int32 Piece = 0; Piece < DelveEnchanter::NumPieces; ++Piece)
+	{
+		// Each tool turned a little differently, as if put down by hand, and drawn larger than life so it reads from a few steps away.
+		DelveProps::FProp Tool = DelveEnchanter::PieceProp(Piece);
+		for (DelveProps::FPart& Part : Tool.Parts)
+		{
+			Part.Location *= DelveEnchanter::BenchToolScale;
+			Part.Size *= DelveEnchanter::BenchToolScale;
+		}
+		AddBenchParts(Tool, DelveProps::PlacePoint(DelveEnchanter::PieceSpot(Piece), At, Yaw), Yaw + 25.f * ((Piece * 37) % 7 - 3), Piece);
+	}
+	AddBenchParts(DelveEnchanter::Awakened(), At, Yaw, -1);
+	BenchLight = NewObject<UPointLightComponent>(this);
+	BenchLight->SetMobility(EComponentMobility::Movable);
+	BenchLight->SetupAttachment(Root);
+	BenchLight->SetRelativeLocation(DelveProps::PlacePoint(DelveEnchanter::LampPoint(), At, Yaw));
+	BenchLight->SetIntensityUnits(ELightUnits::Candelas);
+	BenchLight->SetIntensity(0.f);
+	BenchLight->SetAttenuationRadius(900.f);
+	BenchLight->SetLightColor(DelveEnchanter::GlowColor());
+	BenchLight->SetCastShadows(false);
+	BenchLight->RegisterComponent();
+	AddStation(EInteractKind::Enchanter, TEXT("The Enchanter's Bench"), DelveProps::PlacePoint(DelveEnchanter::UsePoint(), At, Yaw), 380.f);
+	ShowBenchPieces(0);
+}
+
+void ADelveTown::ShowBenchPieces(int32 Mask)
+{
+	Mask &= DelveEnchanter::AllPieces;
+	if (Mask == ShownBenchPieces)
+	{
+		return;
+	}
+	ShownBenchPieces = Mask;
+	const bool bWhole = DelveEnchanter::IsComplete(Mask);
+	for (int32 i = 0; i < BenchParts.Num() && i < BenchPartTags.Num(); ++i)
+	{
+		if (BenchParts[i])
+		{
+			const int32 Tag = BenchPartTags[i];
+			BenchParts[i]->SetHiddenInGame(Tag < 0 ? !bWhole : !DelveEnchanter::Has(Mask, Tag));
+		}
+	}
+	if (BenchLight)
+	{
+		BenchLight->SetIntensity(bWhole ? 220.f : 0.f);
+	}
+}
+
 void ADelveTown::Build()
 {
 	if (bBuilt)
@@ -775,6 +864,7 @@ void ADelveTown::Build()
 	AddStation(EInteractKind::Blacksmith, TEXT("Smith Hadda - Hadda's Anvil"), Smithy + FVector(320.f, 300.f, 0.f), 400.f);
 	AddNPC(BankPos + FVector(0.f, -560.f, 0.f), -90.f, FLinearColor(0.25f, 0.2f, 0.4f), FLinearColor(0.8f, 0.7f, 0.2f));
 	AddStation(EInteractKind::Banker, TEXT("Banker Ilse - Lanternrest Strongroom"), BankPos + FVector(0.f, -640.f, 0.f), 360.f);
+	BuildBench();
 
 	// Villagers who keep no station. A fisherman on the dock, two children chasing each other round the
 	// well, and a gardener in the vegetable patch behind the home west of the plaza.
@@ -890,6 +980,10 @@ void ADelveTown::Tick(float DeltaSeconds)
 		return;   // you're below: the town can wait
 	}
 	PlayerAt = Pawn->GetActorLocation() - GetActorLocation();
+	if (const ADungeonCharacter* Hero = Cast<ADungeonCharacter>(Pawn))
+	{
+		ShowBenchPieces(Hero->GetBenchPieces());   // (a no-op unless a tool has come home since)
+	}
 	StepFolk(FMath::Min(DeltaSeconds, 0.1f), &Player);
 	AnimateLife(FMath::Min(DeltaSeconds, 0.1f), &PlayerAt);
 }
@@ -1148,6 +1242,9 @@ void ADelveTown::BuildScenery()
 	AddProp(Make(EKind::Workbench, Style), Smithy + FVector(-60.f, 250.f, 0.f), -90.f);
 	AddSign(DelveTownKit::ESign::Anvil, Smithy + FVector(352.f, 300.f, 330.f), -57.f);   // off the shed's front post, towards the plaza
 
+	// ---- The Enchanter's Bench (north-east): a round stone pavilion with a work bench ----------
+	AddProp(DelveEnchanter::Pavilion(), BenchAt(), BenchYaw());
+
 	// ---- Lanternrest Strongroom: the bank, in dressed stone -------------------------------
 	const FVector BankPos(-1400.f, 2200.f, 0.f);
 	AddHouse(BankPos, FVector(1000.f, 750.f, 480.f), 180.f, FLinearColor(0.55f, 0.55f, 0.58f), 1, true, false);
@@ -1205,7 +1302,7 @@ void ADelveTown::BuildScenery()
 	TArray<FVector> Keepout =
 	{
 		FVector(0.f, 0.f, 0.f), Gate, FVector(0.f, -2400.f, 0.f), FVector(0.f, 2450.f, 0.f), Smithy,
-		FVector(-4200.f, 0.f, 0.f), BankPos
+		FVector(-4200.f, 0.f, 0.f), BankPos, BenchAt()
 	};
 	for (const FHome& Home : Homes) { Keepout.Add(Home.At); Keepout.Add(DelveProps::PlacePoint(FVector(0.f, -(Home.Size.Y * 0.5f + 270.f), 0.f), Home.At, Home.Yaw)); }
 	int32 Placed = 0;
