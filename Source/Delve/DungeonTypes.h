@@ -117,7 +117,8 @@ enum class EPickupType : uint8
 	Gear,
 	Gold,
 	Draught,
-	Key
+	Key,
+	BenchPiece   // one of the Enchanter's Bench's eight tools (Amount: which)
 };
 
 /** Things you walk up to and press E on. */
@@ -138,7 +139,8 @@ enum class EInteractKind : uint8
 	RunePlates,
 	BuriedCache,
 	TrialPlinth,
-	Trader
+	Trader,
+	Enchanter       // the Enchanter's Bench in town
 };
 
 /** Full-screen menus (town services and the inventory). */
@@ -156,7 +158,8 @@ enum class EDelveMenu : uint8
 	Settings,
 	Controls,
 	RunSummary,     // shown when an expedition ends
-	Trader          // the wandering trader on a dungeon floor
+	Trader,         // the wandering trader on a dungeon floor
+	Enchanter       // the Enchanter's Bench in town
 };
 
 /** Shrine blessings, lasting until the end of the floor. */
@@ -242,6 +245,10 @@ struct FItemData
 	/** Magical properties (jewellery). */
 	UPROPERTY(SaveGame)
 	TArray<FItemProperty> Properties;
+
+	/** How often the Enchanter's Bench has rerolled one of its properties (each reroll costs more). */
+	UPROPERTY(SaveGame)
+	int32 Rerolls = 0;
 
 	/** Found on the current expedition and not yet brought home (lost on death). */
 	UPROPERTY(Transient)
@@ -398,6 +405,9 @@ namespace Dungeon
 	FString PropertySuffix(const FItemProperty& Property);
 	/** Rolls 1-3 properties for a piece of jewellery (more likely at higher tiers). */
 	void RollProperties(FItemData& Item);
+	/** Rolls one line of a piece of jewellery afresh: any property the item's other lines don't have, with a new
+	 *  value. The other lines are untouched. False (and nothing changes) if there is no such line. */
+	bool RerollProperty(FItemData& Item, int32 Line);
 	void GetItemParts(EItemType Type, TArray<FItemPart>& OutParts);
 
 	int32 TierOf(int32 Level);

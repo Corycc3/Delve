@@ -58,6 +58,13 @@ public:
 	void ApplyHour(float Hour);
 	float GetHour() const { return Hour; }
 
+	/** The Enchanter's Bench: where its pavilion stands, and which way the bench faces (towards the plaza). */
+	static FVector BenchAt();
+	static float BenchYaw();
+	/** Lays the tools you've brought home on the bench (bit N: piece N), and wakes it once all eight are there. */
+	void ShowBenchPieces(int32 Mask);
+	int32 GetShownBenchPieces() const { return ShownBenchPieces; }
+
 private:
 	UStaticMeshComponent* AddPart(const TCHAR* MeshPath, const FVector& Location, const FVector& Size, const FLinearColor& Color, bool bCollide = true, const FRotator& Rotation = FRotator::ZeroRotator);
 	void AddLight(const FVector& Location, const FLinearColor& Color, float Candelas, float Radius, bool bNightLight = false);
@@ -76,6 +83,19 @@ private:
 	void AddTool(int32 Person, bool bRod);
 	void AddLamp(const FVector& Base);
 	ADungeonInteractable* AddStation(EInteractKind Kind, const FString& Name, const FVector& Location, float Radius);
+	/** The bench's pavilion (scenery), and its tools and glow (parts of their own, shown as you bring them home). */
+	void BuildBench();
+	/** A piece's shapes as parts of their own (so they can be shown and hidden), each tagged with Tag in BenchPartTags. */
+	void AddBenchParts(const DelveProps::FProp& Prop, const FVector& Location, float Yaw, int32 Tag);
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> BenchParts;
+	/** Per bench part: which tool it belongs to (0-7), or -1 for the glow that comes when the bench is whole. */
+	TArray<int8> BenchPartTags;
+	/** And where each one stands (in the town's space). */
+	TArray<FTransform> BenchPartWhere;
+	UPROPERTY()
+	TObjectPtr<UPointLightComponent> BenchLight;
+	int32 ShownBenchPieces = -1;
 
 	UPROPERTY(VisibleAnywhere, Category = "Town")
 	TObjectPtr<USceneComponent> Root;

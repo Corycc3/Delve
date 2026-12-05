@@ -7,6 +7,7 @@
 #include "DelveSounds.h"
 #include "DelveFloorPlan.h"
 #include "DelveRoomProps.h"
+#include "DelveEnchanter.h"
 #include "DungeonRoom.generated.h"
 
 class ADungeonGenerator;
@@ -209,6 +210,8 @@ private:
 	int32 RollLuckExtras() const;
 	/** Spawns a gear drop plus any extra items luck adds, scattered around the spot. */
 	void SpawnGearWithLuck(const FVector& Location, const FItemData& Item);
+	/** Now and then, one of the Enchanter's Bench's missing tools (see DelveEnchanter::DropChance). Returns which, or INDEX_NONE. */
+	int32 MaybeDropBenchPiece(DelveEnchanter::ESource Source, const FVector& Location);
 
 	UPROPERTY(VisibleAnywhere, Category = "Dungeon")
 	TObjectPtr<USceneComponent> Root;

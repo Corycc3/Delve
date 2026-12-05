@@ -40,6 +40,11 @@ bool UDelveSaveGame::UpgradeToCurrent()
 		case 0:
 			// Unversioned DelveProfile_v3 saves have the same fields as version 1: nothing to change.
 			break;
+		case 1:
+			// Version 2 adds the Enchanter's Bench (no tools yet) and a reroll count on items (none yet):
+			// both read back as 0 from an older file, which is right.
+			BenchPieces = 0;
+			break;
 		default:
 			return false;   // no step written for this version: refuse rather than guess
 		}
