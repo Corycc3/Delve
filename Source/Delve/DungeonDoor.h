@@ -39,6 +39,7 @@ public:
 	{
 		FLinearColor Wood, DarkWood, Iron;
 		bool bMoss = false, bIcicles = false, bSigil = false, bBoneStuds = false, bBroken = false, bVines = false, bHeavyIron = false, bAlgae = false;
+		bool bGears = false, bStone = false, bVeins = false;   // the deep themes: brass gearing, petrified planks, glowing veins
 	};
 	static FDoorLook LookFor(const FString& ThemeName);
 

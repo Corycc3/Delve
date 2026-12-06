@@ -14,7 +14,7 @@
  */
 namespace DelveThemeScore
 {
-	constexpr int32 NumThemes = 10;   // in the order of EnemyCatalog's themes
+	constexpr int32 NumThemes = 15;   // in the order of EnemyCatalog's themes
 	constexpr int32 NumParts = 4;
 
 	enum class EVoice : uint8 { Piano, Harp, Lute, Recorder, Bells };
@@ -44,6 +44,9 @@ namespace DelveThemeScore
 		bool bAnvil;              // anvil strikes in the tension and the fight
 		bool bSkitter;            // scurrying tabor ticks in the tension and the fight
 		int32 FightDrums;         // 0 a dance (frame drum, tabor), 1 hammering, 2 skittering, 3 soft (frame drums only)
+		bool bTick = false;       // clockwork ticking under the exploring music
+		bool bPulse = false;      // a heartbeat on every exploring beat
+		bool bReverse = false;    // bells swelling in backwards into chords
 		float Gain;               // evens out the exploring music's loudness between themes
 	};
 

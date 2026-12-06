@@ -140,7 +140,7 @@ void ADungeonGameMode::UpdateMusic(bool bBossFight)
 		// Decide the first floor's theme now, so its music renders while you're in town.
 		if (UpcomingTheme < 0)
 		{
-			UpcomingTheme = FMath::RandRange(0, EnemyCatalog::Themes().Num() - 1);
+			UpcomingTheme = EnemyCatalog::PickTheme(1, INDEX_NONE, FMath::FRand());
 		}
 		Audio->PrewarmTheme(UpcomingTheme);
 	}
@@ -509,14 +509,16 @@ void ADungeonGameMode::BuildFloor()
 
 	// A different theme from last floor, and a boss you haven't met this expedition. The theme was
 	// usually picked a floor ahead (so its music could render in the background).
-	const int32 NumThemes = EnemyCatalog::Themes().Num();
-	int32 NewTheme = UpcomingTheme >= 0 && UpcomingTheme < NumThemes ? UpcomingTheme : FMath::RandRange(0, NumThemes - 1);
-	if (NumThemes > 1 && NewTheme == ThemeIndex && Floor > 1)
+	// Deep themes wait for their depth and always show on their first floor (EnemyCatalog::PickTheme).
+	const int32 Avoid = Floor > 1 ? ThemeIndex : INDEX_NONE;
+	int32 NewTheme = UpcomingTheme;
+	if (EnemyCatalog::ThemeWeight(NewTheme, Floor) <= 0.f || NewTheme == Avoid
+		|| (EnemyCatalog::DebutTheme(Floor) != INDEX_NONE && EnemyCatalog::DebutTheme(Floor) != Avoid && NewTheme != EnemyCatalog::DebutTheme(Floor)))
 	{
-		NewTheme = (NewTheme + FMath::RandRange(1, NumThemes - 1)) % NumThemes;
+		NewTheme = EnemyCatalog::PickTheme(Floor, Avoid, FMath::FRand());   // picked for another depth (a jump down), or not at all
 	}
 	ThemeIndex = NewTheme;
-	UpcomingTheme = NumThemes > 1 ? (NewTheme + FMath::RandRange(1, NumThemes - 1)) % NumThemes : NewTheme;
+	UpcomingTheme = EnemyCatalog::PickTheme(Floor + 1, NewTheme, FMath::FRand());
 	if (Audio)
 	{
 		Audio->SetMusicTheme(ThemeIndex);
