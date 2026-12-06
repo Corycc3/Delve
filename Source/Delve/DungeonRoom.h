@@ -55,6 +55,8 @@ class DELVE_API ADungeonRoom : public AActor
 public:
 	/** Every light this room owns (the game mode hands shadows to the nearest few). */
 	const TArray<TObjectPtr<UPointLightComponent>>& GetLights() const { return Lights; }
+	/** Where its flames are, relative to the room: torches and the pieces that give light (no fill lights). */
+	const TArray<FVector>& GetFlameSpots() const { return FlameSpots; }
 
 	// Debug console hooks.
 	ADungeonEnemy* DebugSpawn(const FEnemyDef& Def, const FVector& Near, bool bElite);
@@ -187,6 +189,8 @@ private:
 	ERoomFormation ChooseFormation(const FVector& PlayerLocation) const;
 	ADungeonEnemy* SpawnEnemy(const FEnemyDef& Def, const FVector& Location, bool bElite, bool bIsSummon, bool bSecretFight = false);
 	const FEnemyDef& PickThemeEnemy() const;
+	/** A theme monster's id, by the theme's weights (heavy monsters kept off the first rooms). */
+	int32 PickThemeEnemyId() const;
 	FVector RandomInteriorPoint(const ADungeonCharacter* Player, float MinDistanceFromPlayer) const;
 	/** Places where a monster can start a fight: open floor, clear of the doorways (room-relative). */
 	void FindSpawnSpots();
@@ -260,6 +264,7 @@ private:
 	float HeartClearance = 0.f;
 	FRoomShape Shape;
 	TArray<FVector2D> TorchSpots;        // where the torches hang (banners keep clear of them)
+	TArray<FVector> FlameSpots;          // every flame that lights the room (torches, braziers, candles), relative to it
 	TArray<FVector2D> BannerSpots;       // where banners hang (pieces on the wall keep clear)
 	int32 PropLights = 0;                // lights added by pieces (braziers, altars), capped per room
 	/** Every flame and spark in the room (torches, braziers, candles), moved each frame while it's drawn. */

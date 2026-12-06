@@ -11,6 +11,7 @@
 #include "DungeonBreakable.h"
 #include "DelveAudio.h"
 #include "EnemyCatalog.h"
+#include "DelveNatives.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "ProceduralMeshComponent.h"
@@ -127,6 +128,11 @@ void ADungeonRoom::OnPlayerEntered(ADungeonCharacter* Player)
 
 const FEnemyDef& ADungeonRoom::PickThemeEnemy() const
 {
+	return EnemyCatalog::Regular(PickThemeEnemyId());
+}
+
+int32 ADungeonRoom::PickThemeEnemyId() const
+{
 	const FDungeonTheme& Theme = EnemyCatalog::Themes()[FMath::Clamp(ThemeIndex, 0, EnemyCatalog::Themes().Num() - 1)];
 	const bool bHeavyAllowed = Floor > 1 || Depth >= 4;
 
@@ -149,10 +155,10 @@ const FEnemyDef& ADungeonRoom::PickThemeEnemy() const
 		Roll -= Theme.Weights[i];
 		if (Roll <= 0.f)
 		{
-			return Def;
+			return Theme.Enemies[i];
 		}
 	}
-	return EnemyCatalog::Regular(Theme.Enemies[0]);
+	return Theme.Enemies[0];
 }
 
 void ADungeonRoom::SpawnWave(ADungeonCharacter* Player, int32 Count, bool bAmbushWave)
@@ -165,9 +171,17 @@ void ADungeonRoom::SpawnWave(ADungeonCharacter* Player, int32 Count, bool bAmbus
 	const FVector PlayerFacing = Player ? Player->GetActorForwardVector() : FVector::ForwardVector;
 	LastFormation = bAmbushWave ? ERoomFormation::Hiding : ChooseFormation(PlayerAt);
 	LastPicks.Reset();
+	// Arc Sentries come in pairs (DelveNatives::PairSentries): pick the whole wave first.
+	TArray<int32> Picks;
 	for (int32 i = 0; i < Count; ++i)
 	{
-		const FEnemyDef& Def = PickThemeEnemy();
+		Picks.Add(PickThemeEnemyId());
+	}
+	const FDungeonTheme& WaveTheme = EnemyCatalog::Themes()[FMath::Clamp(ThemeIndex, 0, EnemyCatalog::Themes().Num() - 1)];
+	DelveNatives::PairSentries(Picks, EnemyCatalog::ArcSentry, WaveTheme.Enemies.Num() > 1 ? WaveTheme.Enemies[1] : EnemyCatalog::Skeleton);
+	for (int32 i = 0; i < Count; ++i)
+	{
+		const FEnemyDef& Def = EnemyCatalog::Regular(Picks[i]);
 		const FVector Spot = PickSpawnSpot(Def, PlayerAt, PlayerFacing, LastFormation, bAmbushWave);
 		if (i < SpawnsPerFrame)
 		{

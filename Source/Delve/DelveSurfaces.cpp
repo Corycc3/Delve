@@ -489,11 +489,11 @@ namespace DelveSurfaces
 		struct FRule { const TCHAR* Word; ESurface Surface; };
 		static const FRule Rules[] = {
 			{ TEXT("Crystal"), ESurface::Plain }, { TEXT("Prism"), ESurface::Plain }, { TEXT("Slime"), ESurface::Plain }, { TEXT("Ooze"), ESurface::Plain },
-			{ TEXT("Wraith"), ESurface::Plain }, { TEXT("Spectre"), ESurface::Plain }, { TEXT("Ghost"), ESurface::Plain },
+			{ TEXT("Wraith"), ESurface::Plain }, { TEXT("Spectre"), ESurface::Plain }, { TEXT("Ghost"), ESurface::Plain }, { TEXT("Echo"), ESurface::Plain },
 			{ TEXT("Fungal"), ESurface::Plain }, { TEXT("Mushroom"), ESurface::Plain }, { TEXT("Ember"), ESurface::Plain },
 			{ TEXT("Skeleton"), ESurface::Bone }, { TEXT("Bone"), ESurface::Bone }, { TEXT("Lich"), ESurface::Bone },
-			{ TEXT("Golem"), ESurface::Stone }, { TEXT("Titan"), ESurface::Stone }, { TEXT("Gargoyle"), ESurface::Stone },
-			{ TEXT("Knight"), ESurface::Metal }, { TEXT("Iron"), ESurface::Metal }, { TEXT("Juggernaut"), ESurface::Metal },
+			{ TEXT("Golem"), ESurface::Stone }, { TEXT("Titan"), ESurface::Stone }, { TEXT("Gargoyle"), ESurface::Stone }, { TEXT("Stonewatch"), ESurface::Stone },
+			{ TEXT("Knight"), ESurface::Metal }, { TEXT("Iron"), ESurface::Metal }, { TEXT("Juggernaut"), ESurface::Metal }, { TEXT("Sentry"), ESurface::Metal },
 			{ TEXT("Mimic"), ESurface::Wood },
 			{ TEXT("Rat"), ESurface::Hair }, { TEXT("Hound"), ESurface::Hair }, { TEXT("Wolf"), ESurface::Hair },
 			{ TEXT("Spider"), ESurface::Hair }, { TEXT("Brood"), ESurface::Hair }, { TEXT("Bat"), ESurface::Hair },
