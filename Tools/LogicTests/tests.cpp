@@ -2460,6 +2460,13 @@ static void TestSurfaces()
 		FItemData Plate; Plate.Type = EItemType::PlateArmour;
 		CHECK(DelveModels::ItemPalette(Chain).Surface(EModelRole::Metal) == ESurface::Mail && DelveModels::ItemPalette(Plate).Surface(EModelRole::Metal) == ESurface::Metal,
 			"mail armour shows rings, plate stays plain metal");
+		FItemData Sword; Sword.Type = EItemType::Longsword;
+		const FModelPalette SP = DelveModels::ItemPalette(Sword);
+		CHECK(SP.Surface(EModelRole::Trim) == ESurface::Iron && SP.Surface(EModelRole::Gem) == ESurface::Gem && SP.Surface(EModelRole::Metal) == ESurface::Metal,
+			"gear: hammered iron fittings and cut gems, bright metal blades");
+		CHECK(FModelPalette().Surface(EModelRole::Gem) == ESurface::Plain && FModelPalette().Surface(EModelRole::Trim) == ESurface::Metal,
+			"other models (potions, monsters) keep their gem and trim surfaces");
+		CHECK(Info(ESurface::Gem).TileCm < 10.f && Info(ESurface::Gem).Glow > 0.f, "gem facets are jeweller-sized and glint");
 	}
 	CHECK(ForMonster(TEXT("Slime Monarch")) == ESurface::Slime, "slimes are wet ooze");
 	CHECK(ForMonster(TEXT("Zombie")) == ESurface::Skin, "zombies are skin");

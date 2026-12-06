@@ -365,6 +365,7 @@ namespace DelveSurfaces::Paint
 			break;
 		}
 		case ESurface::Crystal:
+		case ESurface::Gem:
 		{
 			// Facets: each cell a flat plane tilted its own way (a tone of its own), bright along the edges
 			// where facets meet, with faint streaks inside.
@@ -442,6 +443,22 @@ namespace DelveSurfaces::Paint
 			T.Rough = 1.15f - 0.35f * Band;
 			break;
 		}
+		case ESurface::Iron:
+		{
+			// Hammered iron: shallow dishes left by the hammer (each blow its own depth), dark forge scale
+			// in patches, a few file marks, and dull all over.
+			float F1, F2, Id;
+			Worley(U, V, 9, 191, F1, F2);
+			WorleyId(U, V, 9, 191, F1, Id);
+			const float Dish = FMath::SmoothStep(0.f, 0.75f, F1) * (0.6f + 0.8f * Id);   // soft-edged dishes
+			const float Ridge = 1.f - FMath::SmoothStep(0.f, 0.08f, F2 - F1);
+			const float Scale = FMath::Clamp((Fbm(U, V, 5, 5, 4, 192) - 0.52f) * 3.f, 0.f, 1.f);
+			const float File = Fbm(U, V, 2, 96, 2, 193);
+			T.Height = 0.3f + 0.55f * Dish + 0.03f * Ridge + 0.06f * File;
+			Grey(1.05f - 0.45f * Scale + 0.12f * (Dish - 0.3f) + 0.04f * (File - 0.5f));
+			T.Rough = 0.85f + 0.35f * Scale - 0.1f * Ridge;
+			break;
+		}
 		default:   // Plain
 		{
 			T.Height = 0.5f + 0.15f * (Fbm(U, V, 4, 4, 4, 1) - 0.5f);
@@ -475,6 +492,8 @@ namespace DelveSurfaces::Paint
 		case ESurface::Mist: return 1.f;
 		case ESurface::Fungus: return 3.f;
 		case ESurface::Mail: return 5.f;
+		case ESurface::Iron: return 3.f;
+		case ESurface::Gem: return 4.f;
 		default: return 1.5f;
 		}
 	}
@@ -518,6 +537,8 @@ namespace DelveSurfaces
 			{ TEXT("Mist"),    0.9f,  0.f, 60.f,  0.3f, false, 0.3f },
 			{ TEXT("Fungus"),  0.8f,  0.f, 40.f,  0.9f, false },
 			{ TEXT("Mail"),    0.45f, 1.f, 16.f,  1.0f, false },
+			{ TEXT("Iron"),    0.6f,  1.f, 24.f,  0.9f, false },
+			{ TEXT("Gem"),     0.07f, 0.f, 4.f,   0.9f, false, 0.35f },
 		};
 		return Table[FMath::Clamp(static_cast<int32>(Surface), 0, static_cast<int32>(ESurface::Num) - 1)];
 	}
