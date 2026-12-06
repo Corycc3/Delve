@@ -460,6 +460,8 @@ namespace DelveModels
 			Tint = Dungeon::Opaque(Tint * 0.8f);
 		}
 		P.Surface(EModelRole::Metal) = Item.Type == EItemType::ChainArmour ? DelveSurfaces::ESurface::Mail : DelveSurfaces::ESurface::Metal;
+		P.Surface(EModelRole::Trim) = DelveSurfaces::ESurface::Iron;   // guards, bands and fittings: blackened, hammered
+		P.Surface(EModelRole::Gem) = DelveSurfaces::ESurface::Gem;     // pommel stones, the shield boss, jewellery
 		P[EModelRole::Metal] = Tint;
 		P[EModelRole::Trim] = Dungeon::Opaque(Tint * 0.55f);
 		const bool bJewellery = Item.Type == EItemType::Ring || Item.Type == EItemType::Necklace || Item.Type == EItemType::Bracelet;

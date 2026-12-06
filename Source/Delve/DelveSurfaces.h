@@ -38,6 +38,8 @@ namespace DelveSurfaces
 		Mist,      // soft wisps drifting down, faintly glowing: wraiths and other spirits
 		Fungus,    // spongy, pitted and flecked: mushroom folk
 		Mail,      // rows of riveted iron rings: mail armour
+		Iron,      // blackened, hammered iron: dimpled by the hammer, patched with forge scale (guards, bands, fittings)
+		Gem,       // a cut stone: the crystal's facets at a jeweller's scale, glinting
 		Num
 	};
 
