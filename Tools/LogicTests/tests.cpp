@@ -1183,7 +1183,7 @@ static double Loudness(const TArray<int16>& Pcm)
 static void TestAtmosphere()
 {
 	const int32 NumThemes = EnemyCatalog::Themes().Num();
-	CHECK(NumThemes == 10, "%d themes", NumThemes);
+	CHECK(NumThemes == 15, "%d themes", NumThemes);
 	std::set<int> Seen;
 	for (int32 t = 0; t < NumThemes; ++t)
 	{
@@ -1483,6 +1483,11 @@ static void TestNatives()
 		{ EnemyCatalog::Slagback, "Ember Forge", ENativeAbility::SlagShell, EDelveModel::Slagback },
 		{ EnemyCatalog::RimeLurker, "Frost Hollows", ENativeAbility::Ambush, EDelveModel::RimeLurker },
 		{ EnemyCatalog::PrismWarden, "Crystal Grotto", ENativeAbility::PrismWard, EDelveModel::PrismWarden },
+		{ EnemyCatalog::ArcSentry, "Engine Halls", ENativeAbility::ArcLink, EDelveModel::ArcSentry },
+		{ EnemyCatalog::GloamStalker, "The Gloam", ENativeAbility::Gloam, EDelveModel::GloamStalker },
+		{ EnemyCatalog::Stonewatch, "Petrified Court", ENativeAbility::Stonewatch, EDelveModel::Stonewatch },
+		{ EnemyCatalog::VeinLeech, "Heartstone Deep", ENativeAbility::Latch, EDelveModel::VeinLeech },
+		{ EnemyCatalog::Echo, "Unmade Deep", ENativeAbility::Echo, EDelveModel::Echo },
 	};
 	for (const FNative& N : Natives)
 	{
@@ -1512,7 +1517,8 @@ static void TestNatives()
 	}
 	for (int32 r = 0; r < EnemyCatalog::NumRegular; ++r)
 	{
-		const bool bNative = r == EnemyCatalog::Slagback || r == EnemyCatalog::RimeLurker || r == EnemyCatalog::PrismWarden;
+		bool bNative = false;
+		for (const FNative& N : Natives) bNative |= N.Id == r;
 		CHECK(bNative == (Regular(r).Native != ENativeAbility::None), "%s ability", *Regular(r).Name);
 	}
 	for (int32 b = 0; b < EnemyCatalog::NumBosses(); ++b)
@@ -1520,7 +1526,8 @@ static void TestNatives()
 		CHECK(EnemyCatalog::Boss(b).Native == ENativeAbility::None, "boss %d has a native ability", b);
 	}
 	// The old roster keeps its ids (saves and the debug console know them by number and name).
-	CHECK(EnemyCatalog::Mimic == 15 && EnemyCatalog::Slagback == 16 && EnemyCatalog::NumRegular == 19, "regular ids moved");
+	CHECK(EnemyCatalog::Mimic == 15 && EnemyCatalog::Slagback == 16 && EnemyCatalog::PrismWarden == 18, "regular ids moved");
+	CHECK(EnemyCatalog::ArcSentry == 19 && EnemyCatalog::Echo == 23 && EnemyCatalog::NumRegular == 24, "deep natives appended after the old roster");
 	CHECK(EnemyCatalog::Regulars().Num() == EnemyCatalog::NumRegular, "regular list size");
 	CHECK(Regular(EnemyCatalog::Slagback).bHeavy, "a shelled slagback is too heavy to shove (and kept off the first rooms)");
 	CHECK(DelveSurfaces::ForMonster(TEXT("Prism Warden")) == DelveSurfaces::ESurface::Plain, "the warden is smooth crystal");
@@ -1587,6 +1594,200 @@ static void TestNatives()
 	CHECK(!ModelHasPiece(EDelveModel::PrismWarden, "LegL"), "the warden floats");
 	// The shell covers the molten back: its top stands over the hide's.
 	CHECK(ModelTop(EDelveModel::Slagback, EModelRole::Trim) > ModelTop(EDelveModel::Slagback, EModelRole::Accent) + 2.f, "shell doesn't cover the molten back");
+}
+
+static void TestDeepNatives()
+{
+	using namespace DelveNatives;
+	using EnemyCatalog::Regular;
+
+	// Arc Link: closest pairs first, everyone else paired too, the odd one out alone.
+	{
+		const TArray<FVector> Four = { FVector(0, 0, 0), FVector(1000, 0, 0), FVector(100, 0, 0), FVector(1100, 0, 0) };
+		const TArray<int32> P = PairUp(Four);
+		CHECK(P.Num() == 4 && P[0] == 2 && P[2] == 0 && P[1] == 3 && P[3] == 1, "sentries standing together pair with each other");
+		const TArray<FVector> Three = { FVector(0, 0, 0), FVector(50, 0, 0), FVector(900, 0, 0) };
+		const TArray<int32> Q = PairUp(Three);
+		CHECK(Q[0] == 1 && Q[1] == 0 && Q[2] == INDEX_NONE, "the odd sentry stands alone");
+		CHECK(PairUp(TArray<FVector>()).Num() == 0 && PairUp({ FVector::ZeroVector })[0] == INDEX_NONE, "no partners for one or none");
+		for (int32 Trial = 0; Trial < 200; ++Trial)
+		{
+			TArray<FVector> Pts;
+			const int32 N = 1 + Trial % 7;
+			for (int32 i = 0; i < N; ++i) Pts.Add(FVector(FMath::FRandRange(0.f, 2000.f), FMath::FRandRange(0.f, 2000.f), 0.f));
+			const TArray<int32> R = PairUp(Pts);
+			int32 Alone = 0;
+			for (int32 i = 0; i < N; ++i)
+			{
+				Alone += R[i] == INDEX_NONE;
+				CHECK(R[i] == INDEX_NONE || (R[i] != i && R[R[i]] == i), "pairing isn't mutual (%d sentries)", N);
+			}
+			CHECK(Alone == N % 2, "%d sentries, %d alone", N, Alone);
+		}
+	}
+	CHECK(FMath::Abs(DistanceToArc(FVector(500, 40, 0), FVector(0, 0, 0), FVector(1000, 0, 0)) - 40.f) < 0.01f, "distance to the arc's middle");
+	CHECK(FMath::Abs(DistanceToArc(FVector(-30, 40, 0), FVector(0, 0, 0), FVector(1000, 0, 0)) - 50.f) < 0.01f, "beyond the end: distance to the sentry");
+	CHECK(FMath::Abs(DistanceToArc(FVector(500, 40, 300), FVector(0, 0, 0), FVector(1000, 0, 0)) - 40.f) < 0.01f, "a jump doesn't clear the arc (it's checked flat)");
+	CHECK(TouchesArc(FVector(500, 60, 0), 34.f, FVector(0, 0, 0), FVector(1000, 0, 0)), "standing in the arc");
+	CHECK(!TouchesArc(FVector(500, 200, 0), 34.f, FVector(0, 0, 0), FVector(1000, 0, 0)), "clear of the arc");
+	CHECK(!TouchesArc(FVector(800, 0, 0), 34.f, FVector(0, 0, 0), FVector(ArcMaxLength + 10.f, 0, 0)), "an arc too long to hold doesn't shock");
+	CHECK(ArcHolds(FVector(0, 0, 0), FVector(ArcMaxLength, 0, 0)) && !ArcHolds(FVector(0, 0, 0), FVector(ArcMaxLength + 1.f, 0, 0)), "arc length limit");
+	CHECK(ArcDamageMult > 0.f && ArcDamageMult < 1.f && ArcShockCooldown >= 0.5f, "a shock stings less than a blow, and not every frame");
+	{
+		const int32 S = EnemyCatalog::ArcSentry, F = EnemyCatalog::Golem;
+		TArray<int32> Odd = { S, F, S, EnemyCatalog::Imp, S };
+		PairSentries(Odd, S, F);
+		int32 Count = 0; for (int32 Id : Odd) Count += Id == S;
+		CHECK(Odd.Num() == 5 && Count == 4, "odd sentries get a partner (%d)", Count);
+		TArray<int32> Even = { S, F, S };
+		PairSentries(Even, S, F);
+		CHECK(Even[0] == S && Even[1] == F && Even[2] == S, "an even wave is left alone");
+		TArray<int32> Lone = { S };
+		PairSentries(Lone, S, F);
+		CHECK(Lone[0] == F, "a lone sentry with nobody to turn becomes the fallback");
+		TArray<int32> None = { F, F };
+		PairSentries(None, S, F);
+		CHECK(None[0] == F && None[1] == F, "a wave without sentries is left alone");
+	}
+	CHECK(Regular(EnemyCatalog::ArcSentry).bHeavy, "a sentry is too heavy to shove");
+
+	// Gloam: solid near a flame or while burning; in the dark blows pass through and it isn't staggered.
+	{
+		const TArray<FVector> Lights = { FVector(0, 0, 200), FVector(2000, 0, 200) };
+		CHECK(IsLit(FVector(GloamLightReach - 1.f, 0, 0), Lights), "near a torch is lit (height doesn't matter)");
+		CHECK(!IsLit(FVector(1000, 0, 0), Lights), "between torches is dark");
+		CHECK(!IsLit(FVector(0, 0, 0), TArray<FVector>()), "no lights: dark");
+		CHECK(IsSolid(true, false) && IsSolid(false, true) && !IsSolid(false, false), "lit or burning makes it solid");
+		CHECK(DamageTakenMult(ENativeAbility::Gloam, false, false, false, false) == GloamDarkMult && GloamDarkMult == 0.f, "blows pass through in the dark");
+		CHECK(DamageTakenMult(ENativeAbility::Gloam, false, false, false, true) == 1.f, "solid: full damage");
+		CHECK(DamageTakenMult(ENativeAbility::SlagShell, false, false, false, false) == 1.f, "only the gloam cares about light");
+		CHECK(GloamLightReach > 250.f && GloamLightReach < 700.f, "light reach %.0f", GloamLightReach);
+	}
+
+	// Stonewatch: watched when it's on screen (inside the cone) or locked on, wherever it is.
+	{
+		const FVector Cam(0, 0, 200), Fwd(1, 0, 0);
+		CHECK(IsWatched(Cam, Fwd, FVector(800, 0, 0), false), "straight ahead is watched");
+		CHECK(IsWatched(Cam, Fwd, FVector(800, 600, 0), false), "off to the side, still on screen");
+		CHECK(!IsWatched(Cam, Fwd, FVector(0, 800, 0), false), "beside the camera is unwatched");
+		CHECK(!IsWatched(Cam, Fwd, FVector(-800, 0, 0), false), "behind is unwatched");
+		CHECK(IsWatched(Cam, Fwd, FVector(-800, 0, 0), true), "locked on: always watched");
+		CHECK(IsWatched(Cam, Fwd, Cam, false), "right on the camera counts as seen");
+		CHECK(WatchHalfAngle > 35.f && WatchHalfAngle < 70.f, "watch cone %.0f", WatchHalfAngle);
+		int32 Seen = 0;
+		for (int32 a = 0; a < 360; ++a)
+		{
+			const float R = FMath::DegreesToRadians(static_cast<float>(a));
+			Seen += IsWatched(FVector::ZeroVector, Fwd, FVector(FMath::Cos(R), FMath::Sin(R), 0.f) * 500.f, false) ? 1 : 0;
+		}
+		CHECK(std::abs(Seen - (2 * (int)WatchHalfAngle + 1)) <= 2, "watched over %d of 360 degrees", Seen);
+	}
+	CHECK(Regular(EnemyCatalog::Stonewatch).bHeavy, "a statue is too heavy to shove");
+
+	// Latch: one leech at a time, never onto a rolling player; drains steadily and lets go on a roll,
+	// a stagger or freeze, death, or after a while on its own.
+	CHECK(CanLatch(false, false) && !CanLatch(true, false) && !CanLatch(false, true), "latch rules");
+	CHECK(FMath::Abs(LatchDrain(10.f, 1.f) - 10.f * LatchDrainMult) < 1e-4f && LatchDrain(10.f, 0.f) == 0.f && LatchDrain(-5.f, 1.f) == 0.f, "drain");
+	{
+		float Total = 0.f;
+		for (int32 i = 0; i < 600; ++i) Total += LatchDrain(Regular(EnemyCatalog::VeinLeech).Damage, 1.f / 60.f);
+		const float Bite = Regular(EnemyCatalog::VeinLeech).Damage;
+		CHECK(Total > 2.f * Bite && Total < 6.f * Bite, "ten seconds latched drains %.1f (%.1f bites): worth rolling off, not a death sentence", Total, Total / Bite);
+		CHECK(LatchDrain(Bite, 1.f) < Bite, "a second latched drinks less than a bite");
+	}
+	CHECK(ShouldLetGo(true, 0.f, false, false) && ShouldLetGo(false, 0.f, true, false) && ShouldLetGo(false, 0.f, false, true), "let go on roll, stagger, death");
+	CHECK(!ShouldLetGo(false, LatchMaxSeconds - 0.1f, false, false) && ShouldLetGo(false, LatchMaxSeconds, false, false), "let go by itself");
+	CHECK(ThrownOffStagger > 0.5f && ThrownOffDistance > 100.f, "rolling it off pays off");
+
+	// Echo: a ring of the player's recent positions; the blink goes to where they stood EchoDelay ago.
+	{
+		TArray<FVector> Ring; int32 Next = 0, Count = 0;
+		FVector Out;
+		CHECK(!PastPosition(Ring, Next, Count, EchoDelay, Out), "nothing recorded yet");
+		for (int32 i = 0; i < 100; ++i) RecordPosition(Ring, Next, Count, FVector(i * 10.f, 0, 0));
+		CHECK(Ring.Num() == EchoSamples && Count == EchoSamples, "ring stays at %d samples", Ring.Num());
+		CHECK(PastPosition(Ring, Next, Count, EchoSampleEvery, Out) && Out.X == 990.f, "the latest sample");
+		CHECK(PastPosition(Ring, Next, Count, EchoDelay, Out) && FMath::Abs(Out.X - (990.f - (EchoDelay / EchoSampleEvery - 1.f) * 10.f)) < 0.5f, "three seconds back is %.0f", Out.X);
+		CHECK(PastPosition(Ring, Next, Count, 100.f, Out) && Out.X == 600.f, "further back than the ring: the oldest");
+		TArray<FVector> Short; int32 N2 = 0, C2 = 0;
+		for (int32 i = 0; i < 5; ++i) RecordPosition(Short, N2, C2, FVector(i, 0, 0));
+		CHECK(PastPosition(Short, N2, C2, EchoDelay, Out) && Out.X == 0.f, "early on: where it first saw you");
+	}
+	CHECK(EchoSamples * EchoSampleEvery >= EchoDelay, "the ring holds %.1f s, needs %.1f", EchoSamples * EchoSampleEvery, EchoDelay);
+	CHECK(ShouldBlink(10.f, 10.f - EchoCooldown, false) && !ShouldBlink(10.f, 9.f, false) && !ShouldBlink(10.f, -100.f, true), "blink cooldown");
+	CHECK(EchoTell >= 0.3f && EchoTell < EchoCooldown, "echo tell %.2f", EchoTell);
+
+	// Models: the parts the game hides and shows, and the shapes they move with.
+	CHECK(ModelHasPiece(EDelveModel::GloamStalker, "Head") && ModelTop(EDelveModel::GloamStalker, EModelRole::Eye) > -999.f, "the gloam's eyes ride on its head");
+	{
+		const DelveModels::FModelData& M = DelveModels::GetModel(EDelveModel::GloamStalker);
+		for (int32 p = M.FirstPiece; p < M.FirstPiece + M.NumPieces; ++p)
+		{
+			const DelveModels::FPieceData& Piece = DelveModels::GetPiece(p);
+			if (std::string(Piece.Slot) == "Head") continue;
+			for (int32 s = Piece.FirstSection; s < Piece.FirstSection + Piece.NumSections; ++s)
+				CHECK(DelveModels::GetSection(s).Role != static_cast<uint8>(EModelRole::Eye), "a gloam eye off the head would show in the dark");
+		}
+	}
+	CHECK(ModelHasPiece(EDelveModel::ArcSentry, "Leg3") && ModelHasPiece(EDelveModel::GloamStalker, "Leg3"), "four-legged deep natives trot");
+	CHECK(ModelHasPiece(EDelveModel::Stonewatch, "LegL") && ModelHasPiece(EDelveModel::Stonewatch, "ArmR"), "the stonewatch walks on two legs");
+	CHECK(!ModelHasPiece(EDelveModel::Echo, "LegL") && ModelHasPiece(EDelveModel::Echo, "ArmL"), "the echo floats");
+	CHECK(!ModelHasPiece(EDelveModel::VeinLeech, "Head"), "the leech is all body");
+	CHECK(ModelTop(EDelveModel::ArcSentry, EModelRole::Eye) > ModelTop(EDelveModel::ArcSentry, EModelRole::Body) + 20.f, "the coil's ball stands over the hull");
+	CHECK(DelveSurfaces::ForMonster(TEXT("Stonewatch")) == DelveSurfaces::ESurface::Stone && DelveSurfaces::ForMonster(TEXT("Arc Sentry")) == DelveSurfaces::ESurface::Metal
+		&& DelveSurfaces::ForMonster(TEXT("Echo")) == DelveSurfaces::ESurface::Plain, "deep native surfaces");
+}
+
+static void TestDeepThemes()
+{
+	using namespace EnemyCatalog;
+	const TArray<FDungeonTheme>& All = Themes();
+	struct FDeep { const char* Name; int32 MinFloor; };
+	const FDeep Deep[] = { { "Engine Halls", 25 }, { "The Gloam", 50 }, { "Petrified Court", 75 }, { "Heartstone Deep", 100 }, { "Unmade Deep", 150 } };
+	for (int32 i = 0; i < 5; ++i)
+	{
+		const int32 t = 10 + i;
+		CHECK(All[t].Name.S == Deep[i].Name && All[t].MinFloor == Deep[i].MinFloor, "deep theme %d is %s from %d", t, *All[t].Name, All[t].MinFloor);
+		CHECK(ThemeWeight(t, Deep[i].MinFloor - 1) == 0.f && ThemeWeight(t, Deep[i].MinFloor) == 1.f, "%s opens on floor %d", Deep[i].Name, Deep[i].MinFloor);
+		CHECK(ThemeWeight(t, Deep[i].MinFloor + DeepRamp) == 2.f && ThemeWeight(t, 100000) == DeepMaxWeight, "%s ramps up", Deep[i].Name);
+		CHECK(DebutTheme(Deep[i].MinFloor) == t, "%s debuts on floor %d", Deep[i].Name, Deep[i].MinFloor);
+		for (float U : { 0.f, 0.5f, 0.999f }) CHECK(PickTheme(Deep[i].MinFloor, INDEX_NONE, U) == t, "the debut floor is always %s", Deep[i].Name);
+		CHECK(PickTheme(Deep[i].MinFloor, t, 0.5f) != t, "a debut never repeats last floor's theme");
+	}
+	for (int32 t = 0; t < 10; ++t)
+		CHECK(All[t].MinFloor <= 1 && ThemeWeight(t, 1) == 1.f && ThemeWeight(t, 500) == 1.f, "base theme %d always open at weight 1", t);
+	CHECK(DebutTheme(1) == INDEX_NONE && DebutTheme(24) == INDEX_NONE && DebutTheme(26) == INDEX_NONE, "no debut on ordinary floors");
+	CHECK(ThemeWeight(-1, 10) == 0.f && ThemeWeight(All.Num(), 10) == 0.f, "bad theme index");
+
+	// Walk the floors as the game does: never the same theme twice running, nothing deep before its floor,
+	// and the deep themes take a growing share as you go down.
+	int32 Prev = PickTheme(1, INDEX_NONE, FMath::FRand());
+	int32 DeepEarly = 0, DeepLate = 0, Late = 0;
+	std::set<int32> SeenLate;
+	for (int32 Run = 0; Run < 20; ++Run)
+	{
+		for (int32 Floor = 1; Floor <= 400; ++Floor)
+		{
+			const int32 T = PickTheme(Floor, Prev, FMath::FRand());
+			CHECK(T != Prev, "floor %d repeats theme %d", Floor, T);
+			CHECK(Floor >= All[T].MinFloor, "%s on floor %d", *All[T].Name, Floor);
+			if (Floor >= 26 && Floor < 50) DeepEarly += T >= 10;
+			if (Floor >= 300) { DeepLate += T >= 10; ++Late; SeenLate.insert(T); }
+			Prev = T;
+		}
+	}
+	const float EarlyShare = DeepEarly / (20.f * 24.f), LateShare = DeepLate / static_cast<float>(Late);
+	CHECK(EarlyShare > 0.03f && EarlyShare < 0.2f, "Engine Halls is %.0f%% of floors 26-49", EarlyShare * 100.f);
+	CHECK(LateShare > 0.45f && LateShare < 0.75f, "deep themes are %.0f%% of floors past 300", LateShare * 100.f);
+	CHECK((int)SeenLate.size() == All.Num(), "only %d themes seen deep down: the old ones should still turn up", (int)SeenLate.size());
+
+	// Each deep theme has its own ceiling look or masonry rules, music and ambience.
+	using namespace DelveProps;
+	CHECK(CeilingFor(TEXT("Engine Halls")) == ECeiling::Millframe && CeilingFor(TEXT("The Gloam")) == ECeiling::BasaltColumns
+		&& CeilingFor(TEXT("Heartstone Deep")) == ECeiling::Sinews && CeilingFor(TEXT("Unmade Deep")) == ECeiling::Drift
+		&& CeilingFor(TEXT("Petrified Court")) == ECeiling::Ribs, "deep theme ceilings");
+	CHECK(DelveThemeScore::NumThemes == All.Num(), "a score for every theme (%d of %d)", DelveThemeScore::NumThemes, All.Num());
+	CHECK(LightScale(TEXT("The Gloam")) < 0.8f && LightScale(TEXT("Forgotten Crypt")) == 1.f, "the Gloam is darker");
 }
 
 static void TestElements()
@@ -1899,6 +2100,14 @@ static void TestThemeScores()
 	Audio->EvictThemes();
 	CHECK(Audio->LoopCache.Find(UDelveAudio::ThemeCodeBase + 40) && Audio->LoopCache.Find(UDelveAudio::ThemeCodeBase + 72)
 		&& !Audio->LoopCache.Find(UDelveAudio::ThemeCodeBase + 10), "keeps the floor's and the next floor's music, drops the rest");
+	// Regression: the background render slots were sized for ten themes, so prewarming or evicting a
+	// deep theme ran off the end of the array.
+	Audio->PrewarmTheme(NumThemes - 1);
+	const TArray<uint8>& Deep = Audio->LoopBytes(true, UDelveAudio::ThemeCodeBase + (NumThemes - 1) * 10 + 1);
+	CHECK(Deep.Num() == RenderPart(NumThemes - 1, 1).Num() * 2, "the last deep theme prewarms in full (%d bytes)", Deep.Num());
+	Audio->SetMusicTheme(NumThemes - 2);
+	Audio->EvictThemes();
+	CHECK(true, "evicting with deep themes about doesn't crash");
 }
 
 
@@ -2189,7 +2398,11 @@ static void DumpPieces(const char* Path)
 		int32 ThemeIndex = 0;
 		const char* Prefer = Kind == EKind::Mushrooms ? "Fungal" : Kind == EKind::Crystals ? "Crystal" : Kind == EKind::Icicles ? "Frost" : Kind == EKind::Roots ? "Overgrown"
 			: Kind == EKind::Altar || Kind == EKind::RitualCircle ? "Cultist" : Kind == EKind::Anvil || Kind == EKind::Brazier || Kind == EKind::Workbench ? "Ember"
-			: Kind == EKind::Puddle ? "Flooded" : Kind == EKind::Hay || Kind == EKind::Sacks ? "Rat" : Kind == EKind::Bones || Kind == EKind::SkullNiche ? "Ossuary" : "Crypt";
+			: Kind == EKind::Puddle ? "Flooded" : Kind == EKind::Hay || Kind == EKind::Sacks ? "Rat" : Kind == EKind::Bones || Kind == EKind::SkullNiche ? "Ossuary"
+			: Kind == EKind::Gearwork || Kind == EKind::Piston || Kind == EKind::Pipes || Kind == EKind::Coil || Kind == EKind::Scrap ? "Engine"
+			: Kind == EKind::Basalt || Kind == EKind::Mirror || Kind == EKind::Ash ? "Gloam"
+			: Kind == EKind::Statue || Kind == EKind::Fountain || Kind == EKind::Throne ? "Petrified"
+			: Kind == EKind::Veins || Kind == EKind::HeartMass ? "Heartstone" : Kind == EKind::FloatingStones || Kind == EKind::BrokenArch ? "Unmade" : "Crypt";
 		for (int32 t = 0; t < EnemyCatalog::Themes().Num(); ++t) if (EnemyCatalog::Themes()[t].Name.S.find(Prefer) != std::string::npos) ThemeIndex = t;
 		const FDungeonTheme& Theme = EnemyCatalog::Themes()[ThemeIndex];
 		const FProp P = Make(Kind, MakeStyle(Theme));
@@ -2678,7 +2891,46 @@ static void TestStairsChoice()
 		ThemesSeen[1].insert(B.Theme);
 	}
 	CHECK(bOk, "every roll: two different themes (not this floor's) and two different bosses not met this expedition");
-	CHECK(static_cast<int32>(ThemesSeen[0].size()) == Themes.Num() - 1 && static_cast<int32>(ThemesSeen[1].size()) == Themes.Num() - 1, "either stairway can lead to any other theme (%zu, %zu)", ThemesSeen[0].size(), ThemesSeen[1].size());
+	int32 OpenThemes = 0;   // (themes open on floor 8 other than this floor's: the deep ones wait for their depth)
+	for (int32 t = 0; t < Themes.Num(); ++t) OpenThemes += t != 3 && EnemyCatalog::ThemeWeight(t, 8) > 0.f;
+	bool bShallow = true;
+	for (const std::set<int32>& Seen : ThemesSeen)
+	{
+		for (const int32 t : Seen) bShallow &= EnemyCatalog::ThemeWeight(t, 8) > 0.f;
+	}
+	CHECK(bShallow, "no stairway leads to a deep theme before its depth");
+	CHECK(static_cast<int32>(ThemesSeen[0].size()) == OpenThemes && static_cast<int32>(ThemesSeen[1].size()) == OpenThemes, "either stairway can lead to any other open theme (%zu, %zu of %d)", ThemesSeen[0].size(), ThemesSeen[1].size(), OpenThemes);
+
+	// Deep themes: on the floor above a debut, one of the stairways always leads to it.
+	const TSet<int32> MetBefore = GM->BossesThisExpedition;
+	for (int32 t = 0; t < Themes.Num(); ++t)
+	{
+		const int32 DebutFloor = Themes[t].MinFloor;
+		if (DebutFloor <= 1 || EnemyCatalog::DebutTheme(DebutFloor) != t) continue;
+		GM->Floor = DebutFloor - 1;
+		GM->ThemeIndex = t == 0 ? 1 : 0;
+		bool bOffered = true, bOther = false;
+		for (int32 i = 0; i < 50; ++i)
+		{
+			GM->RollStairsRoutes();
+			const int32 TA = GM->GetStairsRoute(0).Theme, TB = GM->GetStairsRoute(1).Theme;
+			bOffered &= TA == t || TB == t;
+			bOther |= (TA == t ? TB : TA) != t && TA != TB;
+		}
+		CHECK(bOffered && bOther, "floor %d: one stairway always leads to %s's debut, the other somewhere else", DebutFloor - 1, *Themes[t].Name);
+		// Reached without a stairway (the first floor of a jump), the debut floor still shows it.
+		GM->Floor = DebutFloor - 1;
+		GM->UpcomingTheme = GM->ThemeIndex;
+		GM->UpcomingBoss = -1;
+		GM->RequestAdvanceFloor();
+		GM->AdvanceFloor();
+		CHECK(GM->Floor == DebutFloor && GM->ThemeIndex == t, "floor %d reached without a stairway is still %s (got %d)", DebutFloor, *Themes[t].Name, GM->ThemeIndex);
+		GM->bTransitionPending = false;
+	}
+	GM->BossesThisExpedition = MetBefore;
+	GM->Floor = 7;
+	GM->ThemeIndex = 3;
+	GM->RollStairsRoutes();
 
 	// Taking a stairway: the next floor gets that route's theme and boss, and new routes are rolled.
 	GM->bInTown = false;
@@ -2998,7 +3250,8 @@ static void TestDoorsAndRoomColours()
 		CHECK(C < W && C < F, "%s: the ceiling is the darkest", T.Name.S.c_str());
 		CHECK(FMath::Abs(W - F) > 0.012f || T.WallSurface != T.FloorSurface, "%s: floor and walls look different", T.Name.S.c_str());
 		CHECK(T.WallSurface != T.FloorSurface, "%s: floor and walls are different materials", T.Name.S.c_str());
-		const bool bCave = T.Name.Contains(TEXT("Fungal")) || T.Name.Contains(TEXT("Frost")) || T.Name.Contains(TEXT("Crystal"));
+		const bool bCave = T.Name.Contains(TEXT("Fungal")) || T.Name.Contains(TEXT("Frost")) || T.Name.Contains(TEXT("Crystal"))
+			|| T.Name.Contains(TEXT("Gloam")) || T.Name.Contains(TEXT("Heartstone"));
 		CHECK(bCave == (T.WallSurface == DelveSurfaces::ESurface::Rock), "%s: caves are rough rock, halls dressed masonry", T.Name.S.c_str());
 	}
 }
@@ -5003,6 +5256,8 @@ int main(int argc, char** argv)
 	Run("Moves", TestMoves);
 	Run("Elements", TestElements);
 	Run("Native monsters", TestNatives);
+	Run("Deep native monsters", TestDeepNatives);
+	Run("Deep themes", TestDeepThemes);
 	Run("Trade", TestTrade);
 	Run("Icons", TestIcons);
 	Run("Weapon sounds", TestWeaponSounds);

@@ -510,11 +510,17 @@ void ADungeonGameMode::BuildFloor()
 
 	// A different theme from last floor, and a boss you haven't met this expedition. Both were usually
 	// chosen a floor ahead, by the stairway you took (so its music could render in the background).
+	// Deep themes wait for their depth, and show on their first floor: one of the stairways down to it
+	// leads there (RollTheme), and a floor reached any other way (the first, or a jump) is given it.
 	const int32 NumThemes = EnemyCatalog::Themes().Num();
-	int32 NewTheme = UpcomingTheme >= 0 && UpcomingTheme < NumThemes ? UpcomingTheme : RollTheme(Floor, {});
-	if (NumThemes > 1 && NewTheme == ThemeIndex && Floor > 1)
+	const int32 Avoid = Floor > 1 ? ThemeIndex : INDEX_NONE;
+	const bool bChosen = UpcomingBoss >= 0;   // (a stairway was taken: the player chose this floor's theme)
+	const int32 Debut = EnemyCatalog::DebutTheme(Floor);
+	int32 NewTheme = UpcomingTheme;
+	if (NewTheme < 0 || NewTheme >= NumThemes || EnemyCatalog::ThemeWeight(NewTheme, Floor) <= 0.f || NewTheme == Avoid
+		|| (!bChosen && Debut != INDEX_NONE && Debut != Avoid && NewTheme != Debut))
 	{
-		NewTheme = RollTheme(Floor, { ThemeIndex });
+		NewTheme = RollTheme(Floor, { Avoid });
 	}
 	ThemeIndex = NewTheme;
 	BossId = UpcomingBoss >= 0 && UpcomingBoss < EnemyCatalog::NumBosses() && !BossesThisExpedition.Contains(UpcomingBoss) ? UpcomingBoss : PickBoss();
@@ -569,26 +575,42 @@ void ADungeonGameMode::BuildFloor()
 
 int32 ADungeonGameMode::RollTheme(int32 ForFloor, std::initializer_list<int32> Avoid) const
 {
-	(void)ForFloor;   // every theme can turn up at any depth (for now)
-	const int32 NumThemes = EnemyCatalog::Themes().Num();
-	TArray<int32> Open;
-	for (int32 i = 0; i < NumThemes; ++i)
+	auto Avoided = [&Avoid](int32 Theme)
 	{
-		bool bAvoid = false;
 		for (const int32 A : Avoid)
 		{
-			bAvoid |= A == i;
+			if (A == Theme) return true;
 		}
-		if (!bAvoid)
-		{
-			Open.Add(i);
-		}
-	}
-	if (Open.Num() == 0)
+		return false;
+	};
+	// A deep theme's first floor: it shows (unless it's to be avoided).
+	const int32 Debut = EnemyCatalog::DebutTheme(ForFloor);
+	if (Debut != INDEX_NONE && !Avoided(Debut))
 	{
-		return FMath::RandRange(0, NumThemes - 1);
+		return Debut;
 	}
-	return Open[FMath::RandRange(0, Open.Num() - 1)];
+	// Otherwise a pick weighted by depth (deep themes wait for theirs, then come round more often).
+	const int32 NumThemes = EnemyCatalog::Themes().Num();
+	float Total = 0.f;
+	for (int32 i = 0; i < NumThemes; ++i)
+	{
+		Total += Avoided(i) ? 0.f : EnemyCatalog::ThemeWeight(i, ForFloor);
+	}
+	if (Total <= 0.f)
+	{
+		return EnemyCatalog::PickTheme(ForFloor, INDEX_NONE, FMath::FRand());   // (nothing else left open)
+	}
+	float Roll = FMath::FRand() * Total;
+	int32 Last = 0;
+	for (int32 i = 0; i < NumThemes; ++i)
+	{
+		const float W = Avoided(i) ? 0.f : EnemyCatalog::ThemeWeight(i, ForFloor);
+		if (W <= 0.f) continue;
+		Last = i;
+		Roll -= W;
+		if (Roll < 0.f) return i;
+	}
+	return Last;
 }
 
 void ADungeonGameMode::RollStairsRoutes()

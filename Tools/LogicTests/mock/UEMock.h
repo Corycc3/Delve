@@ -515,6 +515,7 @@ public:
 	void SetRelativeScale3D(const FVector& S) { MockScale = S; }
 	FVector GetRelativeLocation() const { return MockLocation; }
 	FVector GetComponentLocation() const { return FVector(); }
+	FVector GetForwardVector() const { return FVector(1, 0, 0); }   // an unturned component looks down +X
 	void SetWorldLocation(const FVector&) {}
 	void SetWorldRotation(const FRotator&) {}
 	void SetMobility(EComponentMobility::Type) {}

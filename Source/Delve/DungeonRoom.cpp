@@ -205,7 +205,10 @@ void ADungeonRoom::AddTorch(const FVector& WallPoint, const FVector& Inward, con
 	const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(Inward.Y, Inward.X));
 	AddParts(DelveProps::TorchSconce(Style), WallPoint, Yaw);
 	AddParts(DelveProps::TorchHandle(Style, Dungeon::Opaque(FlameColor)), WallPoint, Yaw);
-	AddLight(DelveProps::PlacePoint(DelveProps::TorchLightSpot(), WallPoint, Yaw), FlameColor, 380.f, 1700.f, true);
+	const float Dim = DelveProps::LightScale(Theme.Name);   // the Gloam's torches burn low
+	const FVector LightSpot = DelveProps::PlacePoint(DelveProps::TorchLightSpot(), WallPoint, Yaw);
+	AddLight(LightSpot, FlameColor, 380.f * Dim, 1700.f * FMath::Sqrt(Dim), true);
+	FlameSpots.Add(LightSpot);
 }
 
 void ADungeonRoom::AddSlab(const FVector& Center, float Yaw, const FVector& Size, const FLinearColor& Color, bool bCollide, DelveSurfaces::ESurface Surface)
@@ -534,7 +537,8 @@ void ADungeonRoom::PlaceTorchesAndLights(const FDungeonTheme& Theme)
 	double Span = 0.0;
 	for (const FVector2D& P : Outline) for (const FVector2D& Q : Outline) Span = FMath::Max(Span, FVector2D::Distance(P, Q));
 	const float FillRadius = FMath::Clamp(static_cast<float>(Span) * 0.6f, 1600.f, 3200.f);
-	AddLight(FVector(0.f, 0.f, WallHeight - 80.f), bBoss ? FLinearColor(1.f, 0.3f, 0.25f) : Theme.Fill, bBoss ? 300.f : 150.f, FillRadius);
+	const float FillDim = DelveProps::LightScale(Theme.Name);
+	AddLight(FVector(0.f, 0.f, WallHeight - 80.f), bBoss ? FLinearColor(1.f, 0.3f, 0.25f) : Theme.Fill, (bBoss ? 300.f : 150.f) * FillDim, FillRadius);
 	TArray<FVector2D> Fills = { FVector2D(0.0, 0.0) };
 	for (int32 Extra = 0; Extra < 2; ++Extra)
 	{
@@ -555,7 +559,7 @@ void ADungeonRoom::PlaceTorchesAndLights(const FDungeonTheme& Theme)
 		}
 		if (FarDist < 1400.0) break;
 		Fills.Add(Far);
-		AddLight(FVector(Far.X, Far.Y, WallHeight - 80.f), bBoss ? FLinearColor(1.f, 0.3f, 0.25f) : Theme.Fill, bBoss ? 200.f : 100.f, 1600.f);
+		AddLight(FVector(Far.X, Far.Y, WallHeight - 80.f), bBoss ? FLinearColor(1.f, 0.3f, 0.25f) : Theme.Fill, (bBoss ? 200.f : 100.f) * FillDim, 1600.f);
 	}
 }
 

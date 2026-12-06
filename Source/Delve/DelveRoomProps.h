@@ -41,7 +41,7 @@ namespace DelveProps
 	/** The colours a floor's pieces are made in (few, so pieces share instanced meshes). */
 	struct FStyle
 	{
-		FLinearColor Stone, DarkStone, Wood, DarkWood, Iron, Cloth, Wax, Flame, Bone, Plant, Crystal, Water, Gold, Straw, Ember;
+		FLinearColor Stone, DarkStone, Wood, DarkWood, Iron, Cloth, Wax, Flame, Bone, Plant, Crystal, Water, Gold, Straw, Ember, Vein;
 	};
 
 	enum class EKind : uint8
@@ -58,6 +58,9 @@ namespace DelveProps
 		Puddle,
 		// Furniture for set-piece rooms
 		Lectern, ArmourStand, LongTable, Pew,
+		// The deep themes: the engine halls' machinery, the gloam's basalt and shrouded mirrors, the petrified
+		// court's statues, the heartstone's veins and the unmade deep's loose masonry
+		Gearwork, Piston, Pipes, Coil, Scrap, Basalt, Mirror, Ash, Statue, Fountain, Throne, Veins, HeartMass, FloatingStones, BrokenArch,
 		// Finishing touches (placed by the room itself, not drawn from the kits)
 		Cobweb, Rug, Banner,
 		Num
@@ -149,16 +152,20 @@ namespace DelveProps
 	TArray<TPair<EKind, float>> Kit(const FString& ThemeName, ERoomType RoomType);
 
 	/** Set-piece rooms: now and then a room is a recognisable place, furnished as a whole. */
-	enum class ESetPiece : uint8 { None, Library, Armoury, MessHall, Storeroom, Chapel, FloodedChapel, CollapsedHall, BoneVault, MushroomGrove, IceCave, CrystalCavern, RitualChamber, ForgeHall, Num };
+	enum class ESetPiece : uint8 { None, Library, Armoury, MessHall, Storeroom, Chapel, FloodedChapel, CollapsedHall, BoneVault, MushroomGrove, IceCave, CrystalCavern, RitualChamber, ForgeHall,
+		EngineRoom, MirrorHall, ThroneRoom, HeartChamber, BrokenStair, Num };
 	const TCHAR* SetPieceName(ESetPiece Piece);
 	/** The set pieces that suit a theme. */
 	TArray<ESetPiece> SetPiecesFor(const FString& ThemeName);
+
+	/** How bright a theme's torches and fill lights burn, as a share of the usual (the Gloam's burn low). */
+	float LightScale(const FString& ThemeName);
 
 	/** Whether this theme's walls are dressed masonry (pilasters) rather than rough cave. */
 	bool HasMasonry(const FString& ThemeName);
 
 	/** What holds a room's ceiling up: timber beams, stone ribs, or (in caves) nothing: stalactites, icicles or crystal spires hang from the rock. */
-	enum class ECeiling : uint8 { Flat, Beams, Ribs, Stalactites, Icicles, CrystalSpires };
+	enum class ECeiling : uint8 { Flat, Beams, Ribs, Stalactites, Icicles, CrystalSpires, Millframe, BasaltColumns, Sinews, Drift };
 	ECeiling CeilingFor(const FString& ThemeName);
 	/**
 	 * The ceiling's structure for a room, in the room's own space (place it at the origin, unturned).

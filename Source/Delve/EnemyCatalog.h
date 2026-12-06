@@ -102,6 +102,8 @@ struct FDungeonTheme
 	DelveSurfaces::ESurface CeilingSurface = DelveSurfaces::ESurface::Stone;
 	FLinearColor Torch;
 	FLinearColor Fill;
+	/** The shallowest floor this theme can turn up on (the deep themes wait until their depth). */
+	int32 MinFloor = 1;
 	TArray<int32> Enemies;
 	TArray<float> Weights;
 };
@@ -114,13 +116,31 @@ namespace EnemyCatalog
 		Zombie, Skeleton, SkeletonArcher, Slime, Slimeling, GiantRat, CaveBat, Spider,
 		Goblin, Cultist, Golem, Wraith, Mushroom, Imp, BogCorpse, Mimic,
 		// Native monsters: one floor each (Ember Forge, Frost Hollows, Crystal Grotto).
-		Slagback, RimeLurker, PrismWarden, NumRegular
+		Slagback, RimeLurker, PrismWarden,
+		// The deep themes' natives (Engine Halls, the Gloam, Petrified Court, Heartstone Deep, Unmade Deep).
+		ArcSentry, GloamStalker, Stonewatch, VeinLeech, Echo, NumRegular
 	};
 
 	const TArray<FEnemyDef>& Regulars();
 	const FEnemyDef& Regular(int32 Id);
 
 	const TArray<FDungeonTheme>& Themes();
+
+	/**
+	 * Deep themes: how likely a theme is on a floor, relative to the others. Zero above its MinFloor; the
+	 * ten first themes are always 1; a deep theme starts at 1 on its first floor and grows by 1 every
+	 * DeepRamp floors, up to DeepMaxWeight, so the deep themes come round more often the deeper you go.
+	 */
+	constexpr int32 DeepRamp = 50;
+	constexpr float DeepMaxWeight = 3.f;
+	float ThemeWeight(int32 Theme, int32 Floor);
+	/** The theme whose first floor this is (it always shows there), or INDEX_NONE. */
+	int32 DebutTheme(int32 Floor);
+	/**
+	 * The theme for a floor: its debut theme if it has one, otherwise a weighted pick (U in 0..1) among the
+	 * themes open at that depth, never Avoid (last floor's theme) unless it's the only one.
+	 */
+	int32 PickTheme(int32 Floor, int32 Avoid, float U);
 
 	/** 25 archetypes x 10 variants = 250 bosses. */
 	int32 NumBosses();

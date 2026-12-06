@@ -6,6 +6,7 @@
 #include "DelveSounds.h"
 #include "DelveElements.h"
 #include "DelveMoves.h"
+#include "DelveThemeScore.h"
 #include "DelveAudio.generated.h"
 
 class UAudioComponent;
@@ -174,7 +175,7 @@ private:
 	bool bPrewarmed = false;
 	void PrewarmMusic();
 	/** Each theme's four parts, rendering in the background (theme * 4 + part). */
-	TFuture<TArray<uint8>> PendingTheme[40];
+	TFuture<TArray<uint8>> PendingTheme[DelveThemeScore::NumThemes * DelveThemeScore::NumParts];
 	int32 MusicTheme = -1;      // the theme the next dungeon music uses
 	int32 PlayingTheme = -1;    // the theme of the dungeon music playing now
 	int32 FadingTheme = -1;     // the theme whose music is fading out
