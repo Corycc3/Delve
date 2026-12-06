@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DelveLevels.h"
 #include "GameFramework/Actor.h"
 #include "DungeonTypes.h"
 #include "DelveFloorPlan.h"
@@ -126,6 +127,11 @@ private:
 	/** One floor and one ceiling under and over the whole level (rooms only draw theirs). */
 	UPROPERTY()
 	TObjectPtr<class UBoxComponent> FloorCollision;
+	/** With pits on the floor, the floor is several boxes around their holes (FloorCollision is the first). */
+	UPROPERTY()
+	TArray<TObjectPtr<class UBoxComponent>> FloorPieces;
+	/** The boxes (plan space) the floor's collision is made of: for the tests. */
+	TArray<DelveLevels::FFloorBox> FloorBoxes;
 	UPROPERTY()
 	TObjectPtr<class UBoxComponent> CeilingCollision;
 };

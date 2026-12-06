@@ -460,37 +460,6 @@ void ADungeonGenerator::SpawnLayout()
 	Params.Owner = this;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
-	// One floor and one ceiling for the whole level, for walking on and bumping into. Rooms draw their own
-	// (shaped) floors and ceilings without collision.
-	double MinX = 1e30, MinY = 1e30, MaxX = -1e30, MaxY = -1e30;
-	for (const FDungeonNode& Node : Nodes)
-	{
-		for (const FVector2D& P : Node.Outline)
-		{
-			MinX = FMath::Min(MinX, P.X); MaxX = FMath::Max(MaxX, P.X);
-			MinY = FMath::Min(MinY, P.Y); MaxY = FMath::Max(MaxY, P.Y);
-		}
-	}
-	if (MinX < MaxX)
-	{
-		const FVector2D Mid((MinX + MaxX) * 0.5, (MinY + MaxY) * 0.5);
-		const FVector Extent((MaxX - MinX) * 0.5 + 2000.0, (MaxY - MinY) * 0.5 + 2000.0, 50.0);
-		auto MakeSlab = [&](TObjectPtr<UBoxComponent>& Box, const TCHAR* Name, float TopOrBottomZ, bool bTop)
-		{
-			if (!Box)
-			{
-				Box = NewObject<UBoxComponent>(this, Name);
-				Box->SetupAttachment(RootComponent);
-				Box->RegisterComponent();
-			}
-			Box->SetBoxExtent(Extent);
-			Box->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
-			Box->SetWorldLocation(ToWorld(Mid, bTop ? TopOrBottomZ - 50.f : TopOrBottomZ + 50.f));
-		};
-		MakeSlab(FloorCollision, TEXT("FloorCollision"), 0.f, true);
-		MakeSlab(CeilingCollision, TEXT("CeilingCollision"), Dungeon::WallHeight, false);
-	}
-
 	for (int32 i = 0; i < Nodes.Num(); ++i)
 	{
 		FDungeonNode& Node = Nodes[i];
@@ -502,6 +471,63 @@ void ADungeonGenerator::SpawnLayout()
 		Node.Room = Room;
 		Room->Setup(this, i, Floor, ThemeIndex, Node.Type == ERoomType::Boss ? BossDefId : INDEX_NONE);
 		TrackActor(Room);
+	}
+
+	// One floor and one ceiling for the whole level, for walking on and bumping into. Rooms draw their own
+	// (shaped) floors and ceilings without collision. Where a room has a pit, the floor is cut into boxes
+	// round its hole (pits are square to the world, so the boxes are too); the pit has its own floor below.
+	double MinX = 1e30, MinY = 1e30, MaxX = -1e30, MaxY = -1e30;
+	TArray<DelveLevels::FRect> Holes;
+	for (const FDungeonNode& Node : Nodes)
+	{
+		for (const FVector2D& P : Node.Outline)
+		{
+			MinX = FMath::Min(MinX, P.X); MaxX = FMath::Max(MaxX, P.X);
+			MinY = FMath::Min(MinY, P.Y); MaxY = FMath::Max(MaxY, P.Y);
+		}
+		if (const ADungeonRoom* Room = Node.Room.Get())
+		{
+			for (DelveLevels::FRect Pit : Room->GetLevels().Holes())
+			{
+				Pit.C += Node.Heart;
+				Holes.Add(Pit);
+			}
+		}
+	}
+	FloorBoxes.Reset();
+	if (MinX < MaxX)
+	{
+		const FVector2D Mid((MinX + MaxX) * 0.5, (MinY + MaxY) * 0.5);
+		const FVector Extent((MaxX - MinX) * 0.5 + 2000.0, (MaxY - MinY) * 0.5 + 2000.0, 50.0);
+		auto MakeSlab = [&](TObjectPtr<UBoxComponent>& Box, const TCHAR* Name, const FVector2D& Centre, const FVector& Half, float Yaw, float TopOrBottomZ, bool bTop)
+		{
+			if (!Box)
+			{
+				Box = Name ? NewObject<UBoxComponent>(this, Name) : NewObject<UBoxComponent>(this);
+				Box->SetupAttachment(RootComponent);
+				Box->RegisterComponent();
+			}
+			Box->SetBoxExtent(Half);
+			Box->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+			Box->SetWorldLocation(ToWorld(Centre, bTop ? TopOrBottomZ - 50.f : TopOrBottomZ + 50.f));
+			Box->SetWorldRotation(FRotator(0.f, Yaw, 0.f));
+		};
+		FloorBoxes = DelveLevels::FloorPieces(Mid - FVector2D(Extent.X, Extent.Y), Mid + FVector2D(Extent.X, Extent.Y), Holes);
+		for (int32 b = 0; b < FloorBoxes.Num(); ++b)
+		{
+			if (b > 0 && FloorPieces.Num() < b)
+			{
+				FloorPieces.Add(nullptr);
+			}
+			const DelveLevels::FFloorBox& Piece = FloorBoxes[b];
+			MakeSlab(b == 0 ? FloorCollision : FloorPieces[b - 1], b == 0 ? TEXT("FloorCollision") : nullptr, Piece.C, FVector(Piece.Half.X, Piece.Half.Y, 50.0), Piece.Yaw, 0.f, true);
+		}
+		// Pieces left over from a floor with more pits: out of the way.
+		for (int32 b = FMath::Max(0, FloorBoxes.Num() - 1); b < FloorPieces.Num(); ++b)
+		{
+			if (FloorPieces[b]) FloorPieces[b]->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+		MakeSlab(CeilingCollision, TEXT("CeilingCollision"), Mid, Extent, 0.f, Dungeon::WallHeight, false);
 	}
 
 	for (int32 i = 1; i < Nodes.Num(); ++i)
@@ -733,6 +759,12 @@ int32 ADungeonGenerator::SelfTest(TArray<FString>& Out) const
 		}
 		if (!Room->GetNav().HasOutline()) Fail(Name + TEXT(": no walkable area"));
 		if (Room->GetLights().Num() == 0) Fail(Name + TEXT(": no lights"));
+		// Every part of every balcony and pit can be walked to, by stairs, from every doorway.
+		TArray<FString> LevelProblems;
+		if (!Room->LevelsReachable(&LevelProblems))
+		{
+			for (const FString& Problem : LevelProblems) Fail(Name + TEXT(": ") + Problem);
+		}
 		// From the middle (with every pillar and prop in place) a big monster reaches every doorway.
 		TArray<FVector2D> Path;
 		for (const FRoomWallGap& Gap : Room->GetGaps())

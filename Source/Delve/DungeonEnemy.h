@@ -134,13 +134,18 @@ private:
 	FVector SteerTowards(const FVector& Goal, float Now);
 	/** Dir, or if that walks into something within a step, the best clear direction close to it. */
 	FVector AvoidWalls(const FVector& Dir) const;
-	bool TryChooseAttack(float SurfaceDistance, float Now);
+	/** bCanReach: the player is within reach by height (off a balcony or down in a pit, only shots and leaps will do). */
+	bool TryChooseAttack(float SurfaceDistance, float Now, bool bCanReach = true);
 	void BeginAttack(int32 AttackIndex, float Now);
 	void ExecuteAttack(ADungeonCharacter* Player, float Now);
 	void UpdateActive(ADungeonCharacter* Player, float DeltaSeconds, float Now);
 	void FinishAttack(float Now);
 	/** True if the blow landed. */
 	bool HitPlayerInRadius(ADungeonCharacter* Player, float Radius, float HalfAngle, float DamageMult);
+public:
+	/** Could a blow reach the player, by height (Dungeon::WithinReachHeight)? */
+	bool CanReachByHeight(const ADungeonCharacter* Player) const;
+private:
 	void FaceTowards(const FVector& Dir, float DeltaSeconds, float DegreesPerSecond);
 	void FireProjectile(const FVector& Direction, float Speed, float DamageMult);
 	/** Every enemy shot goes through here: level at chest height, owned by this monster. */

@@ -941,6 +941,220 @@ static void TestRoomBuilding()
 }
 
 // ---------------------------------------------------------------------------------------------
+// Multi-level rooms: balconies and pits. Their heights and edges, the hole in the floor, the floor's
+// collision around pits, and over hundreds of rooms: every part of every level can be walked to from every
+// doorway (stairs, never only a drop), each step low enough, and nothing else in the room buried in a level
+// or floating over a pit. Then who can hit whom across a height.
+
+static void TestLevels()
+{
+	using namespace DelveLevels;
+	// A pit with one flight down from its +V edge.
+	const FFeature Pit = MakePit(FVector2D(0.0, 0.0), FVector2D(1.0, 0.0), 400.f, 300.f, 1);
+	FLevels L;
+	L.Features.Add(Pit);
+	CHECK(Pit.Flights.Num() == 1 && Pit.Flights[0].Steps == StepsFor(PitDepth), "a pit gets its flight of %d steps", StepsFor(PitDepth));
+	CHECK(FMath::Abs(L.HeightAt(FVector2D(0.0, -200.0)) + PitDepth) < 0.01f, "a pit's floor is %.0f down (%.1f)", PitDepth, L.HeightAt(FVector2D(0.0, -200.0)));
+	CHECK(L.HeightAt(FVector2D(900.0, 900.0)) == 0.f, "the room's own floor is at 0");
+	const FFlight& Down = Pit.Flights[0];
+	const float MidZ = L.HeightAt(Down.Area.C);
+	CHECK(MidZ < -20.f && MidZ > -PitDepth + 20.f, "half way down the stairs is half way down (%.0f)", MidZ);
+	CHECK(Down.Rise() <= MaxRise + 0.01f, "each step rises %.1f cm", Down.Rise());
+	// Its edges: a step off the rim crosses a drop, a step down the stairs doesn't.
+	CHECK(L.Crosses(FVector2D(-200.0, -320.0), FVector2D(-200.0, -280.0)), "stepping off the rim of a pit is a drop");
+	CHECK(!L.Crosses(Down.LowEnd() - Down.Area.U * 20.0, Down.LowEnd() + Down.Area.U * 20.0) && !L.Crosses(Down.HighEnd() - Down.Area.U * 20.0, Down.HighEnd() + Down.Area.U * 20.0),
+		"walking onto either end of the stairs is no drop");
+	CHECK(L.Crosses(Down.Area.At(0.f, Down.Area.HV - 20.f), Down.Area.At(0.f, Down.Area.HV + 20.f)), "stepping off the side of the stairs is a drop");
+	CHECK(L.Approaches().Num() == 1 && L.Approaches()[0].Size() > 300.0 && L.HeightAt(L.Approaches()[0]) == 0.f, "the way onto the stairs is on the room's floor");
+	// The floor gets a hole of exactly the pit's size.
+	TArray<FVector2D> Verts = { FVector2D(-1000.0, -1000.0), FVector2D(1000.0, -1000.0), FVector2D(1000.0, 1000.0), FVector2D(-1000.0, 1000.0) };
+	TArray<int32> Tris = { 0, 1, 2, 0, 2, 3 }, OutTris;
+	TArray<FVector2D> OutVerts;
+	CutHoles(Verts, Tris, L.Holes(), OutVerts, OutTris);
+	double Area = 0.0;
+	for (int32 t = 0; t + 2 < OutTris.Num(); t += 3)
+	{
+		const FVector2D A = OutVerts[OutTris[t]], B = OutVerts[OutTris[t + 1]], C = OutVerts[OutTris[t + 2]];
+		Area += FMath::Abs((B - A).X * (C - A).Y - (B - A).Y * (C - A).X) * 0.5;
+	}
+	CHECK(FMath::Abs(Area - (2000.0 * 2000.0 - 800.0 * 600.0)) < 1.0, "the floor less its pit is %.0f cm2 (should be %.0f)", Area, 2000.0 * 2000.0 - 800.0 * 600.0);
+	// A balcony along a wall running +X (the room on its left, +Y): 1.8 m up, stairs along the wall.
+	const FFeature Bal = MakeBalcony(FVector2D(-1500.0, 0.0), FVector2D(1500.0, 0.0), 20.f, 600.f, 1600.f, 360.f, 1, 0.f);
+	FLevels LB;
+	LB.Features.Add(Bal);
+	CHECK(FMath::Abs(LB.HeightAt(FVector2D(-400.0, 150.0)) - LedgeHeight) < 0.01f, "a balcony stands %.0f up (%.1f)", LedgeHeight, LB.HeightAt(FVector2D(-400.0, 150.0)));
+	CHECK(LB.HeightAt(FVector2D(-400.0, 700.0)) == 0.f, "in front of it is the floor");
+	CHECK(LB.Crosses(FVector2D(-400.0, 360.0), FVector2D(-400.0, 420.0)), "stepping off the front of a balcony is a drop");
+	CHECK(Bal.Flights.Num() == 1 && Bal.Flights[0].Rise() <= MaxRise + 0.01f && Bal.Flights[0].HighZ == LedgeHeight, "a balcony's stairs climb to it in steps of %.1f", Bal.Flights.Num() ? Bal.Flights[0].Rise() : 0.f);
+	bool bBackIsWall = true;
+	for (const FCliff& C : LB.Cliffs()) bBackIsWall &= !(C.bRim && FMath::Abs(C.A.Y - 20.0) < 2.0 && FMath::Abs(C.B.Y - 20.0) < 2.0);   // (a flight's side may run along the wall: that is a wall either way)
+	CHECK(bBackIsWall, "a balcony's back is its wall, not a drop");
+	// Its low parapet runs along the drop with gaps to drop through, and never across the stairs' top.
+	{
+		const TArray<FCliff> Runs = Parapets(Bal);
+		double Walled = 0.0, Rim = 0.0;
+		for (const FCliff& C : Runs) Walled += FVector2D::Distance(C.A, C.B);
+		for (const FCliff& C : LB.Cliffs()) Rim += C.bRim ? FVector2D::Distance(C.A, C.B) : 0.0;
+		CHECK(Runs.Num() >= 2 && Walled < Rim - ParapetGap * 0.9 && Walled > Rim * 0.5, "a balcony's parapet has gaps (%d runs, %.0f of %.0f cm walled)", Runs.Num(), Walled, Rim);
+		bool bStairsOpen = true;
+		for (const FCliff& C : Runs)
+			for (int32 k = 0; k <= 10; ++k) bStairsOpen &= !Bal.Flights[0].Area.Contains(FMath::Lerp(C.A, C.B, k / 10.0), -1.f);
+		CHECK(bStairsOpen, "no parapet across the stairs");
+		CHECK(Parapets(Pit).Num() == 0, "pits have a kerb, not a parapet");
+	}
+
+	// The floor's collision: boxes everywhere but over the pits, for random pits kept apart.
+	FRandomStream Rng(424242);
+	int32 Layouts = 0, Bad = 0;
+	for (int32 Try = 0; Try < 200; ++Try)
+	{
+		TArray<FRect> Holes;
+		for (int32 k = 0; k < 4; ++k)
+		{
+			FRect R;
+			R.C = FVector2D(Rng.FRandRange(-6000.f, 6000.f), Rng.FRandRange(-6000.f, 6000.f));
+			const float A = Rng.FRandRange(0.f, 2.f * PI);
+			R.U = FVector2D(FMath::Cos(A), FMath::Sin(A));
+			R.HU = Rng.FRandRange(300.f, 480.f); R.HV = Rng.FRandRange(260.f, 400.f);
+			bool bApart = true;
+			for (const FRect& O : Holes) bApart &= PitsApart(R, O);
+			if (bApart) Holes.Add(R);
+		}
+		const TArray<FFloorBox> Boxes = FloorPieces(FVector2D(-8000.0, -8000.0), FVector2D(8000.0, 8000.0), Holes);
+		++Layouts;
+		for (int32 n = 0; n < 400; ++n)
+		{
+			const FVector2D P(Rng.FRandRange(-7990.f, 7990.f), Rng.FRandRange(-7990.f, 7990.f));
+			bool bInPit = false, bNearPit = false, bSolid = false;
+			for (const FRect& H : Holes) { bInPit |= H.Contains(P, -1.f); bNearPit |= H.Contains(P, 1.f); }
+			for (const FFloorBox& B : Boxes) bSolid |= B.Contains(P);
+			if (bNearPit && !bInPit) continue;   // (on the very edge)
+			Bad += bSolid == bInPit ? 1 : 0;
+		}
+		// Right round each pit's rim, too.
+		for (const FRect& H : Holes)
+			for (int32 a = 0; a < 64; ++a)
+			{
+				const float T = a * 2.f * PI / 64.f;
+				const FVector2D Dir(FMath::Cos(T), FMath::Sin(T));
+				const double Scale = 1.0 / FMath::Max(FMath::Abs(Dir.X) / H.HU, FMath::Abs(Dir.Y) / H.HV);
+				const FVector2D In = H.At(Dir.X * Scale * 0.97, Dir.Y * Scale * 0.97), Out = H.At(Dir.X * (Scale + 8.0), Dir.Y * (Scale + 8.0));
+				bool bIn = false, bOut = false;
+				for (const FFloorBox& B : Boxes) { bIn |= B.Contains(In); bOut |= B.Contains(Out); }
+				Bad += (bIn || !bOut) ? 1 : 0;
+			}
+	}
+	CHECK(Bad == 0, "the floor's collision is wrong at %d spots over %d floors (solid over a pit, or open beside one)", Bad, Layouts);
+
+	// Hundreds of rooms: placed where they should be, every part reachable, every step low enough, and the
+	// room's other pieces kept off them.
+	int32 Rooms = 0, Normal = 0, WithLevels = 0, Balconies = 0, Pits = 0, Flights = 0, Unreachable = 0, WrongRooms = 0, Stairless = 0, Steep = 0, Buried = 0, LevelPieces = 0, Parapeted = 0, NoGap = 0;
+	for (int32 Seed = 0; Seed < 60; ++Seed)
+	{
+		const int32 Floor = 2 + Seed % 40;
+		BuildFloorLayout(Floor, 9001 + Seed * 7);
+		for (int32 i = 0; i < GGen->Nodes.Num(); ++i)
+		{
+			ADungeonRoom* Room = new ADungeonRoom();
+			GGen->Nodes[i].Room = Room;
+			Room->Setup(GGen, i, Floor, Seed % EnemyCatalog::Themes().Num(), GGen->Nodes[i].Type == ERoomType::Boss ? 0 : INDEX_NONE);
+			++Rooms;
+			Normal += GGen->Nodes[i].Type == ERoomType::Normal && Room->SetPiece == DelveProps::ESetPiece::None ? 1 : 0;
+			const FLevels& Lv = Room->Levels;
+			if (Lv.IsEmpty()) continue;
+			++WithLevels;
+			WrongRooms += GGen->Nodes[i].Type != ERoomType::Normal || Room->SetPiece != DelveProps::ESetPiece::None ? 1 : 0;
+			Balconies += Lv.Count(EKind::Balcony); Pits += Lv.Count(EKind::Pit);
+			for (const FFeature& F : Lv.Features)
+			{
+				if (F.Kind == EKind::Balcony)
+				{
+					Parapeted += Parapets(F).Num() > 0 ? 1 : 0;
+					double Front = 0.0, Walled = 0.0;
+					for (const FCliff& C : Parapets(F)) Walled += FVector2D::Distance(C.A, C.B);
+					FLevels Just; Just.Features.Add(F);
+					for (const FCliff& C : Just.Cliffs()) Front += C.bRim ? FVector2D::Distance(C.A, C.B) : 0.0;
+					NoGap += Walled > Front - ParapetGap * 0.9 ? 1 : 0;   // (somewhere to drop off every balcony)
+				}
+				Stairless += F.Flights.Num() == 0 ? 1 : 0;
+				Flights += F.Flights.Num();
+				for (const FFlight& Fl : F.Flights)
+					Steep += Fl.Rise() > MaxRise + 0.01f || (F.Kind == EKind::Balcony ? Fl.HighZ != F.Z || Fl.LowZ != 0.f : Fl.LowZ != F.Z || Fl.HighZ != 0.f) ? 1 : 0;
+			}
+			TArray<FString> Problems;
+			if (!Room->LevelsReachable(&Problems))
+			{
+				++Unreachable;
+				CHECK(false, "floor %d seed %d room %d: %s", Floor, Seed, i, Problems.Num() ? *Problems[0] : "");
+			}
+			// Nothing else stands on a level, or in it, or floats over a pit (only things up by the ceiling).
+			std::set<std::pair<int32, int32>> Own;
+			for (const FIntPoint& P : Room->LevelParts) Own.insert({ P.X, P.Y });
+			LevelPieces += (int32)Own.size();
+			for (int32 sl = 0; sl < Room->Slabs.Num(); ++sl)
+			{
+				if (!Room->Slabs[sl]) continue;
+				const std::vector<FTransform>& Inst = Room->Slabs[sl]->Instances;
+				for (int32 k = 0; k < (int32)Inst.size(); ++k)
+				{
+					if (Own.count({ sl, k })) continue;
+					const FVector2D P(Inst[k].T.X, Inst[k].T.Y);
+					if (!Lv.IsOver(P, -15.f)) continue;
+					const double Bottom = Inst[k].T.Z - FMath::Abs(Inst[k].S.Z) * 50.0;
+					if (Bottom < Lv.HeightAt(P) + 150.0)
+					{
+						++Buried;
+						if (Buried <= 5) std::printf("        floor %d seed %d room %d: piece at (%.0f, %.0f, %.0f) size (%.0f, %.0f, %.0f) over a level at %.0f\n", Floor, Seed, i,
+							Inst[k].T.X, Inst[k].T.Y, Inst[k].T.Z, Inst[k].S.X * 100.0, Inst[k].S.Y * 100.0, Inst[k].S.Z * 100.0, Lv.HeightAt(P));
+					}
+				}
+			}
+		}
+	}
+	CHECK(Unreachable == 0, "%d of %d rooms with levels have a part you can't walk to", Unreachable, WithLevels);
+	CHECK(WrongRooms == 0, "%d special rooms or set pieces got levels", WrongRooms);
+	CHECK(Stairless == 0 && Steep == 0, "%d levels without stairs, %d flights too steep or not meeting their level", Stairless, Steep);
+	CHECK(Buried == 0, "%d room pieces stand on, in or over a level", Buried);
+	CHECK(NoGap == 0 && Parapeted * 10 >= Balconies * 8, "balconies get parapets (%d of %d), each with a gap to drop through (%d without)", Parapeted, Balconies, NoGap);
+	CHECK(WithLevels * 100 >= Normal * 12 && WithLevels * 100 <= Normal * 40, "about a quarter of plain fighting rooms have levels (%d of %d)", WithLevels, Normal);
+	CHECK(Balconies > 0 && Pits > 0 && LevelPieces > 0, "both balconies (%d) and pits (%d) turn up, and get built (%d pieces)", Balconies, Pits, LevelPieces);
+	std::printf("        %d rooms: %d of %d plain fighting rooms with levels (%d balconies, %d pits, %d flights), all reachable\n", Rooms, WithLevels, Normal, Balconies, Pits, Flights);
+
+	// Height and reach: a rat on the floor can't bite you up on a balcony, an ogre's club can; nobody
+	// picks up what lies on another level.
+	CHECK(!Dungeon::WithinReachHeight(0.f, 60.f, LedgeHeight, 180.f), "a rat can't reach a balcony");
+	CHECK(Dungeon::WithinReachHeight(0.f, 300.f, LedgeHeight, 180.f), "an ogre reaches over a balcony's edge");
+	CHECK(Dungeon::WithinReachHeight(0.f, 180.f, 0.f, 180.f) && Dungeon::WithinReachHeight(LedgeHeight, 180.f, LedgeHeight, 180.f), "on the same level, everyone reaches");
+	CHECK(LedgeHeight > Dungeon::SameLevelHeight && PitDepth > Dungeon::SameLevelHeight, "a balcony and a pit are both another level for picking things up");
+	ADungeonEnemy* Rat = new ADungeonEnemy();
+	ADungeonCharacter* Hero = new ADungeonCharacter();
+	int32 BlowsOnly = INDEX_NONE;
+	for (int32 r = 0; r < EnemyCatalog::Regulars().Num() && BlowsOnly == INDEX_NONE; ++r)
+	{
+		bool bAll = EnemyCatalog::Regular(r).Attacks.Num() > 0;
+		for (const FEnemyAttack& A : EnemyCatalog::Regular(r).Attacks) bAll &= A.Kind == EAttackKind::Melee || A.Kind == EAttackKind::Sweep || A.Kind == EAttackKind::Slam || A.Kind == EAttackKind::Charge;
+		if (bAll) BlowsOnly = r;
+	}
+	CHECK(BlowsOnly != INDEX_NONE, "some monster only fights hand to hand");
+	if (BlowsOnly != INDEX_NONE)
+	{
+		Rat->Def = EnemyCatalog::Regular(BlowsOnly);
+		const float Half = Rat->GetHalfHeight(), HeroHalf = Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		Rat->MockActorLocation = FVector(0.0, 0.0, Half);
+		Hero->MockActorLocation = FVector(80.0, 0.0, HeroHalf);
+		CHECK(Rat->CanReachByHeight(Hero), "%s reaches you on the same floor", *Rat->Def.Name);
+		Hero->MockActorLocation.Z = LedgeHeight + HeroHalf;
+		CHECK(Rat->CanReachByHeight(Hero) == (Half * 2.f + Dungeon::ReachHeightGap >= LedgeHeight), "%s's reach up to a balcony is decided by its height", *Rat->Def.Name);
+		Hero->MockActorLocation.Z = 400.0 + HeroHalf;
+		CHECK(!Rat->CanReachByHeight(Hero), "%s can't reach you 4 m up", *Rat->Def.Name);
+		const float In = (Rat->Def.Attacks[0].MinRange + Rat->Def.Attacks[0].MaxRange) * 0.5f;
+		Rat->NextAttackTime = 0.f;
+		CHECK(!Rat->TryChooseAttack(In, 10.f, false), "%s doesn't swing at you out of its reach", *Rat->Def.Name);
+		CHECK(Rat->TryChooseAttack(In, 10.f, true), "%s swings when it can reach", *Rat->Def.Name);
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
 // Where fights start: by the room's shape and where you come in. Every start is somewhere a big monster
 // fits, away from you, spread out; "far side" fights start further off than scattered ones, "hiding"
 // ones mostly out of sight, and in galleries the archers take the far end.
@@ -2517,6 +2731,22 @@ static void WriteRoom3D(FILE* F, ADungeonRoom* Room, int32 ThemeIndex, bool bFir
 	}
 	std::fprintf(F, "], \"doors\": [");
 	for (size_t k = 0; k < DoorMarks.size(); ++k) std::fprintf(F, "%s[%.1f, %.1f, %.3f, %.3f]", k ? ", " : "", DoorMarks[k][0], DoorMarks[k][1], DoorMarks[k][2], DoorMarks[k][3]);
+	std::fprintf(F, "], \"holes\": [");
+	{
+		const TArray<DelveLevels::FRect> Holes = Room->Levels.Holes();
+		for (int32 h = 0; h < Holes.Num(); ++h)
+		{
+			const TArray<FVector2D> Q = Holes[h].Poly();
+			std::fprintf(F, "%s[[%.1f, %.1f], [%.1f, %.1f], [%.1f, %.1f], [%.1f, %.1f]]", h ? ", " : "", Q[0].X, Q[0].Y, Q[1].X, Q[1].Y, Q[2].X, Q[2].Y, Q[3].X, Q[3].Y);
+		}
+	}
+	std::fprintf(F, "], \"levels\": [");
+	for (int32 l = 0; l < Room->Levels.Features.Num(); ++l)
+	{
+		const DelveLevels::FFeature& Ft = Room->Levels.Features[l];
+		std::fprintf(F, "%s{\"kind\": \"%s\", \"c\": [%.1f, %.1f], \"u\": [%.4f, %.4f], \"hu\": %.1f, \"hv\": %.1f, \"z\": %.1f}", l ? ", " : "",
+			Ft.Kind == DelveLevels::EKind::Pit ? "pit" : "balcony", Ft.Area.C.X, Ft.Area.C.Y, Ft.Area.U.X, Ft.Area.U.Y, Ft.Area.HU, Ft.Area.HV, Ft.Z);
+	}
 	std::fprintf(F, "], \"lights\": [");
 	for (int32 l = 0; l < Room->Lights.Num(); ++l)
 	{
@@ -2558,6 +2788,40 @@ static void DumpRooms3D(const char* Path)
 	std::fclose(F);
 }
 
+
+// --levels3d: rooms with balconies and pits, a few per theme, for the previews (render_levels.py).
+static void DumpLevels3D(const char* Path, int32 PerTheme)
+{
+	FILE* F = std::fopen(Path, "w");
+	std::fprintf(F, "{\"rooms\": [\n");
+	bool bFirstRoom = true;
+	for (int32 ThemeIndex = 0; ThemeIndex < EnemyCatalog::Themes().Num(); ++ThemeIndex)
+	{
+		int32 Found = 0, Pits = 0, Balconies = 0;
+		for (int32 Seed = 0; Seed < 60 && Found < PerTheme; ++Seed)
+		{
+			BuildFloorLayout(6, 9100 + ThemeIndex * 131 + Seed);
+			const TArray<FDungeonNode>& N = GGen->Nodes;
+			for (int32 i = 0; i < N.Num() && Found < PerTheme; ++i)
+			{
+				ADungeonRoom* Room = new ADungeonRoom();
+				GGen->Nodes[i].Room = Room;
+				Room->Setup(GGen, i, 6, ThemeIndex, N[i].Type == ERoomType::Boss ? 0 : INDEX_NONE);
+				if (Room->Levels.IsEmpty()) continue;
+				const bool bPit = Room->Levels.Count(DelveLevels::EKind::Pit) > 0, bBalcony = Room->Levels.Count(DelveLevels::EKind::Balcony) > 0;
+				// Alternate: a balcony, then a pit, then whatever comes.
+				if (Found == 0 && !bBalcony) continue;
+				if (Found == 1 && !bPit) continue;
+				WriteRoom3D(F, Room, ThemeIndex, bFirstRoom, bPit && bBalcony ? "balcony and pit" : bPit ? "pit" : "balcony");
+				bFirstRoom = false;
+				++Found;
+				Pits += bPit; Balconies += bBalcony;
+			}
+		}
+	}
+	std::fprintf(F, "\n]}\n");
+	std::fclose(F);
+}
 
 // Save backups: three slots in rotation, the newest good one restored.
 static void TestSaveBackups()
@@ -3980,6 +4244,12 @@ static void TestFloorBot()
 		const FWakeSurvey W = SurveyWake(16, 8.f, 50.0);
 		CHECK(W.Tiny == 0, "%d of %d rooms wake only on under 8 m2 of floor (smallest %.2f m2)", W.Tiny, W.Rooms, W.Smallest);
 	}
+	// Multi-level rooms: the bot only takes stairs (a step over a drop is refused), so standing on a level
+	// means it walked there. Every key and every monster up there was reached (the floor checks above).
+	std::printf("    levels: %d rooms with %d balconies and %d pits; stood on %zu of them (%.0f s up, %.0f s down); %d monsters started up high, %d down low; %d drops landed on levels; %d steps refused at an edge\n",
+		Totals.LevelRooms, Totals.Balconies, Totals.Pits, Totals.LevelsStoodOn.size(), Totals.FramesUp * Dt, Totals.FramesDown * Dt, Totals.MonstersUp, Totals.MonstersDown, Totals.DropsOnLevels, LedgeRefusals);
+	CHECK(Totals.LevelRooms > 0, "the bot's floors had no balconies or pits to try");
+	CHECK(Totals.LevelsStoodOn.size() > 0, "the bot never stood on a balcony or in a pit");
 	const double Wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - Started).count();
 	std::printf("    %d floors (%zu themes, depths %d-%d): %d rooms cleared, %d kills, %d gates, %d chests (%d mimics), %d shrines, %d bosses, %d descents, %d portals home, %d deaths, %d stuck; %.0f game min in %.0f s\n",
 		Totals.Floors, Totals.Themes.size(), Totals.Depths.empty() ? 0 : *Totals.Depths.begin(), Totals.Depths.empty() ? 0 : *Totals.Depths.rbegin(),
@@ -4861,6 +5131,11 @@ int main(int argc, char** argv)
 		DumpRooms3D(argv[2]);
 		return 0;
 	}
+	if (argc > 2 && std::string(argv[1]) == "--levels3d")
+	{
+		DumpLevels3D(argv[2], argc > 3 ? std::atoi(argv[3]) : 2);
+		return 0;
+	}
 	if (argc > 2 && std::string(argv[1]) == "--rooms")
 	{
 		DumpRooms(argv[2], 8, 1337);
@@ -4888,6 +5163,7 @@ int main(int argc, char** argv)
 	Run("Pathfinding (2,000 random rooms)", TestNavigation);
 	Run("Rooms building from their shapes", TestRoomBuilding);
 	Run("Room pieces", TestRoomDressing);
+	Run("Multi-level rooms", TestLevels);
 	Run("Doors and room colours", TestDoorsAndRoomColours);
 	Run("Ceilings", TestCeilings);
 	Run("The town", TestTown);
