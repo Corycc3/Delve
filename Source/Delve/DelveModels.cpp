@@ -459,6 +459,7 @@ namespace DelveModels
 		{
 			Tint = Dungeon::Opaque(Tint * 0.8f);
 		}
+		P.Surface(EModelRole::Metal) = Item.Type == EItemType::ChainArmour ? DelveSurfaces::ESurface::Mail : DelveSurfaces::ESurface::Metal;
 		P[EModelRole::Metal] = Tint;
 		P[EModelRole::Trim] = Dungeon::Opaque(Tint * 0.55f);
 		const bool bJewellery = Item.Type == EItemType::Ring || Item.Type == EItemType::Necklace || Item.Type == EItemType::Bracelet;

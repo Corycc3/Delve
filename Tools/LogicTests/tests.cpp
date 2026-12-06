@@ -1794,7 +1794,7 @@ static void TestNatives()
 	CHECK(EnemyCatalog::ArcSentry == 19 && EnemyCatalog::Echo == 23 && EnemyCatalog::NumRegular == 24, "deep natives appended after the old roster");
 	CHECK(EnemyCatalog::Regulars().Num() == EnemyCatalog::NumRegular, "regular list size");
 	CHECK(Regular(EnemyCatalog::Slagback).bHeavy, "a shelled slagback is too heavy to shove (and kept off the first rooms)");
-	CHECK(DelveSurfaces::ForMonster(TEXT("Prism Warden")) == DelveSurfaces::ESurface::Plain, "the warden is smooth crystal");
+	CHECK(DelveSurfaces::ForMonster(TEXT("Prism Warden")) == DelveSurfaces::ESurface::Crystal, "the warden is faceted crystal");
 
 	// Slag Shell: heavy blows, frost (weapon or proc) and staggers crack it; ordinary blows don't.
 	CHECK(!CracksShell(false, EEnchant::None, EEnchant::None, false), "a light blow cracks the shell");
@@ -1999,7 +1999,8 @@ static void TestDeepNatives()
 	CHECK(!ModelHasPiece(EDelveModel::VeinLeech, "Head"), "the leech is all body");
 	CHECK(ModelTop(EDelveModel::ArcSentry, EModelRole::Eye) > ModelTop(EDelveModel::ArcSentry, EModelRole::Body) + 20.f, "the coil's ball stands over the hull");
 	CHECK(DelveSurfaces::ForMonster(TEXT("Stonewatch")) == DelveSurfaces::ESurface::Stone && DelveSurfaces::ForMonster(TEXT("Arc Sentry")) == DelveSurfaces::ESurface::Metal
-		&& DelveSurfaces::ForMonster(TEXT("Echo")) == DelveSurfaces::ESurface::Plain, "deep native surfaces");
+		&& DelveSurfaces::ForMonster(TEXT("Echo")) == DelveSurfaces::ESurface::Mist && DelveSurfaces::ForMonster(TEXT("Vein Leech")) == DelveSurfaces::ESurface::Slime
+		&& DelveSurfaces::ForMonster(TEXT("Gloam Stalker")) == DelveSurfaces::ESurface::Chitin, "deep native surfaces");
 }
 
 static void TestDeepThemes()
@@ -2448,7 +2449,19 @@ static void TestSurfaces()
 	CHECK(ForMonster(TEXT("Bat Matriarch")) == ESurface::Hair, "bats are furry");
 	CHECK(ForMonster(TEXT("Grave Knight")) == ESurface::Metal, "knights are armour");
 	CHECK(ForMonster(TEXT("Mimic")) == ESurface::Wood, "mimics are chests");
-	CHECK(ForMonster(TEXT("Slime Monarch")) == ESurface::Plain, "slimes are smooth");
+	// Creature surfaces: each kind of monster gets the skin that fits it, bosses included by name.
+	CHECK(ForMonster(TEXT("Mire Serpent")) == ESurface::Scales && ForMonster(TEXT("Slagback")) == ESurface::Scales, "serpents and slagbacks are scaled");
+	CHECK(ForMonster(TEXT("Giant Spider")) == ESurface::Chitin && ForMonster(TEXT("Broodmother")) == ESurface::Chitin, "spiders are shelled");
+	CHECK(ForMonster(TEXT("Ooze Tyrant")) == ESurface::Slime && ForMonster(TEXT("Crystal Sentinel")) == ESurface::Crystal, "oozes are slime, crystal things are crystal");
+	CHECK(ForMonster(TEXT("Wraith")) == ESurface::Mist && ForMonster(TEXT("Fungal Behemoth")) == ESurface::Fungus && ForMonster(TEXT("Mushroom Brute")) == ESurface::Fungus, "spirits are mist, mushrooms are fungus");
+	CHECK(ForMonster(TEXT("Dusk Moth Queen")) == ESurface::Hair, "moths stay furry");
+	{
+		FItemData Chain; Chain.Type = EItemType::ChainArmour;
+		FItemData Plate; Plate.Type = EItemType::PlateArmour;
+		CHECK(DelveModels::ItemPalette(Chain).Surface(EModelRole::Metal) == ESurface::Mail && DelveModels::ItemPalette(Plate).Surface(EModelRole::Metal) == ESurface::Metal,
+			"mail armour shows rings, plate stays plain metal");
+	}
+	CHECK(ForMonster(TEXT("Slime Monarch")) == ESurface::Slime, "slimes are wet ooze");
 	CHECK(ForMonster(TEXT("Zombie")) == ESurface::Skin, "zombies are skin");
 	CHECK(ForMonster(TEXT("Rotting Abomination")) == ESurface::Skin, "abominations are skin");
 	for (const FEnemyDef& Def : EnemyCatalog::Regulars())

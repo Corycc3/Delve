@@ -313,6 +313,135 @@ namespace DelveSurfaces::Paint
 			T.Height = 0.5f;
 			break;
 		}
+		case ESurface::Scales:
+		{
+			// Rows of domed, rounded scales, every other row shifted half a scale. V runs up the sides, and
+			// like roof tiles each row covers the roots of the row below, so of the scales covering a point
+			// the highest row wins and every scale shows its rounded lower edge.
+			constexpr int32 Cols = 10, Rows = 14;
+			const float X = U * Cols, Y = V * Rows;
+			const int32 R0 = FMath::FloorToInt(Y);
+			float Best = -1.f, BestD = 1.f, BestId = 0.f;
+			for (int32 r = R0 - 1; r <= R0 + 1; ++r)
+			{
+				const float Shift = (r & 1) ? 0.5f : 0.f;
+				const int32 C0 = FMath::FloorToInt(X - Shift);
+				for (int32 c = C0 - 1; c <= C0 + 1; ++c)
+				{
+					const float CX = c + Shift + 0.5f, CY = r + 0.5f;
+					const float DX = (X - CX) / 0.64f, DY = (Y - CY) / 0.9f;
+					const float D = FMath::Sqrt(DX * DX + DY * DY);
+					if (D < 1.f && r > Best)
+					{
+						Best = static_cast<float>(r);
+						BestD = D;
+						BestId = Hash(((c % Cols) + Cols) % Cols, ((r % Rows) + Rows) % Rows, 121);
+					}
+				}
+			}
+			const float Dome = FMath::Sqrt(FMath::Max(0.f, 1.f - BestD * BestD));
+			const float Rim = FMath::SmoothStep(0.72f, 1.f, BestD);
+			const float Fleck = Fbm(U, V, 32, 32, 2, 122);
+			T.Height = 0.15f + 0.7f * Dome + 0.1f * Fleck;
+			const float M = 0.92f + 0.14f * (BestId - 0.5f) - 0.35f * Rim + 0.12f * (Dome - 0.5f) + 0.05f * (Fleck - 0.5f);
+			T.Tint = FLinearColor(M, M * (1.f + 0.03f * (BestId - 0.5f)), M);
+			T.Rough = 0.85f + 0.3f * Rim;                   // the scale's face shines, the rims are dull
+			break;
+		}
+		case ESurface::Chitin:
+		{
+			// Hard shell: big plates meeting at thin seams, a sheen that drifts across them, sparse pits and
+			// fine growth lines.
+			float F1, F2;
+			Worley(U, V, 4, 131, F1, F2);
+			const float Seam = 1.f - FMath::SmoothStep(0.f, 0.05f, F2 - F1);
+			const float Swell = FMath::SmoothStep(0.f, 0.4f, F2 - F1);
+			const float Pits = FMath::Clamp((Fbm(U, V, 24, 24, 2, 132) - 0.7f) * 6.f, 0.f, 1.f);
+			const float Growth = 0.5f + 0.5f * FMath::Sin((F1 * 9.f + 0.3f * Fbm(U, V, 4, 4, 2, 133)) * 2.f * PI);
+			const float Sheen = Fbm(U, V, 3, 3, 3, 134);
+			T.Height = 0.35f + 0.35f * Swell - 0.5f * Seam - 0.25f * Pits + 0.02f * Growth;
+			Grey(0.95f + 0.16f * (Sheen - 0.5f) - 0.45f * Seam - 0.2f * Pits);
+			T.Rough = 0.9f + 0.6f * Seam + 0.5f * Pits - 0.2f * (Sheen - 0.5f);
+			break;
+		}
+		case ESurface::Crystal:
+		{
+			// Facets: each cell a flat plane tilted its own way (a tone of its own), bright along the edges
+			// where facets meet, with faint streaks inside.
+			float F1, F2, Id;
+			Worley(U, V, 6, 141, F1, F2);
+			WorleyId(U, V, 6, 141, F1, Id);
+			const float Edge = 1.f - FMath::SmoothStep(0.f, 0.06f, F2 - F1);
+			const float Tilt = Hash(FMath::FloorToInt(Id * 997.f), 0, 142);
+			const float Streak = Fbm(U, V, 3, 24, 2, 143);
+			T.Height = 0.25f + 0.5f * Tilt * (F2 - F1) + 0.25f * Edge;     // planar ramps per facet: crisp normals
+			Grey(0.88f + 0.28f * (Tilt - 0.5f) + 0.35f * Edge + 0.1f * (Streak - 0.5f));
+			T.Rough = 1.f - 0.4f * Edge;
+			break;
+		}
+		case ESurface::Slime:
+		{
+			// Wet ooze: slow mottling, little bubbles (raised rings with a dimple) and glossy throughout.
+			float F1, Id;
+			WorleyId(U, V, 14, 151, F1, Id);
+			const float R = 0.12f + 0.2f * Id;
+			const float Bubble = (Id > 0.5f) ? FMath::Clamp(1.f - FMath::Abs(F1 - R) / 0.06f, 0.f, 1.f) : 0.f;
+			const float Inside = (Id > 0.5f && F1 < R) ? 1.f : 0.f;
+			const float Mottle = Fbm(U, V, 3, 3, 4, 152);
+			T.Height = 0.4f + 0.25f * Mottle + 0.35f * Bubble - 0.1f * Inside;
+			const float M = 0.9f + 0.25f * (Mottle - 0.5f) + 0.25f * Inside + 0.12f * Bubble;
+			T.Tint = FLinearColor(M, M * (1.f + 0.06f * (Mottle - 0.5f)), M);
+			T.Rough = 0.8f + 0.4f * (1.f - Mottle);
+			break;
+		}
+		case ESurface::Mist:
+		{
+			// Wisps: long soft streaks hanging downwards (V runs up the sides), slowly mottled; barely any bumps.
+			const float Wisp = Fbm(U + 0.1f * Fbm(U, V, 2, 2, 2, 163), V, 10, 2, 4, 161);
+			const float Soft = Fbm(U, V, 3, 3, 3, 162);
+			T.Height = 0.45f + 0.15f * Wisp;
+			Grey(0.75f + 0.55f * (Wisp - 0.5f) * 2.f * 0.5f + 0.2f * (Soft - 0.5f));
+			T.Rough = 1.f;
+			break;
+		}
+		case ESurface::Fungus:
+		{
+			// Spongy flesh: crowded pores, soft lumps and pale flecks.
+			float F1, F2;
+			Worley(U, V, 24, 171, F1, F2);
+			const float Pore = 1.f - FMath::SmoothStep(0.05f, 0.3f, F1);
+			const float Lump = Fbm(U, V, 5, 5, 3, 172);
+			const float Fleck = FMath::Clamp((Fbm(U, V, 28, 28, 2, 173) - 0.7f) * 6.f, 0.f, 1.f);
+			T.Height = 0.55f + 0.3f * Lump - 0.45f * Pore;
+			const float M = 0.92f + 0.16f * (Lump - 0.5f) - 0.25f * Pore + 0.2f * Fleck;
+			T.Tint = FLinearColor(M, M * (1.f - 0.03f * Pore), M * (1.f - 0.06f * Pore));
+			T.Rough = 1.f + 0.1f * Pore;
+			break;
+		}
+		case ESurface::Mail:
+		{
+			// Riveted mail: rows of rings, every other row shifted half a ring, each ring a rounded band
+			// with dark gaps through its middle and between the rings.
+			constexpr int32 N = 8;
+			const float X = U * N, Y = V * N * 1.5f;     // rings a little closer in rows than across
+			float Ring = 0.f;
+			for (int32 r = FMath::FloorToInt(Y) - 1; r <= FMath::FloorToInt(Y) + 1; ++r)
+			{
+				const float Shift = (r & 1) ? 0.5f : 0.f;
+				for (int32 c = FMath::FloorToInt(X - Shift) - 1; c <= FMath::FloorToInt(X - Shift) + 1; ++c)
+				{
+					const float DX = X - (c + Shift + 0.5f), DY = (Y - (r + 0.5f)) / 1.5f;
+					const float D = FMath::Sqrt(DX * DX + DY * DY);
+					Ring = FMath::Max(Ring, FMath::Clamp(1.f - FMath::Abs(D - 0.42f) / 0.13f, 0.f, 1.f));
+				}
+			}
+			const float Band = FMath::Sqrt(Ring);
+			const float Rust = Fbm(U, V, 4, 4, 3, 181);
+			T.Height = 0.1f + 0.8f * Band;
+			Grey((0.5f + 0.7f * Band) * (0.95f + 0.1f * (Rust - 0.5f)));
+			T.Rough = 1.15f - 0.35f * Band;
+			break;
+		}
 		default:   // Plain
 		{
 			T.Height = 0.5f + 0.15f * (Fbm(U, V, 4, 4, 4, 1) - 0.5f);
@@ -339,6 +468,13 @@ namespace DelveSurfaces::Paint
 		case ESurface::Brick: return 6.f;
 		case ESurface::Rock: return 6.f;
 		case ESurface::Earth: return 4.f;
+		case ESurface::Scales: return 3.f;
+		case ESurface::Chitin: return 3.f;
+		case ESurface::Crystal: return 4.f;
+		case ESurface::Slime: return 2.5f;
+		case ESurface::Mist: return 1.f;
+		case ESurface::Fungus: return 3.f;
+		case ESurface::Mail: return 5.f;
 		default: return 1.5f;
 		}
 	}
@@ -375,6 +511,13 @@ namespace DelveSurfaces
 			{ TEXT("Earth"),   0.95f, 0.f, 90.f,  0.9f, false },
 			{ TEXT("Flame"),   1.0f,  0.f, 30.f,  0.1f, false, 6.f },
 			{ TEXT("Water"),   0.05f, 0.f, 400.f, 0.8f, false, 0.f, true },
+			{ TEXT("Scales"),  0.5f,  0.f, 80.f,  0.9f, false },
+			{ TEXT("Chitin"),  0.18f, 0.f, 90.f,  0.9f, false },
+			{ TEXT("Crystal"), 0.07f, 0.f, 100.f,  0.8f, false, 0.25f },
+			{ TEXT("Slime"),   0.07f, 0.f, 90.f,  0.8f, false, 0.08f },
+			{ TEXT("Mist"),    0.9f,  0.f, 60.f,  0.3f, false, 0.3f },
+			{ TEXT("Fungus"),  0.8f,  0.f, 40.f,  0.9f, false },
+			{ TEXT("Mail"),    0.45f, 1.f, 16.f,  1.0f, false },
 		};
 		return Table[FMath::Clamp(static_cast<int32>(Surface), 0, static_cast<int32>(ESurface::Num) - 1)];
 	}
@@ -488,17 +631,18 @@ namespace DelveSurfaces
 	{
 		struct FRule { const TCHAR* Word; ESurface Surface; };
 		static const FRule Rules[] = {
-			{ TEXT("Crystal"), ESurface::Plain }, { TEXT("Prism"), ESurface::Plain }, { TEXT("Slime"), ESurface::Plain }, { TEXT("Ooze"), ESurface::Plain },
-			{ TEXT("Wraith"), ESurface::Plain }, { TEXT("Spectre"), ESurface::Plain }, { TEXT("Ghost"), ESurface::Plain }, { TEXT("Echo"), ESurface::Plain },
-			{ TEXT("Fungal"), ESurface::Plain }, { TEXT("Mushroom"), ESurface::Plain }, { TEXT("Ember"), ESurface::Plain },
+			{ TEXT("Crystal"), ESurface::Crystal }, { TEXT("Prism"), ESurface::Crystal }, { TEXT("Slime"), ESurface::Slime }, { TEXT("Ooze"), ESurface::Slime },
+			{ TEXT("Leech"), ESurface::Slime },
+			{ TEXT("Wraith"), ESurface::Mist }, { TEXT("Spectre"), ESurface::Mist }, { TEXT("Ghost"), ESurface::Mist }, { TEXT("Echo"), ESurface::Mist },
+			{ TEXT("Fungal"), ESurface::Fungus }, { TEXT("Mushroom"), ESurface::Fungus }, { TEXT("Ember"), ESurface::Plain },
 			{ TEXT("Skeleton"), ESurface::Bone }, { TEXT("Bone"), ESurface::Bone }, { TEXT("Lich"), ESurface::Bone },
 			{ TEXT("Golem"), ESurface::Stone }, { TEXT("Titan"), ESurface::Stone }, { TEXT("Gargoyle"), ESurface::Stone }, { TEXT("Stonewatch"), ESurface::Stone },
 			{ TEXT("Knight"), ESurface::Metal }, { TEXT("Iron"), ESurface::Metal }, { TEXT("Juggernaut"), ESurface::Metal }, { TEXT("Sentry"), ESurface::Metal },
 			{ TEXT("Mimic"), ESurface::Wood },
 			{ TEXT("Rat"), ESurface::Hair }, { TEXT("Hound"), ESurface::Hair }, { TEXT("Wolf"), ESurface::Hair },
-			{ TEXT("Spider"), ESurface::Hair }, { TEXT("Brood"), ESurface::Hair }, { TEXT("Bat"), ESurface::Hair },
-			{ TEXT("Moth"), ESurface::Hair },
-			{ TEXT("Serpent"), ESurface::Leather }, { TEXT("Headsman"), ESurface::Leather },
+			{ TEXT("Bat"), ESurface::Hair }, { TEXT("Moth"), ESurface::Hair },
+			{ TEXT("Spider"), ESurface::Chitin }, { TEXT("Brood"), ESurface::Chitin }, { TEXT("Gloam"), ESurface::Chitin },
+			{ TEXT("Serpent"), ESurface::Scales }, { TEXT("Slagback"), ESurface::Scales }, { TEXT("Wyrm"), ESurface::Scales }, { TEXT("Headsman"), ESurface::Leather },
 			{ TEXT("Cultist"), ESurface::Cloth }, { TEXT("Monk"), ESurface::Cloth }, { TEXT("Herald"), ESurface::Cloth },
 		};
 
