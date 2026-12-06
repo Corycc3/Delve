@@ -97,7 +97,7 @@ def sheet(models, path, cols=6, title=None, palettes=None, views=None, size=3.0)
 # =================================================================================================
 # A tiny depth-buffered rasteriser with smooth (Gouraud) shading, so previews show what the engine
 # would: no painter's-algorithm artefacts where armour sits close over cloth.
-def raster(model, palette=None, elev=12, azim=-35, height=520, ss=2, bg=(0.13, 0.12, 0.14), upright=False):
+def raster(model, palette=None, elev=12, azim=-35, height=520, ss=2, bg=(0.13, 0.12, 0.14), upright=False, baked=False):
     pal = dict(PALETTE)
     if palette:
         pal.update(palette)
@@ -117,11 +117,18 @@ def raster(model, palette=None, elev=12, azim=-35, height=520, ss=2, bg=(0.13, 0
     up = np.cross(right, fwd)
     Lp = np.array([LIGHT[0], -LIGHT[1], LIGHT[2]])
     H = (Lp + V) / np.linalg.norm(Lp + V)
-    base = np.array([pal[r] for r in roles])[:, None, :]
+    base = np.repeat(np.array([pal[r] for r in roles])[:, None, :], 3, axis=1)
+    if baked:
+        import bake as _bake
+        shade = np.array(_bake.bake(model))
+        for r in np.unique(roles):
+            sel = roles == r
+            base[sel] = _bake.apply(base[sel], int(r), shade[sel])
     shine = np.array([SHINY.get(r, 0.05) for r in roles])[:, None, None]
+    occl = (shade[..., 0:1] / 255.0) if baked else 1.0
     d = np.clip(corner @ Lp, 0, None)[..., None]
-    rim = ((1 - np.abs(corner @ V)) ** 3 * 0.2)[..., None]
-    spec = 0.6 * shine * np.clip(corner @ H, 0, None)[..., None] ** 50
+    rim = ((1 - np.abs(corner @ V)) ** 3 * 0.2)[..., None] * occl
+    spec = 0.6 * shine * np.clip(corner @ H, 0, None)[..., None] ** 50 * occl
     col = np.clip(base * (0.42 + 0.68 * d) + rim + spec, 0, 1)
     glow = np.isin(roles, [EYE, GEM])
     if glow.any():
