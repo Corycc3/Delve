@@ -148,6 +148,32 @@ struct FLogCategoryMock {}; inline FLogCategoryMock LogTemp;
 #define UE_LOG(Cat, Verbosity, Fmt, ...) ((void)0)
 #define ENABLE_DRAW_DEBUG 1
 
+// ---------------- the live world (opt-in) ----------------
+// Off by default: nothing spawns, time stands at 0, and every engine call below is the inert stand-in
+// it always was. A test that sets MockWorld().bLive gets a small working world instead: SpawnActor
+// builds the actor and calls BeginPlay, actors tick, characters walk where AddMovementInput points
+// them, projectiles fly, overlaps fire, timers and lifespans run, destroyed actors leave the actor
+// iterators and their weak pointers go null. See MockTickWorld at the end of this file.
+class AActor;
+struct FVector;
+struct FMockTimer { double At = 0.0, Rate = 0.0; bool bLoop = false; std::function<void()> Fn; };
+struct FMockWorldState
+{
+	bool bLive = false;
+	double Time = 0.0;
+	float Dt = 0.f;
+	std::vector<AActor*> Actors;
+	std::set<const void*> Dead;       // destroyed actors (kept allocated, so their addresses stay unique)
+	std::map<uint64_t, FMockTimer> Timers;
+	uint64_t NextTimer = 1;
+	std::set<std::pair<const void*, const void*>> Overlapping;
+	// Where a sweeping move may go: return false to stop it where it is (a wall, a shut gate). The test
+	// that turns the world on supplies it; without one, moves always succeed.
+	std::function<bool(AActor* Mover, const FVector& From, const FVector& To)> CanMove;
+};
+inline FMockWorldState& MockWorld() { static FMockWorldState S; return S; }
+inline bool MockIsDead(const void* P) { return P && !MockWorld().Dead.empty() && MockWorld().Dead.count(P) > 0; }
+
 // ---------------- strings ----------------
 class FString {
 public:
@@ -271,16 +297,36 @@ struct FRotator {
 	FRotator operator*(double S) const { return FRotator(Pitch * S, Yaw * S, Roll * S); }
 	FRotator operator+(const FRotator& O) const { return FRotator(Pitch + O.Pitch, Yaw + O.Yaw, Roll + O.Roll); }
 	FRotator operator-(const FRotator& O) const { return FRotator(Pitch - O.Pitch, Yaw - O.Yaw, Roll - O.Roll); }
-	FVector Vector() const { return FVector(1, 0, 0); }
+	FVector Vector() const
+	{
+		const double P = Pitch * 3.14159265358979323846 / 180.0, Y = Yaw * 3.14159265358979323846 / 180.0;
+		return FVector(std::cos(P) * std::cos(Y), std::cos(P) * std::sin(Y), std::sin(P));
+	}
 	static double NormalizeAxis(double A) { A = std::fmod(A, 360.0); if (A < 0.0) A += 360.0; if (A > 180.0) A -= 360.0; return A; }
 	static const FRotator ZeroRotator;
 };
 inline const FRotator FRotator::ZeroRotator(0, 0, 0);
-inline FRotator FVector::Rotation() const { return FRotator(); }
+inline FRotator FVector::Rotation() const
+{
+	// Unreal's FVector::Rotation: yaw and pitch, no roll.
+	return FRotator(std::atan2(Z, std::sqrt(X * X + Y * Y)) * 180.0 / 3.14159265358979323846, std::atan2(Y, X) * 180.0 / 3.14159265358979323846, 0.0);
+}
 
 namespace EAxis { enum Type { X, Y, Z }; }
 struct FMatrix { FRotator Rotator() const { return FRotator(); } };
-struct FRotationMatrix { FRotationMatrix(const FRotator&) {} FVector GetUnitAxis(EAxis::Type) const { return FVector(); }
+struct FRotationMatrix { FRotator R; FRotationMatrix(const FRotator& In) : R(In) {}
+	// Unreal's FRotationTranslationMatrix rows (X forward, Y right, Z up).
+	FVector GetUnitAxis(EAxis::Type Axis) const
+	{
+		const double D = 3.14159265358979323846 / 180.0;
+		const double SP = std::sin(R.Pitch * D), CP = std::cos(R.Pitch * D), SY = std::sin(R.Yaw * D), CY = std::cos(R.Yaw * D), SR = std::sin(R.Roll * D), CR = std::cos(R.Roll * D);
+		switch (Axis)
+		{
+		case EAxis::X: return FVector(CP * CY, CP * SY, SP);
+		case EAxis::Y: return FVector(SR * SP * CY - CR * SY, SR * SP * SY + CR * CY, -SR * CP);
+		default:       return FVector(-(CR * SP * CY + SR * SY), CY * SR - CR * SP * SY, CR * CP);
+		}
+	}
 	static FMatrix MakeFromZX(const FVector&, const FVector&) { return FMatrix(); } static FMatrix MakeFromXZ(const FVector&, const FVector&) { return FMatrix(); } static FMatrix MakeFromX(const FVector&) { return FMatrix(); } static FMatrix MakeFromZ(const FVector&) { return FMatrix(); } };
 
 struct FIntPoint {
@@ -417,10 +463,10 @@ public:
 	TWeakObjectPtr() {}
 	TWeakObjectPtr(T* In) : P(In) {}
 	TWeakObjectPtr& operator=(T* In) { P = In; return *this; }
-	T* Get() const { return P; }
-	bool IsValid() const { return P != nullptr; }
+	T* Get() const { return MockIsDead(P) ? nullptr : P; }
+	bool IsValid() const { return Get() != nullptr; }
 	void Reset() { P = nullptr; }
-	T* operator->() const { return P; }
+	T* operator->() const { return Get(); }
 	bool operator==(const TWeakObjectPtr& O) const { return P == O.P; }
 };
 
@@ -486,10 +532,13 @@ inline const FAttachmentTransformRules FAttachmentTransformRules::KeepRelativeTr
 inline const FAttachmentTransformRules FAttachmentTransformRules::KeepWorldTransform{};
 class UPrimitiveComponent;
 struct FComponentBeginOverlapSignature {
-	template<class U> void AddDynamicImpl(U*, void (U::*)(UPrimitiveComponent*, AActor*, UPrimitiveComponent*, int32, bool, const FHitResult&)) {}
+	std::function<void(AActor*)> Bound;
+	template<class U> void AddDynamicImpl(U* Obj, void (U::*Fn)(UPrimitiveComponent*, AActor*, UPrimitiveComponent*, int32, bool, const FHitResult&))
+	{ Bound = [Obj, Fn](AActor* Other) { (Obj->*Fn)(nullptr, Other, nullptr, 0, false, FHitResult()); }; }
 };
 struct FOnProjectileStopDelegate {
-	template<class U> void AddDynamicImpl(U*, void (U::*)(const FHitResult&)) {}
+	std::function<void()> Bound;
+	template<class U> void AddDynamicImpl(U* Obj, void (U::*Fn)(const FHitResult&)) { Bound = [Obj, Fn]() { (Obj->*Fn)(FHitResult()); }; }
 };
 #define AddDynamic(Obj, Fn) AddDynamicImpl(Obj, Fn)
 class UPrimitiveComponent : public USceneComponent {
@@ -528,13 +577,14 @@ class UInstancedStaticMeshComponent : public UStaticMeshComponent { public: void
 	bool UpdateInstanceTransform(int32 I, const FTransform& T, bool = false, bool = false, bool = false) { if (I < 0 || I >= (int32)Instances.size()) return false; Instances[I] = T; return true; } };
 class UShapeComponent : public UPrimitiveComponent {};
 class UBoxComponent : public UShapeComponent { public: void SetBoxExtent(const FVector&, bool = true) {} };
-class USphereComponent : public UShapeComponent { public: void InitSphereRadius(float) {} void SetSphereRadius(float, bool = true) {} };
+class USphereComponent : public UShapeComponent { public: float MockRadius = 0.f; void InitSphereRadius(float R) { MockRadius = R; } void SetSphereRadius(float R, bool = true) { MockRadius = R; } float GetScaledSphereRadius() const { return MockRadius; } };
 class UCapsuleComponent : public UShapeComponent {
 public:
-	void InitCapsuleSize(float, float) {}
-	void SetCapsuleSize(float, float, bool = true) {}
-	float GetScaledCapsuleRadius() const { return 0; }
-	float GetScaledCapsuleHalfHeight() const { return 0; }
+	float MockRadius = 0.f, MockHalfHeight = 0.f;
+	void InitCapsuleSize(float R, float H) { MockRadius = R; MockHalfHeight = H; }
+	void SetCapsuleSize(float R, float H, bool = true) { MockRadius = R; MockHalfHeight = H; }
+	float GetScaledCapsuleRadius() const { return MockRadius; }
+	float GetScaledCapsuleHalfHeight() const { return MockHalfHeight; }
 };
 class UMovementComponent : public UActorComponent { public: USceneComponent* UpdatedComponent = nullptr; void StopMovementImmediately() {} };
 class UCharacterMovementComponent : public UMovementComponent {
@@ -543,14 +593,16 @@ public:
 	FRotator RotationRate;
 	float MaxWalkSpeed = 0, MaxAcceleration = 0, BrakingDecelerationWalking = 0, GroundFriction = 0, JumpZVelocity = 0, AirControl = 0;
 	bool IsFalling() const { return false; }
-	void DisableMovement() {}
-	void SetMovementMode(EMovementMode) {}
+	EMovementMode MockMode = MOVE_Walking;
+	void DisableMovement() { MockMode = MOVE_None; }
+	void SetMovementMode(EMovementMode M) { MockMode = M; }
 };
 class UProjectileMovementComponent : public UMovementComponent {
 public:
 	float InitialSpeed = 0, MaxSpeed = 0, ProjectileGravityScale = 1;
 	bool bRotationFollowsVelocity = false, bShouldBounce = false;
 	FOnProjectileStopDelegate OnProjectileStop;
+	FVector Velocity;   // set from InitialSpeed along the actor's facing when it begins play (live world)
 };
 class USpringArmComponent : public USceneComponent {
 public:
@@ -569,12 +621,21 @@ class USkyLightComponent : public ULightComponentBase { public: bool bRealTimeCa
 // ---------------- actors ----------------
 struct FActorTickFunction { bool bStartWithTickEnabled = true; bool bCanEverTick = false; bool bTickEvenWhenPaused = false; };
 struct FActorSpawnParameters { AActor* Owner = nullptr; ESpawnActorCollisionHandlingMethod SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::Undefined; };
-struct FTimerHandle {};
+struct FTimerHandle { uint64 Id = 0; bool IsValid() const { return Id != 0; } };
 class FTimerManager {
 public:
-	template<class U> void SetTimerForNextTick(U*, void (U::*)()) {}
-	template<class U> void SetTimer(FTimerHandle&, U*, void (U::*)(), float, bool) {}
-	void ClearTimer(FTimerHandle&) {}
+	// Kept always, fired only by MockTickWorld (so without a live world they never go off, as before).
+	template<class U> void SetTimerForNextTick(U* Obj, void (U::*Fn)()) { FMockTimer T; T.At = MockWorld().Time; T.Fn = [Obj, Fn]() { (Obj->*Fn)(); }; MockWorld().Timers[MockWorld().NextTimer++] = T; }
+	template<class U> void SetTimer(FTimerHandle& H, U* Obj, void (U::*Fn)(), float Rate, bool bLoop)
+	{
+		ClearTimer(H);
+		if (Rate <= 0.f) return;
+		FMockTimer T; T.At = MockWorld().Time + Rate; T.Rate = Rate; T.bLoop = bLoop; T.Fn = [Obj, Fn]() { (Obj->*Fn)(); };
+		H.Id = MockWorld().NextTimer++;
+		MockWorld().Timers[H.Id] = T;
+	}
+	void ClearTimer(FTimerHandle& H) { if (H.Id) MockWorld().Timers.erase(H.Id); H.Id = 0; }
+	bool IsTimerActive(const FTimerHandle& H) const { return H.Id && MockWorld().Timers.count(H.Id) > 0; }
 };
 class AController;
 class AActor : public UObject {
@@ -586,23 +647,26 @@ public:
 	virtual void Tick(float) {}
 	virtual void BeginPlay() {}
 	virtual void EndPlay(const EEndPlayReason::Type) {}
-	void SetActorHiddenInGame(bool) {} void SetActorLocationAndRotation(const FVector&, const FRotator&) {} bool IsHidden() const { return false; }
-	template<class T> T* CreateDefaultSubobject(FName) { return new T(); }
-	FVector MockActorLocation; FVector MockForward = FVector(1, 0, 0);
+	void SetActorHiddenInGame(bool B) { bMockHidden = B; } bool bMockHidden = false; void SetActorLocationAndRotation(const FVector& L, const FRotator& R) { MockActorLocation = L; MockRotation = R; } bool IsHidden() const { return bMockHidden; }
+	std::vector<UObject*> MockComponents;   // every default subobject, so the live world can find movement components
+	template<class T> T* CreateDefaultSubobject(FName) { T* C = new T(); MockComponents.push_back(C); return C; }
+	FVector MockActorLocation; FRotator MockRotation; FVector MockVelocity; AActor* MockOwner = nullptr; double MockDieAt = 0.0;
 	FVector GetActorLocation() const { return MockActorLocation; }
-	FRotator GetActorRotation() const { return FRotator(); }
-	FVector GetActorForwardVector() const { return MockForward; }
-	FVector GetVelocity() const { return FVector(); }
-	FTransform GetActorTransform() const { return FTransform(); }
-	FVector GetActorRightVector() const { return FVector(); }
-	bool SetActorLocation(const FVector& L, bool = false, FHitResult* = nullptr, ETeleportType = ETeleportType::None) { MockActorLocation = L; return true; }
-	void AddActorWorldOffset(const FVector& D, bool = false, FHitResult* = nullptr, ETeleportType = ETeleportType::None) { MockActorLocation += D; }
-	bool SetActorRotation(const FRotator&) { return true; }
-	bool TeleportTo(const FVector&, const FRotator&, bool = false, bool = false) { return true; }
+	FRotator GetActorRotation() const { return MockRotation; }
+	FVector GetActorForwardVector() const { return MockRotation.Vector(); }
+	FVector GetVelocity() const { return MockVelocity; }
+	FTransform GetActorTransform() const { return FTransform(MockRotation, MockActorLocation); }
+	FVector GetActorRightVector() const { return FRotationMatrix(MockRotation).GetUnitAxis(EAxis::Y); }
+	// A sweeping move stops where the live world's CanMove says it's blocked (walls, shut gates).
+	bool MockSweepTo(const FVector& L) { if (MockWorld().bLive && MockWorld().CanMove && !MockWorld().CanMove(this, MockActorLocation, L)) return false; MockActorLocation = L; return true; }
+	bool SetActorLocation(const FVector& L, bool bSweep = false, FHitResult* = nullptr, ETeleportType = ETeleportType::None) { if (bSweep) return MockSweepTo(L); MockActorLocation = L; return true; }
+	void AddActorWorldOffset(const FVector& D, bool bSweep = false, FHitResult* = nullptr, ETeleportType = ETeleportType::None) { if (bSweep) MockSweepTo(MockActorLocation + D); else MockActorLocation += D; }
+	bool SetActorRotation(const FRotator& R) { MockRotation = R; return true; }
+	bool TeleportTo(const FVector& L, const FRotator& R, bool = false, bool = false) { MockActorLocation = L; MockRotation = R; return true; }
 	bool bMockTickEnabled = true; void SetActorTickEnabled(bool b) { bMockTickEnabled = b; } bool IsActorTickEnabled() const { return bMockTickEnabled; }
-	void FinishSpawning(const FTransform&) {}
-	bool Destroy() { return true; }
-	AActor* GetOwner() const { return nullptr; }
+	void FinishSpawning(const FTransform& T);
+	bool Destroy();
+	AActor* GetOwner() const { return MockOwner; }
 	AController* GetInstigatorController() const { return nullptr; }
 	FTimerManager& GetWorldTimerManager() const { static FTimerManager M; return M; }
 };
@@ -611,8 +675,10 @@ public:
 	TSubclassOf<AController> AIControllerClass;
 	EAutoPossessAI AutoPossessAI = EAutoPossessAI::Disabled;
 	bool bUseControllerRotationPitch = false, bUseControllerRotationYaw = false, bUseControllerRotationRoll = false;
-	void AddMovementInput(const FVector&, float = 1.f, bool = false) {}
-	AController* GetController() const { return nullptr; }
+	FVector MockInput;   // gathered by AddMovementInput, used up by the live world's movement step
+	AController* MockController = nullptr;
+	void AddMovementInput(const FVector& D, float Scale = 1.f, bool = false) { MockInput += D * Scale; }
+	AController* GetController() const { return MockController; }
 };
 class ACharacter : public APawn {
 public:
@@ -624,13 +690,15 @@ public:
 	void Jump() {}
 	void LaunchCharacter(const FVector&, bool, bool) {}
 };
-class AController : public AActor { public: FRotator GetControlRotation() const { return FRotator(); } void SetControlRotation(const FRotator&) {} };
+class AController : public AActor { public: FRotator MockControlRotation; FRotator GetControlRotation() const { return MockControlRotation; } void SetControlRotation(const FRotator& R) { MockControlRotation = R; } };
 struct FInputModeGameOnly {};
 class APlayerController : public AController {
 public:
 	bool bShowMouseCursor = false;
-	bool IsInputKeyDown(const FKey&) const { return false; }
-	bool WasInputKeyJustPressed(const FKey&) const { return false; }
+	// Keys a test holds down, and keys pressed this frame (the test clears those after each tick).
+	std::set<std::string> MockDown, MockPressed;
+	bool IsInputKeyDown(const FKey& K) const { return MockDown.count(K.N) > 0; }
+	bool WasInputKeyJustPressed(const FKey& K) const { return MockPressed.count(K.N) > 0; }
 	bool GetInputMouseDelta(float&, float&) const { return false; }
 	float GetInputAnalogKeyState(const FKey&) const { return 0.f; }
 	void SetInputMode(const FInputModeGameOnly&) {}
@@ -642,13 +710,14 @@ public:
 	TSubclassOf<APawn> DefaultPawnClass; TSubclassOf<APlayerController> PlayerControllerClass; TSubclassOf<class AHUD> HUDClass;
 	virtual void StartPlay() {}
 };
-class ALight : public AActor { public: ULightComponent* GetLightComponent() const { return nullptr; } void SetMobility(EComponentMobility::Type) {} };
-class ADirectionalLight : public ALight { public: static UClass* StaticClass() { return nullptr; } };
-class ASkyLight : public AInfo { public: static UClass* StaticClass() { return nullptr; } USkyLightComponent* GetLightComponent() const { return nullptr; } };
+// Light actors own their component, as in Unreal (a spawned light is never without one).
+class ALight : public AActor { public: ULightComponent* LightComponent = nullptr; ULightComponent* GetLightComponent() const { return LightComponent; } void SetMobility(EComponentMobility::Type) {} };
+class ADirectionalLight : public ALight { public: ADirectionalLight() { LightComponent = CreateDefaultSubobject<UDirectionalLightComponent>(FName()); } static UClass* StaticClass() { return nullptr; } };
+class ASkyLight : public AInfo { public: USkyLightComponent* LightComponent = CreateDefaultSubobject<USkyLightComponent>(FName()); static UClass* StaticClass() { return nullptr; } USkyLightComponent* GetLightComponent() const { return LightComponent; } };
 class ASkyAtmosphere : public AInfo { public: static UClass* StaticClass() { return nullptr; } };
 class UExponentialHeightFogComponent : public USceneComponent { public: void SetFogDensity(float) {} void SetFogHeightFalloff(float) {} void SetFogInscatteringColor(FLinearColor) {}
 	void SetVolumetricFogScatteringDistribution(float) {} void SetVolumetricFogAlbedo(FColor) {} void SetVolumetricFogExtinctionScale(float) {} void SetVolumetricFog(bool) {} };
-class AExponentialHeightFog : public AInfo { public: static UClass* StaticClass() { return nullptr; } UExponentialHeightFogComponent* GetComponent() const { return nullptr; } };
+class AExponentialHeightFog : public AInfo { public: UExponentialHeightFogComponent* Component = CreateDefaultSubobject<UExponentialHeightFogComponent>(FName()); static UClass* StaticClass() { return nullptr; } UExponentialHeightFogComponent* GetComponent() const { return Component; } };
 struct FVector4 { double X, Y, Z, W; FVector4(double a = 0, double b = 0, double c = 0, double d = 0) : X(a), Y(b), Z(c), W(d) {} };
 struct FPostProcessSettings { bool bOverride_BloomIntensity = false, bOverride_BloomThreshold = false, bOverride_VignetteIntensity = false, bOverride_ColorContrast = false, bOverride_SceneFringeIntensity = false;
 	float BloomIntensity = 0, BloomThreshold = 0, VignetteIntensity = 0, SceneFringeIntensity = 0; FVector4 ColorContrast;
@@ -712,23 +781,45 @@ public:
 class AGameModeBase;
 class UWorld : public UObject {
 public:
-	template<class T> T* SpawnActor(UClass*, const FVector&, const FRotator&, const FActorSpawnParameters& = FActorSpawnParameters()) { return nullptr; }
-	template<class T> T* SpawnActorDeferred(UClass*, const FTransform&, AActor* = nullptr, APawn* = nullptr, ESpawnActorCollisionHandlingMethod = ESpawnActorCollisionHandlingMethod::Undefined) { return nullptr; }
-	float GetTimeSeconds() const { return 0; }
-	float GetRealTimeSeconds() const { return 0; }
-	float GetDeltaSeconds() const { return 0; }
+	// Live world: built, placed, registered and begun, as Unreal's SpawnActor does. Otherwise nothing.
+	template<class T> T* SpawnActor(UClass*, const FVector& L, const FRotator& R, const FActorSpawnParameters& P = FActorSpawnParameters())
+	{
+		if (!MockWorld().bLive) return nullptr;
+		T* A = new T();
+		A->MockActorLocation = L; A->MockRotation = R; A->MockOwner = P.Owner;
+		MockRegister(A);
+		MockBeginPlay(A);
+		return A;
+	}
+	template<class T> T* SpawnActorDeferred(UClass*, const FTransform& X, AActor* Owner = nullptr, APawn* = nullptr, ESpawnActorCollisionHandlingMethod = ESpawnActorCollisionHandlingMethod::Undefined)
+	{
+		if (!MockWorld().bLive) return nullptr;
+		T* A = new T();
+		A->MockActorLocation = X.T; A->MockRotation = X.R; A->MockOwner = Owner;
+		MockRegister(A);   // begins play in FinishSpawning
+		return A;
+	}
+	static void MockRegister(AActor* A);
+	static void MockBeginPlay(AActor* A);
+	float GetTimeSeconds() const { return (float)MockWorld().Time; }
+	float GetRealTimeSeconds() const { return (float)MockWorld().Time; }
+	float GetDeltaSeconds() const { return MockWorld().Dt; }
 	bool IsPaused() const { return false; }
 	template<class T> T* GetAuthGameMode() const { return dynamic_cast<T*>(MockGameMode); }
 	static inline AGameModeBase* MockGameMode = nullptr;   // tests that need one set it
 };
 inline UWorld* UObject::GetWorld() const { static UWorld World; return &World; }
+// The live world's actors of type T (a snapshot taken when the iterator is made, as safe as Unreal's for
+// destroying while iterating). Without a live world there are none.
 template<class T> class TActorIterator {
 public:
-	TActorIterator(UWorld*) {}
-	explicit operator bool() const { return false; }
-	TActorIterator& operator++() { return *this; }
-	T* operator*() const { return nullptr; }
-	T* operator->() const { return nullptr; }
+	std::vector<T*> List; size_t I = 0;
+	TActorIterator(UWorld*) { for (AActor* A : MockWorld().Actors) if (T* C = dynamic_cast<T*>(A)) List.push_back(C); Skip(); }
+	void Skip() { while (I < List.size() && MockIsDead(List[I])) ++I; }
+	explicit operator bool() const { return I < List.size(); }
+	TActorIterator& operator++() { ++I; Skip(); return *this; }
+	T* operator*() const { return List[I]; }
+	T* operator->() const { return List[I]; }
 };
 class USoundBase : public UObject { public: float Duration = 0.f; };
 #define INDEFINITELY_LOOPING_DURATION 10000.f
@@ -744,7 +835,7 @@ class UReverbEffect : public UObject { public: float Density = 1, Diffusion = 1,
 class USoundAttenuation : public UObject { public: FSoundAttenuationSettings Attenuation; };
 class USoundConcurrency : public UObject {};
 class UAudioComponent : public USceneComponent { public: bool bIsUISound = false; uint8 bAllowSpatialization : 1 = 0; class USoundAttenuation* AttenuationSettings = nullptr; void Play(float = 0.f) {} void Stop() {} void SetVolumeMultiplier(float) {} void SetSound(USoundBase*) {} };
-struct FPlatformTime { static double Seconds() { return 0.0; } };
+struct FPlatformTime { static double Seconds() { return MockWorld().Time; } };
 struct FMemory { static void* Memcpy(void* D, const void* S, size_t N) { return S && D ? std::memcpy(D, S, N) : D; } };
 namespace EQuitPreference { enum Type { Quit, Background }; }
 class UKismetSystemLibrary { public: static void QuitGame(const UObject*, APlayerController*, EQuitPreference::Type, bool) {} };
@@ -827,3 +918,122 @@ struct FDateTime {
 	int64 GetTicks() const { return Ticks; }
 	FString ToString(const TCHAR*) const { return FString(TEXT("2026-01-01 00:00 UTC")); }
 };
+
+// ---------------- the live world: lifecycle and the frame step ----------------
+inline void UWorld::MockRegister(AActor* A)
+{
+	A->bMockTickEnabled = A->bMockTickEnabled && A->PrimaryActorTick.bStartWithTickEnabled;
+	MockWorld().Actors.push_back(A);
+}
+inline void UWorld::MockBeginPlay(AActor* A)
+{
+	A->BeginPlay();
+	if (A->InitialLifeSpan > 0.f) A->MockDieAt = MockWorld().Time + A->InitialLifeSpan;
+	// A projectile sets off along its spawn facing (UProjectileMovementComponent::InitializeComponent).
+	for (UObject* C : A->MockComponents)
+		if (UProjectileMovementComponent* P = dynamic_cast<UProjectileMovementComponent*>(C))
+			P->Velocity = A->GetActorForwardVector() * P->InitialSpeed;
+}
+inline void AActor::FinishSpawning(const FTransform&) { if (MockWorld().bLive) UWorld::MockBeginPlay(this); }
+inline bool AActor::Destroy()
+{
+	FMockWorldState& W = MockWorld();
+	if (!W.bLive || MockIsDead(this)) return true;
+	W.Dead.insert(this);
+	W.Actors.erase(std::remove(W.Actors.begin(), W.Actors.end(), this), W.Actors.end());
+	EndPlay(EEndPlayReason::Destroyed);
+	return true;
+}
+
+// Registers an actor a test made itself (the player, the game mode) and, by default, begins its play.
+inline void MockAddToWorld(AActor* A, bool bBeginPlay = true) { UWorld::MockRegister(A); if (bBeginPlay) UWorld::MockBeginPlay(A); }
+
+// One frame of the live world: timers, then each actor's tick followed by its movement (characters walk
+// at MaxWalkSpeed where their input points, turning as their movement settings say; projectiles fly and
+// stop at whatever CanMove refuses), lifespans, then overlaps between projectiles' spheres and characters'
+// capsules. Simplified on purpose: no gravity or jumping (moves are flat), turning and acceleration are
+// instant, and bodies don't push each other.
+inline void MockTickWorld(float Dt)
+{
+	FMockWorldState& W = MockWorld();
+	W.Dt = Dt;
+	W.Time += Dt;
+	++GFrameCounter;
+
+	std::vector<uint64_t> Due;
+	for (auto& KV : W.Timers) if (KV.second.At <= W.Time) Due.push_back(KV.first);
+	for (uint64_t Id : Due)
+	{
+		auto It = W.Timers.find(Id);
+		if (It == W.Timers.end()) continue;   // cleared by an earlier one
+		std::function<void()> Fn = It->second.Fn;
+		if (It->second.bLoop) It->second.At += It->second.Rate; else W.Timers.erase(It);
+		Fn();
+	}
+
+	const std::vector<AActor*> Snapshot = W.Actors;
+	for (AActor* A : Snapshot)
+	{
+		if (MockIsDead(A)) continue;
+		if (A->PrimaryActorTick.bCanEverTick && A->bMockTickEnabled) A->Tick(Dt);
+		if (MockIsDead(A)) continue;
+		if (ACharacter* C = dynamic_cast<ACharacter*>(A))
+		{
+			FVector In(C->MockInput.X, C->MockInput.Y, 0.0);
+			C->MockInput = FVector();
+			UCharacterMovementComponent* M = C->GetCharacterMovement();
+			if (M->MockMode == MOVE_None) { C->MockVelocity = FVector(); continue; }
+			if (In.Size() > 1.0) In = In.GetSafeNormal();
+			const FVector Vel = In * M->MaxWalkSpeed;
+			const AController* Ctrl = C->GetController();
+			if (M->bUseControllerDesiredRotation && Ctrl) C->MockRotation = FRotator(0.0, Ctrl->GetControlRotation().Yaw, 0.0);
+			else if (M->bOrientRotationToMovement && Vel.Size() > 1.0) C->MockRotation = FRotator(0.0, std::atan2(Vel.Y, Vel.X) * 180.0 / 3.14159265358979323846, 0.0);
+			else if (C->bUseControllerRotationYaw && Ctrl) C->MockRotation = FRotator(0.0, Ctrl->GetControlRotation().Yaw, 0.0);
+			const FVector From = C->MockActorLocation;
+			if (Vel.Size() > 0.0) C->MockSweepTo(From + Vel * Dt);
+			C->MockVelocity = (C->MockActorLocation - From) / Dt;
+		}
+		for (UObject* Comp : A->MockComponents)
+		{
+			UProjectileMovementComponent* P = dynamic_cast<UProjectileMovementComponent*>(Comp);
+			if (!P || P->Velocity.IsNearlyZero()) continue;
+			A->MockVelocity = P->Velocity;
+			if (!A->MockSweepTo(A->MockActorLocation + P->Velocity * Dt))
+			{
+				P->Velocity = FVector();
+				if (P->OnProjectileStop.Bound) P->OnProjectileStop.Bound();
+			}
+		}
+	}
+
+	for (AActor* A : std::vector<AActor*>(W.Actors))
+		if (A->MockDieAt > 0.0 && W.Time >= A->MockDieAt) A->Destroy();
+
+	// Overlaps: a sphere that reports them against every character's capsule (flat distance, loose height).
+	std::vector<ACharacter*> Bodies;
+	for (AActor* A : W.Actors) if (ACharacter* C = dynamic_cast<ACharacter*>(A)) Bodies.push_back(C);
+	for (AActor* A : std::vector<AActor*>(W.Actors))
+	{
+		USphereComponent* S = dynamic_cast<USphereComponent*>(A->RootComponent);
+		if (!S || !S->OnComponentBeginOverlap.Bound || S->GetCollisionEnabled() == ECollisionEnabled::NoCollision) continue;
+		for (ACharacter* C : Bodies)
+		{
+			if (MockIsDead(A)) break;
+			if (C == A || MockIsDead(C)) continue;
+			const std::pair<const void*, const void*> Key(A, C);
+			const bool bTouch = FVector::Dist2D(A->MockActorLocation, C->MockActorLocation) <= S->MockRadius + C->GetCapsuleComponent()->MockRadius
+				&& std::fabs(A->MockActorLocation.Z - C->MockActorLocation.Z) <= C->GetCapsuleComponent()->MockHalfHeight + S->MockRadius + 100.0;
+			if (bTouch && !W.Overlapping.count(Key)) { W.Overlapping.insert(Key); S->OnComponentBeginOverlap.Bound(C); }
+			else if (!bTouch) W.Overlapping.erase(Key);
+		}
+	}
+}
+
+// Ends the live world: destroys every actor (EndPlay runs), forgets timers and resets the clock.
+inline void MockEndWorld()
+{
+	FMockWorldState& W = MockWorld();
+	for (AActor* A : std::vector<AActor*>(W.Actors)) A->Destroy();
+	W = FMockWorldState();
+	GFrameCounter = 0;
+}
