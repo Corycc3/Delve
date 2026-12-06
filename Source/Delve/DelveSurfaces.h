@@ -30,6 +30,14 @@ namespace DelveSurfaces
 		Earth,     // packed dirt and pebbles (cave floors)
 		Flame,     // fire, embers and lit windows: glows by itself
 		Water,     // the sea, the well, puddles: ripples drifting across it (its own master material)
+		// Creature and gear surfaces (the generated models):
+		Scales,    // overlapping rows of domed scales: serpents, lizard-like beasts
+		Chitin,    // glossy shell plates with fine seams and pits: spiders and other crawlers
+		Crystal,   // flat facets with bright edges and inner streaks: crystal creatures
+		Slime,     // wet, glossy ooze with bubbles caught in it
+		Mist,      // soft wisps drifting down, faintly glowing: wraiths and other spirits
+		Fungus,    // spongy, pitted and flecked: mushroom folk
+		Mail,      // rows of riveted iron rings: mail armour
 		Num
 	};
 

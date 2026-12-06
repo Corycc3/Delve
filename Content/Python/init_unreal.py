@@ -20,7 +20,7 @@ import zlib
 
 import unreal
 
-MATERIAL_VERSION = "3"   # 2: Glow (emissive) for fire and lit windows. 3: M_DelveWater
+MATERIAL_VERSION = "4"   # 2: Glow (emissive) for fire and lit windows. 3: M_DelveWater. 4: baked model shading
 FOLDER = "/Game/Delve/Materials"
 VERSION_TAG = "DelveVersion"
 
@@ -49,6 +49,20 @@ ty = float3(ty.xy + n.xz, abs(ty.z) * n.y);
 tz = float3(tz.xy + n.xy, abs(tz.z) * n.z);
 OutNormal = normalize(tx.zxy * w.x + ty.xzy * w.y + tz.xyz * w.z);
 return d;
+"""
+
+# Baked shading on the generated models (Tools/ModelBuilder/bake.py), read from the vertex colour:
+# R = how much sky a point sees, G = edge (0.5 flat, higher on raised edges, lower in grooves),
+# B = slow colour variation. Purely visual. Off (Baked = 0) on everything else, whose vertex colour is white.
+BAKED_HLSL = r"""
+float sky = V.r, edge = V.g, vary = V.b;
+float3 c = Base * (0.22 + 0.78 * pow(sky, 1.5));
+c *= 1.0 + 0.26 * (vary - 0.5);
+float rub = saturate((edge - 0.56) * 3.2);
+float grime = saturate((0.44 - edge) * 3.2);
+c += (min(Base * 1.5 + 0.03, 1.0) - c) * rub * Wear * 0.65;
+c *= 1.0 - 0.35 * grime;
+return lerp(Base, c, Baked);
 """
 
 # Water: two layers of the ripple map drifting different ways at different sizes, their bumps added.
@@ -227,10 +241,26 @@ def build_material(name, skin, neutral, flat):
 
     # Light of its own (fire, embers, lit windows): the surface's colour times Glow.
     emissive = binary(material, unreal.MaterialExpressionMultiply, base_color, glow, 100, -300)
+
+    baked_on = scalar(material, "Baked", 0.0, -300, -500)
+    wear = scalar(material, "Wear", 0.35, -300, -600)
+    vertex_color = node(material, unreal.MaterialExpressionVertexColor, -300, -700)
+    shaded = node(material, unreal.MaterialExpressionCustom, 100, -550,
+                  code=BAKED_HLSL, description="Baked shading", output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+    baked_inputs = []
+    for pin in ("Base", "V", "Wear", "Baked"):
+        custom_input = unreal.CustomInput()
+        custom_input.set_editor_property("input_name", pin)
+        baked_inputs.append(custom_input)
+    shaded.set_editor_property("inputs", baked_inputs)
+    link(base_color, shaded, "Base")
+    link(vertex_color, shaded, "V")
+    link(wear, shaded, "Wear")
+    link(baked_on, shaded, "Baked")
     if not mel.connect_material_property(emissive, "", MP.MP_EMISSIVE_COLOR):
         raise RuntimeError("couldn't connect emissive")
 
-    for expression, prop in ((base_color, MP.MP_BASE_COLOR), (rough_clamped, MP.MP_ROUGHNESS),
+    for expression, prop in ((shaded, MP.MP_BASE_COLOR), (rough_clamped, MP.MP_ROUGHNESS),
                              (metallic, MP.MP_METALLIC), (final_normal, MP.MP_NORMAL)):
         if not mel.connect_material_property(expression, "", prop):
             raise RuntimeError("couldn't connect %s" % prop)

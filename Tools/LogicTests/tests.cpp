@@ -1661,7 +1661,6 @@ static void TestMoves()
 static float ModelTop(int32 ModelId, EModelRole Role)
 {
 	const DelveModels::FModelData& M = DelveModels::GetModel(ModelId);
-	const int16* Tris = DelveModels::GetTriangleData();
 	float Top = -1e9f;
 	for (int32 p = M.FirstPiece; p < M.FirstPiece + M.NumPieces; ++p)
 	{
@@ -1670,9 +1669,9 @@ static float ModelTop(int32 ModelId, EModelRole Role)
 		{
 			const DelveModels::FSectionData& Sec = DelveModels::GetSection(sct);
 			if (Sec.Role != static_cast<uint8>(Role)) continue;
-			for (int32 t = Sec.FirstTri; t < Sec.FirstTri + Sec.NumTris; ++t)
+			for (int32 t = 0; t < Sec.NumTris; ++t)
 				for (int32 v = 0; v < 3; ++v)
-					Top = std::max(Top, Tris[t * 9 + v * 3 + 2] * 0.1f + Piece.PivotZ);
+					Top = std::max(Top, Sec.Data[t * 9 + v * 3 + 2] * 0.1f + Piece.PivotZ);
 		}
 	}
 	return Top;
@@ -1684,6 +1683,57 @@ static bool ModelHasPiece(int32 ModelId, const char* Slot)
 	for (int32 p = M.FirstPiece; p < M.FirstPiece + M.NumPieces; ++p)
 		if (std::string(DelveModels::GetPiece(p).Slot) == Slot) return true;
 	return false;
+}
+
+// Every generated model: sections point at real data and baked shading, creases are sane, no model passes the 20,000
+// triangle budget, nothing is baked black and the sections tile the chunked data without gaps or overlaps.
+static void TestModelData()
+{
+	int64 Total = 0;
+	for (int32 Id = 0; Id < DelveModels::NumModels(); ++Id)
+	{
+		const DelveModels::FModelData& M = DelveModels::GetModel(Id);
+		int64 Tris = 0, Sky = 0;
+		for (int32 p = M.FirstPiece; p < M.FirstPiece + M.NumPieces; ++p)
+		{
+			const DelveModels::FPieceData& Piece = DelveModels::GetPiece(p);
+			for (int32 s = Piece.FirstSection; s < Piece.FirstSection + Piece.NumSections; ++s)
+			{
+				const DelveModels::FSectionData& Sec = DelveModels::GetSection(s);
+				CHECK(Sec.NumTris > 0 && Sec.Data != nullptr, "%s: empty section", M.Name);
+				CHECK(Sec.Shade != nullptr, "%s: section without baked shading", M.Name);
+				if (Sec.Shade)
+					for (int32 c = 0; c < Sec.NumTris * 3; ++c) Sky += Sec.Shade[c * 3];
+				CHECK(Sec.Crease >= 10 && Sec.Crease <= 90, "%s: crease %d", M.Name, (int)Sec.Crease);
+				CHECK(Sec.Role <= static_cast<uint8>(EModelRole::Wood), "%s: role %d", M.Name, (int)Sec.Role);
+				Tris += Sec.NumTris;
+			}
+		}
+		CHECK(Tris > 0 && Tris <= 20000, "%s has %lld triangles", M.Name, (long long)Tris);
+		// Baked shading lights a model on the whole (parts that open are baked on their own, so a shut lid
+		// doesn't leave the mimic's teeth black): the average sky visibility is well above zero.
+		CHECK(Tris > 0 && Sky / (Tris * 3) > 80, "%s is baked too dark (%lld)", M.Name, (long long)(Tris > 0 ? Sky / (Tris * 3) : 0));
+		Total += Tris;
+	}
+	int64 SectionTris = 0;
+	for (int32 s = 0; s < DelveModels::NumSections(); ++s) SectionTris += DelveModels::GetSection(s).NumTris;
+	CHECK(SectionTris == Total, "every section belongs to one model (%lld vs %lld)", (long long)SectionTris, (long long)Total);
+
+	// The mimic's lid teeth were baked black while the lid was shut; the lid is now baked on its own.
+	const DelveModels::FModelData& Mimic = DelveModels::GetModel(EDelveModel::Mimic);
+	for (int32 p = Mimic.FirstPiece; p < Mimic.FirstPiece + Mimic.NumPieces; ++p)
+	{
+		const DelveModels::FPieceData& Piece = DelveModels::GetPiece(p);
+		if (std::string(Piece.Slot) != "Lid") continue;
+		for (int32 s = Piece.FirstSection; s < Piece.FirstSection + Piece.NumSections; ++s)
+		{
+			const DelveModels::FSectionData& Sec = DelveModels::GetSection(s);
+			if (Sec.Role != static_cast<uint8>(EModelRole::Bone) || !Sec.Shade) continue;
+			int64 Sky = 0;
+			for (int32 c = 0; c < Sec.NumTris * 3; ++c) Sky += Sec.Shade[c * 3];
+			CHECK(Sky / (Sec.NumTris * 3) > 120, "the mimic's lid teeth are baked dark (%lld)", (long long)(Sky / (Sec.NumTris * 3)));
+		}
+	}
 }
 
 static void TestNatives()
@@ -1744,7 +1794,7 @@ static void TestNatives()
 	CHECK(EnemyCatalog::ArcSentry == 19 && EnemyCatalog::Echo == 23 && EnemyCatalog::NumRegular == 24, "deep natives appended after the old roster");
 	CHECK(EnemyCatalog::Regulars().Num() == EnemyCatalog::NumRegular, "regular list size");
 	CHECK(Regular(EnemyCatalog::Slagback).bHeavy, "a shelled slagback is too heavy to shove (and kept off the first rooms)");
-	CHECK(DelveSurfaces::ForMonster(TEXT("Prism Warden")) == DelveSurfaces::ESurface::Plain, "the warden is smooth crystal");
+	CHECK(DelveSurfaces::ForMonster(TEXT("Prism Warden")) == DelveSurfaces::ESurface::Crystal, "the warden is faceted crystal");
 
 	// Slag Shell: heavy blows, frost (weapon or proc) and staggers crack it; ordinary blows don't.
 	CHECK(!CracksShell(false, EEnchant::None, EEnchant::None, false), "a light blow cracks the shell");
@@ -1949,7 +1999,8 @@ static void TestDeepNatives()
 	CHECK(!ModelHasPiece(EDelveModel::VeinLeech, "Head"), "the leech is all body");
 	CHECK(ModelTop(EDelveModel::ArcSentry, EModelRole::Eye) > ModelTop(EDelveModel::ArcSentry, EModelRole::Body) + 20.f, "the coil's ball stands over the hull");
 	CHECK(DelveSurfaces::ForMonster(TEXT("Stonewatch")) == DelveSurfaces::ESurface::Stone && DelveSurfaces::ForMonster(TEXT("Arc Sentry")) == DelveSurfaces::ESurface::Metal
-		&& DelveSurfaces::ForMonster(TEXT("Echo")) == DelveSurfaces::ESurface::Plain, "deep native surfaces");
+		&& DelveSurfaces::ForMonster(TEXT("Echo")) == DelveSurfaces::ESurface::Mist && DelveSurfaces::ForMonster(TEXT("Vein Leech")) == DelveSurfaces::ESurface::Slime
+		&& DelveSurfaces::ForMonster(TEXT("Gloam Stalker")) == DelveSurfaces::ESurface::Chitin, "deep native surfaces");
 }
 
 static void TestDeepThemes()
@@ -2398,7 +2449,19 @@ static void TestSurfaces()
 	CHECK(ForMonster(TEXT("Bat Matriarch")) == ESurface::Hair, "bats are furry");
 	CHECK(ForMonster(TEXT("Grave Knight")) == ESurface::Metal, "knights are armour");
 	CHECK(ForMonster(TEXT("Mimic")) == ESurface::Wood, "mimics are chests");
-	CHECK(ForMonster(TEXT("Slime Monarch")) == ESurface::Plain, "slimes are smooth");
+	// Creature surfaces: each kind of monster gets the skin that fits it, bosses included by name.
+	CHECK(ForMonster(TEXT("Mire Serpent")) == ESurface::Scales && ForMonster(TEXT("Slagback")) == ESurface::Scales, "serpents and slagbacks are scaled");
+	CHECK(ForMonster(TEXT("Giant Spider")) == ESurface::Chitin && ForMonster(TEXT("Broodmother")) == ESurface::Chitin, "spiders are shelled");
+	CHECK(ForMonster(TEXT("Ooze Tyrant")) == ESurface::Slime && ForMonster(TEXT("Crystal Sentinel")) == ESurface::Crystal, "oozes are slime, crystal things are crystal");
+	CHECK(ForMonster(TEXT("Wraith")) == ESurface::Mist && ForMonster(TEXT("Fungal Behemoth")) == ESurface::Fungus && ForMonster(TEXT("Mushroom Brute")) == ESurface::Fungus, "spirits are mist, mushrooms are fungus");
+	CHECK(ForMonster(TEXT("Dusk Moth Queen")) == ESurface::Hair, "moths stay furry");
+	{
+		FItemData Chain; Chain.Type = EItemType::ChainArmour;
+		FItemData Plate; Plate.Type = EItemType::PlateArmour;
+		CHECK(DelveModels::ItemPalette(Chain).Surface(EModelRole::Metal) == ESurface::Mail && DelveModels::ItemPalette(Plate).Surface(EModelRole::Metal) == ESurface::Metal,
+			"mail armour shows rings, plate stays plain metal");
+	}
+	CHECK(ForMonster(TEXT("Slime Monarch")) == ESurface::Slime, "slimes are wet ooze");
 	CHECK(ForMonster(TEXT("Zombie")) == ESurface::Skin, "zombies are skin");
 	CHECK(ForMonster(TEXT("Rotting Abomination")) == ESurface::Skin, "abominations are skin");
 	for (const FEnemyDef& Def : EnemyCatalog::Regulars())
@@ -5530,6 +5593,7 @@ int main(int argc, char** argv)
 	Run("Wear", TestWear);
 	Run("Moves", TestMoves);
 	Run("Elements", TestElements);
+	Run("Model data", TestModelData);
 	Run("Native monsters", TestNatives);
 	Run("Deep native monsters", TestDeepNatives);
 	Run("Deep themes", TestDeepThemes);

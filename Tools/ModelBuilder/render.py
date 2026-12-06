@@ -32,7 +32,8 @@ def smooth_normals(T, crease_deg=60.0):
     np.add.at(vn, inv, np.repeat(fn, 3, axis=0))
     vn /= np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-12)
     corner = vn[inv].reshape(-1, 3, 3)
-    sharp = np.einsum("ijk,ik->ij", corner, fnu) < math.cos(math.radians(crease_deg))
+    cos_c = np.cos(np.radians(np.broadcast_to(np.asarray(crease_deg, float), (len(T),))))[:, None]
+    sharp = np.einsum("ijk,ik->ij", corner, fnu) < cos_c
     corner[sharp] = np.repeat(fnu[:, None, :], 3, axis=1)[sharp]
     return fnu, corner
 
@@ -96,17 +97,18 @@ def sheet(models, path, cols=6, title=None, palettes=None, views=None, size=3.0)
 # =================================================================================================
 # A tiny depth-buffered rasteriser with smooth (Gouraud) shading, so previews show what the engine
 # would: no painter's-algorithm artefacts where armour sits close over cloth.
-def raster(model, palette=None, elev=12, azim=-35, height=520, ss=2, bg=(0.13, 0.12, 0.14), upright=False):
+def raster(model, palette=None, elev=12, azim=-35, height=520, ss=2, bg=(0.13, 0.12, 0.14), upright=False, baked=False):
     pal = dict(PALETTE)
     if palette:
         pal.update(palette)
-    items = model.assembled()
-    roles = np.array([r for r, _ in items])
-    T = np.array([t for _, t in items], float)
+    items = model.assembled(with_crease=True)
+    roles = np.array([r for r, _, _ in items])
+    T = np.array([t for _, t, _ in items], float)
+    creases = np.array([c for _, _, c in items], float)
     if upright:
         T = T[:, :, [2, 1, 0]] * np.array([-1, 1, 1])   # stand weapons on end (blade up)
     T[:, :, 1] *= -1
-    fnu, corner = smooth_normals(T)
+    fnu, corner = smooth_normals(T, creases)
     fnu, corner = -fnu, -corner
     e, a = math.radians(elev), math.radians(azim)
     V = np.array([math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), math.sin(e)])
@@ -115,11 +117,18 @@ def raster(model, palette=None, elev=12, azim=-35, height=520, ss=2, bg=(0.13, 0
     up = np.cross(right, fwd)
     Lp = np.array([LIGHT[0], -LIGHT[1], LIGHT[2]])
     H = (Lp + V) / np.linalg.norm(Lp + V)
-    base = np.array([pal[r] for r in roles])[:, None, :]
+    base = np.repeat(np.array([pal[r] for r in roles])[:, None, :], 3, axis=1)
+    if baked:
+        import bake as _bake
+        shade = np.array(_bake.bake(model))
+        for r in np.unique(roles):
+            sel = roles == r
+            base[sel] = _bake.apply(base[sel], int(r), shade[sel])
     shine = np.array([SHINY.get(r, 0.05) for r in roles])[:, None, None]
+    occl = (shade[..., 0:1] / 255.0) if baked else 1.0
     d = np.clip(corner @ Lp, 0, None)[..., None]
-    rim = ((1 - np.abs(corner @ V)) ** 3 * 0.2)[..., None]
-    spec = 0.6 * shine * np.clip(corner @ H, 0, None)[..., None] ** 50
+    rim = ((1 - np.abs(corner @ V)) ** 3 * 0.2)[..., None] * occl
+    spec = 0.6 * shine * np.clip(corner @ H, 0, None)[..., None] ** 50 * occl
     col = np.clip(base * (0.42 + 0.68 * d) + rim + spec, 0, 1)
     glow = np.isin(roles, [EYE, GEM])
     if glow.any():
@@ -167,13 +176,13 @@ def raster(model, palette=None, elev=12, azim=-35, height=520, ss=2, bg=(0.13, 0
     return im.resize((max(1, W_px // ss), height), Image.LANCZOS)
 
 
-def raster_sheet(models, path, title, palettes=None, views=None, height=420, per_row=6, label_tris=True, upright=()):
+def raster_sheet(models, path, title, palettes=None, views=None, height=420, per_row=6, label_tris=True, upright=(), baked=True):
     from PIL import Image, ImageDraw, ImageFont
     bg = (33, 31, 36)
     shots = []
     for m in models:
         elev, azim = (views or {}).get(m.name, (12, -35))
-        im = raster(m, (palettes or {}).get(m.name), elev, azim, height, upright=m.name in upright)
+        im = raster(m, (palettes or {}).get(m.name), elev, azim, height, upright=m.name in upright, baked=baked)
         shots.append((im, f"{m.name}  ({m.tri_count()} tris)" if label_tris else m.name))
     try:
         ft, fl = ImageFont.truetype("DejaVuSans.ttf", 30), ImageFont.truetype("DejaVuSans.ttf", 17)

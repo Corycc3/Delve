@@ -98,109 +98,6 @@ def build_wearables():
     t.add(ACCENT, zring(9.5, 15, 16, 53.5, 0) + zring(8, 12, 16, 57))
     M.append(m)
 
-    m = Model("Helmet", display_scale=1.6)
-    h = m.piece("Head", HEAD)
-    h.add(METAL, ellipsoid_pts(11.6, 10.4, 13.2, (1, 0, 22), 14, 9, zmin=0.18))
-    h.add(TRIM, zring(11.9, 10.7, 16, 24) + zring(11.9, 10.7, 16, 26.8))
-    h.add(TRIM, box_pts(2, 2.6, 11, (12.6, 0, 20.5), bevel=0.6))                           # nasal guard
-    h.add(TRIM, box_pts(20, 2.4, 3, (0, 0, 35.5), bevel=1))                                 # crest
-    for s in (-1, 1):
-        h.add(METAL, [(x, s * y, z) for x in (-4, 7) for y in (9.8, 11.4) for z in (12.5, 24.5)] + [(3, s * 10.2, 9.5)])
-    h.add(METAL, [(x, y, z) for x in (-11.2, -9.2) for y in (-8, 8) for z in (12, 24)])
-    M.append(m)
-
-    m = Model("PlateArmour", display_scale=1.1)
-    t = m.piece("Torso", TORSO)
-    t.add(METAL, zring(14.6, 18.8, 16, 8) + zring(16.8, 22.4, 16, 30) + zring(13.8, 22.8, 16, 45) + zring(9, 13, 16, 54))
-    t.add(TRIM, limb_pts((16.4, 0, 11), (17.4, 0, 42), 1.2, 1.2, 6, 3))
-    t.add(TRIM, zring(15.2, 19.2, 16, -4) + zring(16, 20, 16, 8.5))
-    t.add(METAL, zring(18.6, 22.6, 16, -18) + zring(16.4, 20.4, 16, -4))
-    t.add(TRIM, zring(8.4, 9, 12, 53) + zring(7.6, 8.2, 12, 59))
-    for side in (-1, 1):
-        a = m.piece("ArmL" if side < 0 else "ArmR", ARM_L if side < 0 else ARM_R)
-        a.add(METAL, ellipsoid_pts(10, 10.4, 8.4, (0, side * 1.5, 2), 12, 7, zmin=-0.25))
-        a.add(TRIM, zring(9.6, 10, 12, -7) + zring(8.8, 9.2, 12, -2))
-        a.add(METAL, limb_pts((0.2, 0, -29), (1, 0, -50), 5.2, 4.5))
-    M.append(m)
-
-    m = Model("ChainArmour", display_scale=1.1)
-    t = m.piece("Torso", TORSO)
-    t.add(METAL, zring(18.4, 22.2, 16, -24) + zring(15, 18.8, 16, 5) + zring(16.4, 22, 16, 32) + zring(13.4, 22.4, 16, 47) + zring(8.8, 12.4, 16, 55))
-    t.add(TRIM, zring(18.8, 22.6, 16, -25) + zring(18.8, 22.6, 16, -21))
-    t.add(GRIP, zring(15.8, 19.6, 16, 4) + zring(15.8, 19.6, 16, 9.5))
-    t.add(TRIM, zring(8.6, 9.2, 12, 54) + zring(7.8, 8.4, 12, 59))
-    for side in (-1, 1):
-        a = m.piece("ArmL" if side < 0 else "ArmR", ARM_L if side < 0 else ARM_R)
-        a.add(METAL, ellipsoid_pts(7.2, 7.2, 7.2, (0, 0, 0), 10, 5))
-        a.add(METAL, limb_pts((0, 0, 1), (0, 0, -30), 6.4, 5.6))
-    M.append(m)
-
-    m = Model("PlateLegs", display_scale=1.1)
-    for side in (-1, 1):
-        l = m.piece("LegL" if side < 0 else "LegR", LEG_L if side < 0 else LEG_R)
-        l.add(METAL, limb_pts((0, 0, -2), (0.6, 0, -36), 8.9, 6.9))
-        l.add(TRIM, ellipsoid_pts(5, 6, 5, (5.8, 0, -38), 10, 5))
-        l.add(METAL, limb_pts((0, 0, -43), (0, 0, -70), 6.8, 6.3))
-    M.append(m)
-
-    m = Model("Boots", display_scale=1.4)
-    for side in (-1, 1):
-        l = m.piece("LegL" if side < 0 else "LegR", LEG_L if side < 0 else LEG_R)
-        l.add(METAL, limb_pts((0, 0, -85), (0, 0, -50), 6.4, 6.2) + box_pts(26, 13, 8.4, (6.5, 0, -86.6), bevel=3))
-        l.add(TRIM, zring(7, 7, 12, -52) + zring(7, 7, 12, -47.5))
-        l.add(TRIM, box_pts(27, 13.6, 1.8, (6.5, 0, -90.6), bevel=0.6))
-    M.append(m)
-
-    m = Model("Gloves", display_scale=1.8)
-    for side in (-1, 1):
-        a = m.piece("ArmL" if side < 0 else "ArmR", ARM_L if side < 0 else ARM_R)
-        a.add(TRIM, rod_pts((0.8, 0, -44), (1.4, 0, -53), 4.6, 5.8, 10))
-        a.add(METAL, ellipsoid_pts(4.6, 3.8, 6, (1.6, 0, -58), 10, 5))
-        a.add(TRIM, box_pts(2.2, 7.2, 2, (5.8, 0, -57.5), bevel=0.6))
-    M.append(m)
-
-    m = Model("Ring", display_scale=1.0)
-    r = m.piece("Main")
-    for i in range(16):
-        a0, a1 = 2 * math.pi * i / 16, 2 * math.pi * (i + 1) / 16
-        r.add(METAL, [(x, (7 + d) * math.cos(a), (7 + d) * math.sin(a)) for x in (-1.6, 1.6) for d in (-1.3, 1.3) for a in (a0, a1)])
-    r.add(METAL, [(x, y, 7.6) for x in (-2.2, 2.2) for y in (-2.2, 2.2)] + [(0, 0, 9.4)])
-    r.add(GEM, ellipsoid_pts(2.6, 2.6, 2.6, (0, 0, 10.5), 8, 4))
-    M.append(m)
-
-    m = Model("Necklace", display_scale=1.4)
-    t = m.piece("Torso", TORSO)
-    pts = []
-    for i in range(20):
-        a = 2 * math.pi * i / 20
-        front = max(0.0, math.cos(a))
-        pts.append((10 * math.cos(a), 12 * math.sin(a), 53 - 9 * front ** 2))
-    for i in range(20):
-        t.add(METAL, rod_pts(pts[i], pts[(i + 1) % 20], 0.8, 0.8, 4))
-    t.add(METAL, [(14, -2.6, 45), (14, 2.6, 45), (14.4, 0, 47.5), (14.4, 0, 39), (15.5, 0, 43), (13, 0, 43)])
-    t.add(GEM, ellipsoid_pts(1.6, 2.2, 3, (15.4, 0, 43), 6, 3))
-    M.append(m)
-
-    m = Model("Bracelet", display_scale=2.2)
-    a = m.piece("ArmL", ARM_L)
-    for i in range(16):
-        a0, a1 = 2 * math.pi * i / 16, 2 * math.pi * (i + 1) / 16
-        a.add(METAL, [(0.9 + (4.7 + d) * math.cos(t_), (4.7 + d) * math.sin(t_), z) for z in (-46.8, -49.2) for d in (-0.9, 0.9) for t_ in (a0, a1)])
-    a.add(GEM, ellipsoid_pts(1.6, 1.6, 1.8, (6.4, 0, -48), 6, 3))
-    M.append(m)
-
-    m = Model("Backpack", display_scale=1.3)
-    t = m.piece("Torso", TORSO)
-    t.add(METAL, box_pts(18, 30, 34, (-23, 0, 30), bevel=4))
-    t.add(TRIM, box_pts(19.5, 31, 9, (-22.5, 0, 43.5), bevel=2.5))
-    t.add(TRIM, box_pts(5, 18, 13, (-33.5, 0, 23), bevel=2))
-    t.add(GRIP, box_pts(2, 4, 3, (-33.8, 0, 37), bevel=0.5))
-    t.add(WOOD, limb_pts((-22, -18, 52), (-22, 18, 52), 6.2, 6.2))
-    for s in (-1, 1):
-        t.add(GRIP, limb_pts((-13, s * 10, 50), (9, s * 10, 54), 1.2, 1.2, 6, 3))
-        t.add(GRIP, limb_pts((9, s * 10, 54), (15.6, s * 10, 18), 1.2, 1.2, 6, 3))
-    M.append(m)
-
     # Townsfolk extras.
     m = Model("TownHat", category="body")
     h = m.piece("Head", HEAD)
@@ -213,4 +110,10 @@ def build_wearables():
     t = m.piece("Torso", TORSO)
     t.add(GRIP, [(x, y, z) for x in (15.4, 17.6) for y in (-12, 12) for z in (-20, 30)] + [(x, y, 44) for x in (14.2, 16) for y in (-8, 8)])
     M.append(m)
-    return M
+    # Armour, jewellery and the backpack come from the finer kit (armour.py); the townsfolk's clothes stay here.
+    from armour import build_armour
+    A = build_armour()
+    order = ["Cloak", "Helmet", "PlateArmour", "ChainArmour", "PlateLegs", "Boots", "Gloves", "Ring", "Necklace", "Bracelet", "Backpack", "TownHat", "Apron"]
+    W = {w.name: w for w in M}
+    W.update(A)
+    return [W[n] for n in order]
