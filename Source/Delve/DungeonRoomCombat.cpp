@@ -882,6 +882,19 @@ void ADungeonRoom::BossExitSpots(FVector (&OutStairs)[DelveStairs::NumRoutes], F
 		}
 		return true;
 	};
+	// A stairwell (its parapet and a little more) fits where every corner is well inside the walls.
+	auto StairsFit = [this](const FVector2D& At, const FVector2D& Dir)
+	{
+		DelveStairs::FHole Hole;
+		Hole.Centre = At;
+		Hole.Yaw = FMath::RadiansToDegrees(FMath::Atan2(-Dir.Y, -Dir.X));
+		if (!Nav.CanStand(At, 200.f)) return false;
+		for (const FVector2D& C : Hole.Corners(45.f))
+		{
+			if (!Nav.CanStand(C, 60.f)) return false;
+		}
+		return true;
+	};
 	const float HalfGap = DelveStairs::Spacing * 0.5f;
 	TArray<TPair<float, FVector2D>> Lines;   // (room, direction), the roomiest first
 	for (int32 a = 0; a < 16; ++a)
@@ -892,7 +905,7 @@ void ADungeonRoom::BossExitSpots(FVector (&OutStairs)[DelveStairs::NumRoutes], F
 		for (float R = 200.f; R <= 1200.f; R += 100.f)
 		{
 			const FVector2D A = D * R + Side * HalfGap, B = D * R - Side * HalfGap;
-			if (!Nav.CanStand(A, 260.f) || !Nav.CanStand(B, 260.f) || !Nav.CanStand(-D * R, 200.f) || !ClearOfDoors(A) || !ClearOfDoors(B)) break;
+			if (!StairsFit(A, D) || !StairsFit(B, D) || !Nav.CanStand(-D * R, 200.f) || !ClearOfDoors(A) || !ClearOfDoors(B)) break;
 			Room = R;
 		}
 		Lines.Add(TPair<float, FVector2D>(Room, D));

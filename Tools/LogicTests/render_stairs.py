@@ -87,7 +87,7 @@ for sc in D:
 
 # Close up on the first scene's left stairway.
 sc = D[0]; st = sc["stairs"][0]; room = scene(sc)
-eye = place(st, 430, 120, 300); tgt = place(st, -60, 0, -80)
+eye = place(st, 420, 60, 260); tgt = place(st, -250, 0, -250)
 im = render(room, eye, tgt, W, H, fov=55, exposure=1.6, falloff=1400, near=300)
 ImageDraw.Draw(im).text((10, 8), "Close up: " + st["name"] + " (lantern in the boss's colour)", fill=(240, 225, 190), font=FONT)
 views.append(im)

@@ -2528,8 +2528,8 @@ static void TestStairsChoice()
 		bool bInside = Marker.Parts.Num() > 10 && Marker.Lights.Num() == 1;
 		for (const DelveProps::FPart& P : Marker.Parts)
 		{
-			bInside &= FMath::Abs(P.Location.X) + P.Size.X * 0.5f <= 245.f && FMath::Abs(P.Location.Y) + P.Size.Y * 0.5f <= 205.f && P.Location.Z - P.Size.Z * 0.5f >= -0.01f && P.Location.Z + P.Size.Z * 0.5f <= 365.f;
-			bInside &= P.Location.X <= -100.f;   // all of it at the back, clear of the steps you walk down
+			bInside &= FMath::Abs(P.Location.X) + P.Size.X * 0.5f <= DelveStairs::HoleHalf.X + 55.0 && FMath::Abs(P.Location.Y) + P.Size.Y * 0.5f <= 205.f && P.Location.Z - P.Size.Z * 0.5f >= -0.01f && P.Location.Z + P.Size.Z * 0.5f <= 365.f;
+			bInside &= P.Location.X <= -DelveStairs::HoleHalf.X + 90.0;   // all of it at the back, clear of the steps you walk down
 		}
 		CHECK(bInside, "stairway marker %d stays on the stairwell's back wall", Id);
 	}
@@ -2558,7 +2558,7 @@ static void TestStairsChoice()
 		const double HoleArea = 4.0 * DelveStairs::HoleHalf.X * DelveStairs::HoleHalf.Y;
 		CHECK(FMath::Abs(Area - (4e6 - 2.0 * HoleArea)) < 1.0, "the floor less two holes: %.0f cm2 (expected %.0f)", Area, 4e6 - 2.0 * HoleArea);
 		CHECK(bOutside, "no floor left over a hole");
-		CHECK(H1.Contains(H1.ToRoom(FVector2D(189, 139))) && !H1.Contains(H1.ToRoom(FVector2D(191, 0))) && !H1.Contains(H1.ToRoom(FVector2D(0, 141))), "a hole is its stairwell's size, turned with it");
+		CHECK(H1.Contains(H1.ToRoom(DelveStairs::HoleHalf - FVector2D(1, 1))) && !H1.Contains(H1.ToRoom(FVector2D(DelveStairs::HoleHalf.X + 1, 0))) && !H1.Contains(H1.ToRoom(FVector2D(0, DelveStairs::HoleHalf.Y + 1))), "a hole is its stairwell's size, turned with it");
 		// The stairwell goes down: steps below the floor from the lip, each lower than the last; the shaft is lined.
 		const DelveProps::FProp Well = DelveStairs::Stairwell({ 3, 88 });
 		float LastTop = 0.f;
@@ -2575,12 +2575,31 @@ static void TestStairsChoice()
 				++Steps;
 			}
 		}
-		CHECK(Steps == DelveStairs::NumSteps && bDown && LastTop < -200.f, "%d steps going down from the lip to %.0f cm below the floor", Steps, LastTop);
+		CHECK(Steps == DelveStairs::NumSteps && bDown && FMath::IsNearlyEqual(LastTop, DelveStairs::BottomZ, 0.5f) && LastTop <= -340.f, "%d steps going down from the lip to %.0f cm below the floor", Steps, LastTop);
+		// At the foot: a landing, and a doorway in the far wall with a passage beyond it into the dark.
+		int32 Landing = 0, Beyond = 0, Wall = 0;
+		bool bOpening = true;
+		const float DoorTop = DelveStairs::BottomZ + DelveStairs::DoorHeight;
+		for (const DelveProps::FPart& P : Well.Parts)
+		{
+			const float Top = P.Location.Z + P.Size.Z * 0.5f, Bottom = P.Location.Z - P.Size.Z * 0.5f;
+			const float Back = P.Location.X - P.Size.X * 0.5f, Front = P.Location.X + P.Size.X * 0.5f;
+			Landing += FMath::IsNearlyEqual(Top, DelveStairs::BottomZ, 0.5f) && Back <= -DelveStairs::HoleHalf.X + 0.5f && P.Size.Y >= DelveStairs::HoleHalf.Y * 2.0 - 1.0 ? 1 : 0;
+			Beyond += Front <= -DelveStairs::HoleHalf.X - 20.f + 0.5f && Back < -DelveStairs::HoleHalf.X - 100.f ? 1 : 0;
+			// Nothing in the far wall's plane fills the doorway itself.
+			if (FMath::Abs(P.Location.X - (-DelveStairs::HoleHalf.X - 10.0)) < 1.0)
+			{
+				++Wall;
+				const bool bAcross = FMath::Abs(P.Location.Y) - P.Size.Y * 0.5f < DelveStairs::DoorWidth * 0.5f - 1.f;
+				bOpening &= !(bAcross && Bottom < DoorTop - 1.f && Top > DelveStairs::BottomZ + 1.f);
+			}
+		}
+		CHECK(Landing == 1 && Beyond >= 4 && Wall >= 3 && bOpening, "a landing (%d), a far wall (%d pieces) with an open doorway, and a passage beyond it (%d)", Landing, Wall, Beyond);
 		CHECK(Below >= Steps + 10, "the steps and the lined shaft are all below the floor (%d parts)", Below);
 	}
 	// Boss rooms: two holes, clear of the walls, the doorways and each other, nothing lying over them, and lids on
 	// them until the boss falls.
-	for (int32 Seed = 0; Seed < 12; ++Seed)
+	for (int32 Seed = 0; Seed < 30; ++Seed)
 	{
 		BuildFloorLayout(5 + Seed, 9100 + Seed * 13);
 		const TArray<FDungeonNode>& N = GGen->Nodes;
@@ -2601,6 +2620,15 @@ static void TestStairsChoice()
 				for (const FRoomWallGap& Gap : Room->Gaps) bClear &= FDelveNav::PointSegmentDistance(H.Centre, Gap.A, Gap.B) >= 470.f;
 			}
 			for (const FVector2D& C : Holes[0].Corners(45.f)) bClear &= !Holes[1].Contains(C, 45.f);
+			if (!bClear && getenv("DELVE_DEBUG"))
+			{
+				for (const DelveStairs::FHole& H : Holes)
+				{
+					int32 In = 0; for (const FVector2D& C : H.Corners(45.f)) In += FDelveNav::PointInPolygon(C, Inside) ? 1 : 0;
+					double Door = 1e9; for (const FRoomWallGap& Gap : Room->Gaps) Door = FMath::Min(Door, (double)FDelveNav::PointSegmentDistance(H.Centre, Gap.A, Gap.B));
+					std::printf("      hole at %.0f,%.0f yaw %.0f: %d/4 corners inside, nearest door %.0f; room area %.0f m2\n", H.Centre.X, H.Centre.Y, H.Yaw, In, Door, FFloorPlan::Analyse(Room->Outline, TArray<bool>()).Area / 1e4);
+				}
+			}
 			CHECK(bClear, "boss room %d: the stairwells stand inside the walls, clear of every doorway and of each other", Seed);
 			int32 Over = 0;
 			for (int32 c = 0; c < Room->Slabs.Num(); ++c)

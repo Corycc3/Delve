@@ -33,11 +33,16 @@ namespace DelveStairs
 
 	// ---- Down into the floor ----------------------------------------------------------------------
 	/** The hole a stairwell goes down through (half its length along the stairs, half its width). */
-	inline const FVector2D HoleHalf(190.0, 140.0);
-	constexpr int32 NumSteps = 9;
-	constexpr float StepRise = 28.f;
-	constexpr float StepTread = 38.f;
-	constexpr float ShaftDepth = 420.f;
+	inline const FVector2D HoleHalf(260.0, 140.0);
+	constexpr int32 NumSteps = 12;
+	constexpr float StepRise = 30.f;
+	constexpr float StepTread = 36.f;
+	constexpr float ShaftDepth = 520.f;
+	/** The doorway at the foot of the stairs, in the far wall of the shaft (width and height). */
+	constexpr float DoorWidth = 130.f;
+	constexpr float DoorHeight = 230.f;
+	/** The floor of the landing at the foot of the stairs (below the room's floor). */
+	constexpr float BottomZ = -StepRise * NumSteps;
 
 	/** Where a hole is cut in a room's floor (room-relative centre, and the stairwell's yaw). */
 	struct FHole

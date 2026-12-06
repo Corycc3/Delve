@@ -161,9 +161,14 @@ namespace DelveStairs
 		}
 	}
 
+	static float MarkerShift()
+	{
+		return static_cast<float>(HoleHalf.X) - 190.f;
+	}
+
 	FVector LanternPoint()
 	{
-		return FVector(-140.f, 0.f, 250.f);
+		return FVector(-140.f - MarkerShift(), 0.f, 250.f);
 	}
 
 	DelveProps::FProp Stairwell(const FRoute& Route)
@@ -179,7 +184,7 @@ namespace DelveStairs
 		const ESurface StepSurface = Next ? Next->FloorSurface : ESurface::Stone;
 
 		DelveProps::FProp P;
-		P.HalfDepth = 230.f;
+		P.HalfDepth = static_cast<float>(HoleHalf.X) + 40.f;
 		P.HalfWidth = 200.f;
 		auto Add = [&P](const FVector& At, const FVector& Size, const FLinearColor& Color, ESurface Surface, bool bSolid)
 		{
@@ -192,8 +197,9 @@ namespace DelveStairs
 			Part.bSolid = bSolid;
 		};
 		// Down into the floor: the boss room leaves a hole (HoleHalf) where the stairwell stands. Steps go down
-		// from the lip at the open end (+X, towards the hoard) to the far end, each darker than the last,
-		// between lined walls that fade to black; the bottom of the shaft is lost in the dark.
+		// from the lip at the open end (+X, towards the hoard), each darker than the last, between lined walls
+		// that fade to black, to a landing and an arched doorway in the far wall, glowing faintly with the
+		// next floor's torchlight.
 		const float HX = HoleHalf.X;
 		const float HY = HoleHalf.Y;
 		auto Dark = [](const FLinearColor& C, float Depth01) { return C * FMath::Lerp(0.85f, 0.03f, FMath::Sqrt(FMath::Clamp(Depth01, 0.f, 1.f))); };
@@ -203,18 +209,41 @@ namespace DelveStairs
 			const float X = HX - StepTread * (i + 0.5f);
 			Add(FVector(X, 0.f, (Top - ShaftDepth) * 0.5f), FVector(StepTread, HY * 2.f, Top + ShaftDepth), Dark(StepStone, (i + 0.5f) / NumSteps), StepSurface, false);
 		}
-		const float Landing = HX - StepTread * NumSteps;   // past the last step: a drop into darkness
-		Add(FVector((Landing - HX) * 0.5f, 0.f, -ShaftDepth + 2.f), FVector(Landing + HX, HY * 2.f, 4.f), FLinearColor(0.004f, 0.004f, 0.006f), ESurface::Plain, false);
+		// The landing at the foot of the stairs.
+		const float Landing = HX - StepTread * NumSteps;
+		Add(FVector((Landing - HX) * 0.5f, 0.f, (BottomZ - ShaftDepth) * 0.5f), FVector(Landing + HX, HY * 2.f, BottomZ + ShaftDepth), Dark(StepStone, 1.f), StepSurface, false);
 		const int32 Bands = 4;   // the shaft's lining, in bands that darken with depth
+		const float BandH = -BottomZ / Bands;
 		for (int32 b = 0; b < Bands; ++b)
 		{
-			const float BandH = ShaftDepth / Bands;
 			const float Z = -BandH * (b + 0.5f);
 			const FLinearColor Lining = Dark(WallStone * 0.7f, (b + 0.5f) / Bands);
 			Add(FVector(0.f, HY + 10.f, Z), FVector(HX * 2.f, 20.f, BandH), Lining, WallSurface, false);
 			Add(FVector(0.f, -HY - 10.f, Z), FVector(HX * 2.f, 20.f, BandH), Lining, WallSurface, false);
-			Add(FVector(-HX - 10.f, 0.f, Z), FVector(20.f, HY * 2.f + 40.f, BandH), Lining, WallSurface, false);
 		}
+		// The far wall: solid above the doorway, and either side of it down to the landing.
+		const float DoorTop = BottomZ + DoorHeight;
+		const float BackX = -HX - 10.f;
+		const FLinearColor Far = Dark(WallStone * 0.7f, 0.5f);
+		Add(FVector(BackX, 0.f, DoorTop * 0.5f), FVector(20.f, HY * 2.f + 40.f, -DoorTop), Far, WallSurface, false);
+		const float JambW = HY + 20.f - DoorWidth * 0.5f;
+		for (const float Side : { -1.f, 1.f })
+		{
+			Add(FVector(BackX, Side * (DoorWidth * 0.5f + JambW * 0.5f), (BottomZ + DoorTop) * 0.5f), FVector(20.f, JambW, DoorHeight), Dark(WallStone * 0.7f, 0.85f), WallSurface, false);
+			// The doorway's dressed frame: a jamb post either side.
+			Add(FVector(BackX + 14.f, Side * (DoorWidth * 0.5f + 12.f), (BottomZ + DoorTop) * 0.5f), FVector(12.f, 24.f, DoorHeight), Dark(WallStone * 1.1f, 0.6f), WallSurface, false);
+		}
+		Add(FVector(BackX + 14.f, 0.f, DoorTop + 14.f), FVector(14.f, DoorWidth + 70.f, 28.f), Dark(WallStone * 1.1f, 0.55f), WallSurface, false);    // lintel
+		Add(FVector(BackX + 18.f, 0.f, DoorTop + 18.f), FVector(10.f, 34.f, 40.f), Dark(WallStone * 1.25f, 0.5f), WallSurface, false);             // keystone
+		// Beyond the doorway: a short passage into the dark, and the next floor's torchlight somewhere along it.
+		const FLinearColor Void(0.003f, 0.003f, 0.004f);
+		Add(FVector(BackX - 70.f, 0.f, BottomZ - 2.f), FVector(120.f, DoorWidth + 20.f, 4.f), Dark(StepStone, 1.f), StepSurface, false);
+		Add(FVector(BackX - 130.f, 0.f, (BottomZ + DoorTop) * 0.5f), FVector(10.f, DoorWidth + 20.f, DoorHeight), Void, ESurface::Plain, false);
+		for (const float Side : { -1.f, 1.f })
+		{
+			Add(FVector(BackX - 70.f, Side * (DoorWidth * 0.5f + 10.f), (BottomZ + DoorTop) * 0.5f), FVector(120.f, 10.f, DoorHeight), Void, ESurface::Plain, false);
+		}
+		Add(FVector(BackX - 70.f, 0.f, DoorTop + 5.f), FVector(120.f, DoorWidth + 20.f, 10.f), Void, ESurface::Plain, false);
 		// A low parapet round three sides on the floor, the open end towards the hoard.
 		Add(FVector(0.f, HY + 20.f, 45.f), FVector(HX * 2.f + 40.f, 40.f, 90.f), WallStone, WallSurface, true);
 		Add(FVector(0.f, -HY - 20.f, 45.f), FVector(HX * 2.f + 40.f, 40.f, 90.f), WallStone, WallSurface, true);
@@ -229,6 +258,11 @@ namespace DelveStairs
 		Well.Color = Next ? Next->Torch : FLinearColor(0.5f, 0.7f, 1.f);
 		Well.Candelas = 250.f;
 		Well.Radius = 900.f;
+		DelveProps::FPropLight& Beyond = P.Lights.AddDefaulted_GetRef();
+		Beyond.Location = FVector(-HX - 80.f, 0.f, BottomZ + 120.f);
+		Beyond.Color = Well.Color;
+		Beyond.Candelas = 60.f;
+		Beyond.Radius = 450.f;
 		if (Next)
 		{
 			const DelveProps::FProp Arch = Marker(Route);
@@ -249,7 +283,7 @@ namespace DelveStairs
 		const FLinearColor Omen = OmenColor(Route.BossId);
 
 		DelveProps::FProp P;
-		P.HalfDepth = 230.f;
+		P.HalfDepth = static_cast<float>(HoleHalf.X) + 40.f;
 		P.HalfWidth = 200.f;
 		auto Add = [&P](EShape Shape, const FVector& At, const FVector& Size, const FLinearColor& Color, ESurface Surface, const FRotator& Rot = FRotator::ZeroRotator)
 		{
@@ -280,7 +314,7 @@ namespace DelveStairs
 			Add(EShape::Cube, FVector(-174.f, Side * 45.f, 128.f), FVector(4.f, 36.f, 16.f), Cloth, ESurface::Cloth, FRotator(0.f, 0.f, Side * 35.f));   // swallowtail
 		}
 		// The lantern hangs in front of the banner's middle.
-		const FVector L = LanternPoint();
+		const FVector L = LanternPoint() + FVector(MarkerShift(), 0.f, 0.f);   // (unshifted here: the whole marker moves back below)
 		Add(EShape::Cylinder, FVector(L.X, 0.f, 297.f), FVector(3.f, 3.f, 42.f), Iron, ESurface::Metal);                      // chain
 		Add(EShape::Cube, FVector(L.X, 0.f, L.Z + 26.f), FVector(38.f, 38.f, 6.f), Iron, ESurface::Metal);                     // cap
 		Add(EShape::Cube, FVector(L.X, 0.f, L.Z - 26.f), FVector(38.f, 38.f, 6.f), Iron, ESurface::Metal);                     // base
@@ -298,6 +332,9 @@ namespace DelveStairs
 		Glow.Color = Omen;
 		Glow.Candelas = 160.f;
 		Glow.Radius = 700.f;
+		// (Laid out for a 190 cm half-length; moved back to stand on the far end of the longer stairwell.)
+		for (DelveProps::FPart& Part : P.Parts) Part.Location.X -= MarkerShift();
+		for (DelveProps::FPropLight& Light : P.Lights) Light.Location.X -= MarkerShift();
 		return P;
 	}
 }
