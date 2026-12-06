@@ -756,10 +756,205 @@ def prism_warden():
     return m
 
 
+def arc_sentry():
+    """Engine Halls: a cast-bronze guardian beast, like a temple hound come to life. A twisted iron rod
+    rises from its back with a storm stone caged at the top; two sentries in a room share a crackling
+    arc between their stones."""
+    m = Model("ArcSentry", 45, 70, category="enemy")
+    b = m.piece("Body", (0, 0, -22))
+    b.add(BODY, ellipsoid_pts(24, 20, 19, (12, 0, 6), 10, 6))                      # deep cast chest
+    b.add(BODY, limb_pts((10, 0, 6), (-18, 0, 4), 16, 14, 10))
+    b.add(BODY, ellipsoid_pts(17, 17, 16, (-20, 0, 4), 10, 5))                     # haunches
+    for x, r in ((16, 20.2), (-4, 16.4), (-20, 17.6)):                            # iron bands where the casting was joined
+        b.add(TRIM, [(x + dx, r * math.cos(t), 5 + r * math.sin(t)) for dx in (-1.4, 1.4) for t in [2 * math.pi * k / 14 for k in range(14)] if math.sin(t) > -0.55])
+    for i in range(4):                                                            # rune plates down the flank, lit when charged
+        for s in (1, -1):
+            b.add(ACCENT, box_pts(4, 1.2, 5, (12 - i * 9, s * (18.6 - abs(i - 1.5) * 0.9), 7), bevel=0.4))
+    # The storm rod: twisted iron rising from the shoulders, a caged storm stone at its tip.
+    for k in range(3):
+        a0 = k * 2 * math.pi / 3
+        prev = None
+        for j in range(7):
+            t = a0 + j * 0.9
+            p = (2 + 2.2 * math.cos(t), 2.2 * math.sin(t), 20 + j * 5)
+            if prev:
+                b.add(TRIM, limb_pts(prev, p, 1.6, 1.6, 6, 2))
+            prev = p
+    b.add(TRIM, zring(7, 7, 10, 52) + zring(7, 7, 10, 53.5))                       # the cage's collar
+    for k in range(4):
+        a0 = k * math.pi / 2
+        b.add(TRIM, limb_pts((2 + 6.5 * math.cos(a0), 6.5 * math.sin(a0), 53), (2 + 1.2 * math.cos(a0), 1.2 * math.sin(a0), 70), 1.0, 0.8, 5, 2))
+    b.add(EYE, crystal_pts((2, 0, 54), (2, 0, 68), 5, 6, 0.35, 0.4))              # the storm stone
+    b.add(EYE, crystal_pts((2, 0, 56), (2, 0, 51), 5, 6, 0.8, 0.4))
+    h = m.piece("Head", (34, 0, -10))
+    h.add(BODY, ellipsoid_pts(12, 12, 11, (3, 0, 3), 8, 5))
+    h.add(BODY, [(6, y, z) for y in (-8, 8) for z in (-2, 8)] + [(22, y, z) for y in (-5, 5) for z in (-1, 5)])          # blunt muzzle
+    h.add(BODY, [(5, y, -6) for y in (-7, 7)] + [(20, y, -4.5) for y in (-4.5, 4.5)] + [(5, y, -2) for y in (-7, 7)])   # jaw
+    h.add(DARK, [(8, y, -2.4) for y in (-6.5, 6.5)] + [(21, y, -1.6) for y in (-4, 4)] + [(8, 0, -1.8)])
+    eyes(h, 13.5, 5, 6, 1.6, EYE, socket=DARK)
+    for i, (y, z, ln) in enumerate([(0, 11, 12), (6, 9, 11), (-6, 9, 11), (9, 4, 10), (-9, 4, 10)]):                   # a cast mane of flat locks
+        h.add(BODY, cone_pts((-2, y * 0.8, z), (-2 - ln, y * 1.4, z + 3), 3.4, 5))
+    for s in (1, -1):
+        h.add(TRIM, ellipsoid_pts(1.8, 1.8, 1.8, (20, s * 5.5, -1), 6, 3))         # iron studs at the jaw hinge
+    for name, x, y in (("Leg0", 20, -13), ("Leg1", 20, 13), ("Leg2", -22, -13), ("Leg3", -22, 13)):
+        s = 1 if y > 0 else -1
+        l = m.piece(name, (x, y, -28))
+        front = x > 0
+        knee = (2 if front else 7, s * 2, -18)
+        foot = (4 if front else -1, s * 2, -36)
+        l.add(BODY, limb_pts((0, 0, 6), knee, 10, 7.5, 8))
+        l.add(BODY, limb_pts(knee, foot, 7.5, 6.5, 8))
+        cuff = (knee[0] * 0.4 + foot[0] * 0.6, s * 2, knee[2] * 0.4 + foot[2] * 0.6)
+        l.add(TRIM, [(cuff[0] + 7.2 * math.cos(t), cuff[1] + 7.2 * math.sin(t), cuff[2] + dz) for dz in (-1.5, 1.5) for t in [2 * math.pi * k / 10 for k in range(10)]])   # iron cuff
+        l.add(BODY, ellipsoid_pts(8.5, 7, 4, (foot[0] + 4, s * 2, foot[2] - 2), 8, 3))   # broad paw
+        for k in (-1, 0, 1):
+            l.add(DARK, cone_pts((foot[0] + 10, s * 2 + k * 3.2, foot[2] - 3), (foot[0] + 14, s * 2 + k * 3.8, foot[2] - 4.5), 1.1, 4))
+    tl = m.piece("Tail", (-36, 0, -16))
+    prev = (0, 0, 0)
+    for i in range(1, 6):
+        pt = (-7 * i, 0, 4 * math.sin(i * 0.7) + i * 1.5)
+        tl.add(BODY, limb_pts(prev, pt, 4 - i * 0.5, 4 - (i + 1) * 0.5, 6))
+        prev = pt
+    tl.add(TRIM, cone_pts(prev, (prev[0] - 6, 0, prev[2] + 2), 2.2, 4))
+    return m
+
+
+def gloam_stalker():
+    """The Gloam: a lanky, lightless hunter. Out of the light only its pale skull face can be seen, so the
+    skull and eyes sit on the Head piece and the rest of the body on the others."""
+    m = Model("GloamStalker", 40, 85, category="enemy")
+    b = m.piece("Body", (0, 0, 6))
+    b.add(BODY, ellipsoid_pts(20, 13, 14, (12, 0, 8), 10, 6))                      # narrow, deep chest
+    b.add(BODY, limb_pts((10, 0, 6), (-24, 0, 2), 11, 8, 8))
+    b.add(BODY, ellipsoid_pts(13, 12, 11, (-26, 0, 2), 8, 5))
+    for i in range(6):                                                            # ragged shadow fur along the spine
+        x = 20 - i * 8
+        b.add(DARK, cone_pts((x, 0, 16 - i * 0.8), (x - 9, 0, 27 - i * 1.2), 3.2, 4))
+    h = m.piece("Head", (30, 0, 18))
+    h.add(BONE, ellipsoid_pts(9, 8, 8, (3, 0, 2), 8, 5))                          # pale skull face
+    h.add(BONE, [(6, y, z) for y in (-6, 6) for z in (-3, 6)] + [(22, y, z) for y in (-2.5, 2.5) for z in (-1, 3)])
+    h.add(BONE, [(4, y, -6) for y in (-5, 5)] + [(19, y, -4.5) for y in (-2, 2)] + [(4, y, -2) for y in (-5, 5)])
+    eyes(h, 12, 4.6, 4, 1.7, EYE, socket=DARK)
+    for i in range(3):
+        for s in (1, -1):
+            h.add(BONE, cone_pts((17 - i * 3, s * 2.2, -2), (17.4 - i * 3, s * 2.2, -6.5), 0.8, 4))
+    for name, x, y in (("Leg0", 22, -10), ("Leg1", 22, 10), ("Leg2", -28, -10), ("Leg3", -28, 10)):
+        s = 1 if y > 0 else -1
+        l = m.piece(name, (x, y, 0))
+        front = x > 0
+        mid = (4 if front else 12, s * 4, -40)
+        foot = (10 if front else -2, s * 5, -90)
+        l.add(BODY, limb_pts((0, 0, 0), mid, 6, 3.8, 8))
+        l.add(BODY, limb_pts(mid, foot, 3.8, 2.6, 8))
+        for k in (-1, 0, 1):
+            l.add(DARK, cone_pts((foot[0] + 1, foot[1] + k * 2, foot[2] + 1), (foot[0] + 11, foot[1] + k * 3, foot[2]), 0.9, 4))
+    tl = m.piece("Tail", (-36, 0, 4))
+    prev = (0, 0, 0)
+    for i in range(1, 7):
+        pt = (-9 * i, 2 * math.sin(i), 3 * math.sin(i * 0.6) - i * 2)
+        tl.add(BODY, limb_pts(prev, pt, 4.5 - i * 0.55, 4.5 - (i + 1) * 0.55, 6))
+        prev = pt
+    return m
+
+
+def stonewatch():
+    """Petrified Court: a crouched gargoyle statue on clawed feet, wings folded, horned and beaked. Not a
+    person: a carved beast that only moves when no one is looking at it."""
+    m = Model("Stonewatch", 55, 100, category="enemy")
+    b = m.piece("Body", (0, 0, -20))
+    b.add(BODY, ellipsoid_pts(22, 26, 30, (4, 0, 22), 10, 6))                      # hunched chest
+    b.add(BODY, ellipsoid_pts(20, 22, 16, (-6, 0, -4), 10, 5))
+    b.add(BODY, ellipsoid_pts(16, 34, 12, (-4, 0, 46), 10, 5))                     # heavy shoulders
+    b.add(TRIM, [(x, y, z) for x in (22, 26) for y in (-12, 12) for z in (6, 34)])  # carved breast plate
+    for s in (1, -1):                                                             # half-folded bat wings, wider than its shoulders
+        b.add(BODY, [(-14, s * 22, 52), (-20, s * 26, 54), (-26, s * 48, 98), (-22, s * 54, 92), (-30, s * 58, 40),
+                     (-26, s * 30, 8), (-32, s * 44, 18)])
+        b.add(TRIM, limb_pts((-16, s * 24, 54), (-24, s * 52, 96), 3, 1.8, 6, 3))
+        for k in range(3):                                                        # finger bones fanning down
+            b.add(TRIM, limb_pts((-24, s * 51, 94), (-31, s * (58 - k * 8), 44 - k * 14), 1.6, 1.0, 5, 3))
+    h = m.piece("Head", (30, 0, 28))
+    h.add(BODY, ellipsoid_pts(12, 12, 11, (2, 0, 4), 8, 5))
+    h.add(BODY, [(8, y, z) for y in (-8, 8) for z in (0, 10)] + [(23, 0, 1), (19, 0, -7)] + [(12, y, -6) for y in (-5, 5)])  # beak
+    h.add(DARK, [(12, y, -1) for y in (-5, 5)] + [(20, 0, -2), (12, 0, -3)])
+    eyes(h, 12, 5, 7, 1.7, EYE, socket=DARK)
+    for s in (1, -1):
+        h.add(TRIM, cone_pts((2, s * 7, 12), (-14, s * 14, 26), 3.2, 5))           # swept-back horns
+        h.add(BODY, rock_pts((9, s * 7, 11), 3.2, 8, 300 + s, (1.4, 1, 0.6)))      # brow
+    for side in (-1, 1):
+        a = m.piece("ArmL" if side < 0 else "ArmR", (6, side * 34, 22))
+        a.add(BODY, ellipsoid_pts(11, 11, 11, (0, 0, 0), 8, 4))
+        a.add(BODY, limb_pts((0, 0, 0), (12, side * 4, -34), 9, 7, 6))
+        a.add(BODY, limb_pts((12, side * 4, -34), (20, side * 2, -62), 7, 6.5, 6))
+        for k in (-1, 0, 1):
+            a.add(BONE, cone_pts((22, side * 2 + k * 3, -64), (28, side * 2 + k * 4, -72), 1.6, 4))   # stone talons
+        l = m.piece("LegL" if side < 0 else "LegR", (-4, side * 20, -26))
+        knee, hock = (22, side * 4, -22), (-6, side * 6, -48)                    # beast legs: knee forward, hock back
+        l.add(BODY, limb_pts((0, 0, 0), knee, 14, 9, 6))
+        l.add(BODY, limb_pts(knee, hock, 9, 6.5, 6))
+        l.add(BODY, limb_pts(hock, (4, side * 6, -68), 6.5, 6, 6))
+        l.add(BODY, ellipsoid_pts(12, 8, 4, (10, side * 6, -70), 8, 4))
+        for k in (-1, 0, 1):
+            l.add(BONE, cone_pts((18, side * 6 + k * 4, -71), (25, side * 6 + k * 5, -73), 1.8, 4))
+    tl = m.piece("Tail", (-22, 0, -30))
+    prev = (0, 0, 0)
+    for i in range(1, 6):
+        pt = (-8 * i, 3 * math.sin(i * 0.9), -6 * i + i * i * 0.6)
+        tl.add(BODY, limb_pts(prev, pt, 6 - i * 0.8, 6 - (i + 1) * 0.8, 6))
+        prev = pt
+    tl.add(TRIM, cone_pts(prev, (prev[0] - 10, prev[1], prev[2] + 2), 3, 4))
+    return m
+
+
+def vein_leech():
+    """Heartstone Deep: a fat, segmented leech with a round mouth of hooked teeth. It clamps on and drinks."""
+    m = Model("VeinLeech", 38, 45, category="enemy")
+    b = m.piece("Body", (0, 0, -45))
+    segs = [(-30, 14, 13), (-18, 18, 16), (-5, 20, 18), (8, 19, 17), (20, 16, 15)]
+    for i, (x, ry, rz) in enumerate(segs):
+        b.add(BODY, ellipsoid_pts(9, ry, rz, (x, 0, rz), 10, 6))
+        b.add(ACCENT, ellipsoid_pts(1.8, ry * 1.03, rz * 1.03, (x, 0, rz), 14, 7))                  # glowing vein band round each segment
+    b.add(BODY, ellipsoid_pts(10, 13, 12, (29, 0, 13), 10, 6))                     # the head end
+    b.add(DARK, [(38.5, 8 * math.cos(a), 13 + 8 * math.sin(a)) for a in [2 * math.pi * i / 10 for i in range(10)]] + [(33, 0, 13)])
+    for i in range(10):
+        a = 2 * math.pi * i / 10
+        c = (38.6, 7 * math.cos(a), 13 + 7 * math.sin(a))
+        b.add(BONE, cone_pts(c, (35, 3.5 * math.cos(a), 13 + 3.5 * math.sin(a)), 1.1, 4))   # hooked teeth ringing the mouth
+    b.add(ACCENT, ellipsoid_pts(28, 15, 3, (-4, 0, 3), 10, 3))                     # glowing underside
+    return m
+
+
+def echo():
+    """Unmade Deep: a faceless wisp, a smoothed blank of a head over a frayed shroud. It blinks back to
+    wherever you stood a few seconds ago."""
+    m = Model("Echo", 40, 92, category="enemy")
+    b = m.piece("Body", (0, 0, 0))
+    b.add(BODY, zring(12, 16, 12, 40) + zring(20, 24, 12, 8) + zring(22, 22, 12, -34))
+    for i in range(10):                                                           # fraying into nothing
+        a = 2 * math.pi * i / 10
+        b.add(BODY, [(20 * math.cos(a), 20 * math.sin(a), -32), (20 * math.cos(a + 0.45), 20 * math.sin(a + 0.45), -32),
+                     (16 * math.cos(a + 0.22), 16 * math.sin(a + 0.22), -30),
+                     ((22 + (i % 2) * 4) * math.cos(a + 0.22), (22 + (i % 2) * 4) * math.sin(a + 0.22), -70 - (i % 3) * 7)])
+    for k in range(3):                                                            # glowing seams where it was unmade
+        a = 0.6 + k * 2.1
+        b.add(ACCENT, [(18 * math.cos(a), 18 * math.sin(a), 30 - k * 12), (18.6 * math.cos(a + 0.12), 18.6 * math.sin(a + 0.12), 30 - k * 12),
+                       (22 * math.cos(a + 0.3), 22 * math.sin(a + 0.3), -10 - k * 6), (22.6 * math.cos(a + 0.4), 22.6 * math.sin(a + 0.4), -10 - k * 6)])
+    h = m.piece("Head", (0, 0, 48))
+    h.add(BODY, ellipsoid_pts(13, 11, 15, (1, 0, 12), 10, 6))                      # blank, smooth: no face at all
+    h.add(ACCENT, ellipsoid_pts(1.2, 8, 1.2, (13.5, 0, 12), 6, 3))                 # a single faint seam where the face should be
+    for side in (-1, 1):
+        a = m.piece("ArmL" if side < 0 else "ArmR", (0, side * 20, 34))
+        a.add(BODY, limb_pts((0, 0, 0), (6, side * 6, -34), 5, 3.4, 6))
+        a.add(BODY, limb_pts((6, side * 6, -34), (16, side * 6, -62), 3.4, 2, 6))
+        for k in range(3):
+            a.add(ACCENT, cone_pts((16, side * 6 + (k - 1) * 2, -62), (21, side * 6 + (k - 1) * 3, -74), 0.9, 4))
+    return m
+
+
 def build_enemies():
     return [zombie(), skeleton(), slime(), rat(), bat(), spider(), goblin(), cultist(), golem(), wraith(),
             mushroom(), imp(), mimic(), knight(), ogre(False), ogre(True), hound(), serpent(), moth(),
-            slagback(), rime_lurker(), prism_warden()]
+            slagback(), rime_lurker(), prism_warden(),
+            arc_sentry(), gloam_stalker(), stonewatch(), vein_leech(), echo()]
 
 
 # Preview colours taken from the enemy data.
@@ -786,4 +981,9 @@ PREVIEW_COLOURS = {
     "Slagback": {BODY: (0.24, 0.13, 0.10), ACCENT: (1.0, 0.42, 0.08), EYE: (1.0, 0.78, 0.3), TRIM: (0.28, 0.26, 0.24)},
     "RimeLurker": {BODY: (0.60, 0.68, 0.76), ACCENT: (0.72, 0.92, 1.0), EYE: (0.86, 1.0, 1.0)},
     "PrismWarden": {BODY: (0.55, 0.35, 0.85), ACCENT: (0.85, 0.92, 1.0), EYE: (1.0, 1.0, 1.0)},
+    "ArcSentry": {BODY: (0.42, 0.30, 0.12), ACCENT: (0.55, 0.85, 1.0), EYE: (0.55, 0.85, 1.0), TRIM: (0.16, 0.15, 0.14)},
+    "GloamStalker": {BODY: (0.07, 0.06, 0.09), ACCENT: (0.20, 0.18, 0.26), EYE: (0.85, 0.9, 1.0), BONE: (0.82, 0.80, 0.74)},
+    "Stonewatch": {BODY: (0.50, 0.49, 0.46), ACCENT: (0.40, 0.39, 0.37), EYE: (0.75, 0.95, 0.8), TRIM: (0.40, 0.39, 0.37)},
+    "VeinLeech": {BODY: (0.30, 0.08, 0.10), ACCENT: (1.0, 0.22, 0.22), EYE: (1.0, 0.4, 0.3)},
+    "Echo": {BODY: (0.62, 0.62, 0.68), ACCENT: (0.75, 0.55, 1.0), EYE: (0.85, 0.75, 1.0)},
 }

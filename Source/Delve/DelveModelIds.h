@@ -58,6 +58,11 @@ namespace EDelveModel
 		Slagback = 48,
 		RimeLurker = 49,
 		PrismWarden = 50,
+		ArcSentry = 51,
+		GloamStalker = 52,
+		Stonewatch = 53,
+		VeinLeech = 54,
+		Echo = 55,
 		Num
 	};
 }

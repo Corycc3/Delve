@@ -25,6 +25,8 @@ namespace DelveProps
 			TEXT("Mushrooms"), TEXT("Crystals"), TEXT("Hay"), TEXT("Sacks"), TEXT("Stalagmites"), TEXT("Gold"), TEXT("Chains"),
 			TEXT("Icicles"), TEXT("Roots"), TEXT("Pilaster"), TEXT("Puddle"),
 			TEXT("Lectern"), TEXT("Armour stand"), TEXT("Long table"), TEXT("Pew"),
+			TEXT("Cog wheels"), TEXT("Trip hammer"), TEXT("Flume"), TEXT("Storm stone"), TEXT("Broken cogs"), TEXT("Basalt"), TEXT("Mirror"), TEXT("Ash"), TEXT("Statue"),
+			TEXT("Fountain"), TEXT("Throne"), TEXT("Veins"), TEXT("Heart mass"), TEXT("Floating stones"), TEXT("Broken arch"),
 			TEXT("Cobweb"), TEXT("Rug"), TEXT("Banner"),
 		};
 		return Names[FMath::Clamp(static_cast<int32>(Kind), 0, static_cast<int32>(EKind::Num) - 1)];
@@ -36,15 +38,18 @@ namespace DelveProps
 		{
 		case EKind::Bookshelf: case EKind::WeaponRack: case EKind::Shelf: case EKind::Barrels: case EKind::Sarcophagus:
 		case EKind::Altar: case EKind::Bench: case EKind::Workbench:
+		case EKind::Gearwork: case EKind::Piston: case EKind::Mirror: case EKind::Throne: case EKind::BrokenArch:
 			return EPlace::Wall;
 		case EKind::Brazier: case EKind::Candles: case EKind::FallenColumn: case EKind::BrokenColumn: case EKind::Urn:
 		case EKind::Anvil: case EKind::Table: case EKind::RitualCircle: case EKind::Well:
 		case EKind::Lectern: case EKind::ArmourStand: case EKind::LongTable: case EKind::Pew:
+		case EKind::Coil: case EKind::Statue: case EKind::Fountain: case EKind::FloatingStones:
 			return EPlace::Floor;
 		case EKind::Rubble: case EKind::Bones: case EKind::Mushrooms: case EKind::Crystals: case EKind::Hay: case EKind::Sacks:
 		case EKind::Stalagmites: case EKind::GoldPile:
+		case EKind::Scrap: case EKind::Basalt: case EKind::HeartMass:
 			return EPlace::Corner;
-		case EKind::Puddle: case EKind::Rug:
+		case EKind::Puddle: case EKind::Rug: case EKind::Ash:
 			return EPlace::Flat;
 		default:
 			return EPlace::Hung;   // chains, icicles, roots, pilasters, skull niches, cobwebs, banners
@@ -69,6 +74,7 @@ namespace DelveProps
 		S.Gold = FLinearColor(0.95f, 0.68f, 0.2f);
 		S.Straw = FLinearColor(0.58f, 0.46f, 0.21f);
 		S.Ember = FLinearColor(1.f, 0.32f, 0.06f);
+		S.Vein = FLinearColor(0.9f, 0.12f, 0.08f);
 		const FString& N = Theme.Name;
 		if (N.Contains(TEXT("Fungal"))) { S.Plant = FLinearColor(0.3f, 0.85f, 0.45f); S.Cloth = FLinearColor(0.12f, 0.2f, 0.1f); }
 		else if (N.Contains(TEXT("Frost"))) { S.Crystal = FLinearColor(0.62f, 0.84f, 1.f); S.Cloth = FLinearColor(0.08f, 0.14f, 0.3f); }
@@ -78,6 +84,11 @@ namespace DelveProps
 		else if (N.Contains(TEXT("Flooded"))) { S.Plant = FLinearColor(0.12f, 0.24f, 0.14f); S.Cloth = FLinearColor(0.05f, 0.12f, 0.16f); }
 		else if (N.Contains(TEXT("Ember"))) { S.Cloth = FLinearColor(0.22f, 0.1f, 0.04f); }
 		else if (N.Contains(TEXT("Rat"))) { S.Cloth = FLinearColor(0.25f, 0.18f, 0.1f); }
+		else if (N.Contains(TEXT("Engine"))) { S.Cloth = FLinearColor(0.30f, 0.12f, 0.06f); S.Crystal = FLinearColor(0.65f, 0.85f, 1.f); S.Iron = FLinearColor(0.11f, 0.105f, 0.10f); S.Wood = FLinearColor(0.30f, 0.20f, 0.11f); }
+		else if (N.Contains(TEXT("Gloam"))) { S.Cloth = FLinearColor(0.07f, 0.07f, 0.09f); S.Wax = FLinearColor(0.62f, 0.63f, 0.66f); S.Wood = FLinearColor(0.07f, 0.06f, 0.06f); S.DarkWood = FLinearColor(0.04f, 0.035f, 0.035f); }
+		else if (N.Contains(TEXT("Petrified"))) { S.Cloth = FLinearColor(0.36f, 0.06f, 0.08f); S.Stone = FLinearColor(0.58f, 0.55f, 0.49f); S.DarkStone = FLinearColor(0.40f, 0.38f, 0.34f); }
+		else if (N.Contains(TEXT("Heartstone"))) { S.Cloth = FLinearColor(0.25f, 0.04f, 0.04f); S.Water = FLinearColor(0.16f, 0.015f, 0.015f); S.Plant = FLinearColor(0.32f, 0.07f, 0.06f); S.Bone = FLinearColor(0.62f, 0.52f, 0.46f); }
+		else if (N.Contains(TEXT("Unmade"))) { S.Cloth = FLinearColor(0.12f, 0.16f, 0.14f); S.Crystal = FLinearColor(0.7f, 1.f, 0.85f); }
 		return S;
 	}
 
@@ -87,6 +98,7 @@ namespace DelveProps
 			TEXT(""), TEXT("A forgotten library"), TEXT("An old armoury"), TEXT("An abandoned mess hall"), TEXT("A storeroom"), TEXT("A silent chapel"),
 			TEXT("A drowned chapel"), TEXT("A collapsed hall"), TEXT("A bone vault"), TEXT("A mushroom grove"), TEXT("An ice cave"), TEXT("A crystal cavern"),
 			TEXT("A ritual chamber"), TEXT("A forge hall"),
+			TEXT("A great engine room"), TEXT("A hall of shrouded mirrors"), TEXT("A petrified throne room"), TEXT("The heart chamber"), TEXT("A stair to nowhere"),
 		};
 		return Names[FMath::Clamp(static_cast<int32>(Piece), 0, static_cast<int32>(ESetPiece::Num) - 1)];
 	}
@@ -103,12 +115,23 @@ namespace DelveProps
 		if (N.Contains(TEXT("Crystal"))) return { ESetPiece::CrystalCavern };
 		if (N.Contains(TEXT("Cultist"))) return { ESetPiece::RitualChamber, ESetPiece::Library };
 		if (N.Contains(TEXT("Overgrown"))) return { ESetPiece::CollapsedHall, ESetPiece::MessHall };
+		if (N.Contains(TEXT("Engine"))) return { ESetPiece::EngineRoom, ESetPiece::Armoury };
+		if (N.Contains(TEXT("Gloam"))) return { ESetPiece::MirrorHall };
+		if (N.Contains(TEXT("Petrified"))) return { ESetPiece::ThroneRoom, ESetPiece::Library };
+		if (N.Contains(TEXT("Heartstone"))) return { ESetPiece::HeartChamber };
+		if (N.Contains(TEXT("Unmade"))) return { ESetPiece::BrokenStair, ESetPiece::CollapsedHall };
 		return { ESetPiece::Storeroom };
 	}
 
 	bool HasMasonry(const FString& ThemeName)
 	{
-		return !(ThemeName.Contains(TEXT("Fungal")) || ThemeName.Contains(TEXT("Frost")) || ThemeName.Contains(TEXT("Crystal")) || ThemeName.Contains(TEXT("Rat")));
+		return !(ThemeName.Contains(TEXT("Fungal")) || ThemeName.Contains(TEXT("Frost")) || ThemeName.Contains(TEXT("Crystal")) || ThemeName.Contains(TEXT("Rat"))
+			|| ThemeName.Contains(TEXT("Gloam")) || ThemeName.Contains(TEXT("Heartstone")));
+	}
+
+	float LightScale(const FString& ThemeName)
+	{
+		return ThemeName.Contains(TEXT("Gloam")) ? 0.55f : 1.f;
 	}
 
 	TArray<TPair<EKind, float>> Kit(const FString& ThemeName, ERoomType RoomType)
@@ -184,6 +207,30 @@ namespace DelveProps
 		{
 			Add(EKind::Roots, 3.f); Add(EKind::Mushrooms, 1.f); Add(EKind::BrokenColumn, 1.2f); Add(EKind::FallenColumn, 1.f); Add(EKind::Urn, 0.5f);
 			Add(EKind::Rubble, 1.f);
+		}
+		else if (N.Contains(TEXT("Engine")))
+		{
+			Add(EKind::Gearwork, 2.f); Add(EKind::Pipes, 2.f); Add(EKind::Piston, 1.2f); Add(EKind::Coil, 1.2f); Add(EKind::Scrap, 1.f);
+			Add(EKind::Barrels, 0.6f); Add(EKind::Workbench, 0.6f); Add(EKind::Chains, 0.6f); Add(EKind::Anvil, 0.4f);
+		}
+		else if (N.Contains(TEXT("Gloam")))
+		{
+			Add(EKind::Basalt, 3.f); Add(EKind::Mirror, 1.2f); Add(EKind::Candles, 1.5f); Add(EKind::Ash, 1.5f); Add(EKind::Rubble, 0.6f);
+			Add(EKind::Bones, 0.4f);
+		}
+		else if (N.Contains(TEXT("Petrified")))
+		{
+			Add(EKind::Statue, 2.5f); Add(EKind::Fountain, 0.8f); Add(EKind::BrokenColumn, 1.f); Add(EKind::Urn, 1.f); Add(EKind::Bench, 0.8f);
+			Add(EKind::Candles, 0.8f); Add(EKind::Rubble, 0.5f);
+		}
+		else if (N.Contains(TEXT("Heartstone")))
+		{
+			Add(EKind::Veins, 3.f); Add(EKind::HeartMass, 1.2f); Add(EKind::Stalagmites, 1.5f); Add(EKind::Puddle, 1.f); Add(EKind::Bones, 0.8f);
+		}
+		else if (N.Contains(TEXT("Unmade")))
+		{
+			Add(EKind::FloatingStones, 2.5f); Add(EKind::BrokenArch, 1.2f); Add(EKind::Rubble, 1.5f); Add(EKind::FallenColumn, 0.8f); Add(EKind::BrokenColumn, 1.f);
+			Add(EKind::Candles, 0.4f);
 		}
 		else
 		{
@@ -871,6 +918,289 @@ namespace DelveProps
 			for (float Y : { -W * 0.5f + 4.f, W * 0.5f - 4.f }) M.Box(FVector(-4, Y, 45), FVector(46, 8, 90), S.DarkWood, ESurface::Wood, true);   // ends
 			M.Box(FVector(-24, 0, 92), FVector(10, W, 4), S.DarkWood, ESurface::Wood);                     // a book rest for the pew behind
 		}
+
+		// ---- The deep themes ------------------------------------------------------------------------
+
+		/** A wooden cog wheel facing out from the wall (X), centred at Y, Z: a plank disc bound with an iron
+		 *  rim, pegged wooden teeth round it, an iron hub and four spokes. */
+		void Gear(FMaker& M, float X, float Y, float Z, float Radius, const FLinearColor& C, const FLinearColor& Hub, float Turn)
+		{
+			M.Cyl(FVector(X, Y, Z), Radius * 2.f, 8.f, C, ESurface::Wood, false, FRotator(90, 0, 0));
+			M.Cyl(FVector(X - 0.5f, Y, Z), Radius * 2.f + 4.f, 5.f, Hub, ESurface::Metal, false, FRotator(90, 0, 0));   // the iron tyre
+			const int32 Teeth = FMath::Clamp(FMath::RoundToInt(Radius / 7.f), 8, 22);
+			for (int32 k = 0; k < Teeth; ++k)
+			{
+				const float A = Turn + 360.f * k / Teeth;
+				const float Ca = FMath::Cos(FMath::DegreesToRadians(A)), Sa = FMath::Sin(FMath::DegreesToRadians(A));
+				M.Box(FVector(X, Y + Ca * (Radius + 5.f), Z + Sa * (Radius + 5.f)), FVector(10.f, 9.f, 11.f), C * 0.85f, ESurface::Wood, false, FRotator(0, 0, -A));
+			}
+			M.Cyl(FVector(X + 4.f, Y, Z), Radius * 0.3f, 14.f, Hub, ESurface::Metal, false, FRotator(90, 0, 0));
+			for (int32 k = 0; k < 4; ++k)   // spokes
+			{
+				const float A = Turn + 45.f + 90.f * k;
+				const float Ca = FMath::Cos(FMath::DegreesToRadians(A)), Sa = FMath::Sin(FMath::DegreesToRadians(A));
+				M.Box(FVector(X + 4.5f, Y + Ca * Radius * 0.55f, Z + Sa * Radius * 0.55f), FVector(6.f, Radius * 0.8f, 9.f), C * 0.75f, ESurface::Wood, false, FRotator(0, 0, -A));
+			}
+		}
+
+		void Gearwork(FMaker& M, const FStyle& S)
+		{
+			// Great wooden cog wheels meshing in a timber frame against the wall, the side of a mill's works.
+			M.P.HalfDepth = 16.f; M.P.HalfWidth = 95.f; M.P.bBlocks = true;
+			for (float Y : { -88.f, 88.f }) M.Box(FVector(-8.f, Y, 200.f), FVector(16.f, 16.f, 400.f), S.DarkWood, ESurface::Wood, true);   // posts
+			for (float Z : { 30.f, 380.f }) M.Box(FVector(-8.f, 0, Z), FVector(16.f, 190.f, 16.f), S.DarkWood, ESurface::Wood);              // rails
+			M.Line(FVector(-10.f, -80.f, 40.f), FVector(-10.f, 80.f, 370.f), 10.f, 10.f, S.DarkWood * 0.9f, ESurface::Wood);              // a brace behind
+			const float R1 = R(50.f, 62.f), R2 = R(30.f, 40.f), R3 = R(36.f, 48.f);
+			Gear(M, 0.f, -30.f, 250.f, R1, S.Wood, S.Iron, R(0.f, 30.f));
+			Gear(M, 6.f, -30.f + R1 + R2 + 8.f, 250.f - 18.f, R2, S.Wood * 0.9f, S.Iron, R(0.f, 30.f));
+			Gear(M, 6.f, -30.f + R1 * 0.4f, 250.f - R1 - R3 - 6.f, R3, S.Wood * 0.95f, S.Iron, R(0.f, 30.f));
+			M.Cyl(FVector(-2.f, -30.f, 250.f), 12.f, 30.f, S.Iron, ESurface::Metal, false, FRotator(90, 0, 0));   // the axle into the wall
+		}
+
+		void Piston(FMaker& M, const FStyle& S)
+		{
+			// A trip hammer: a timber frame on a stone footing, a long beam on a pivot with an iron-shod head
+			// over an anvil block, lifted by a cam on a wooden shaft.
+			M.P.HalfDepth = 40.f; M.P.HalfWidth = 60.f; M.P.bBlocks = true;
+			const float Lift = R(0.f, 18.f);
+			M.Box(FVector(0, 0, 14.f), FVector(80.f, 120.f, 28.f), S.Stone, ESurface::Stone, true);
+			for (float Y : { -50.f, 50.f }) M.Box(FVector(-20.f, Y, 120.f), FVector(16.f, 16.f, 190.f), S.DarkWood, ESurface::Wood, true);   // uprights
+			M.Box(FVector(-20.f, 0, 210.f), FVector(18.f, 116.f, 16.f), S.DarkWood, ESurface::Wood);                                           // cap
+			M.Cyl(FVector(-20.f, 0, 170.f), 8.f, 104.f, S.Iron, ESurface::Metal, false, FRotator(0, 0, 90));                                   // pivot pin
+			const FVector Pivot(-20.f, 0, 170.f), Head(32.f, 0, 112.f + Lift), Tail(-62.f, 0, 186.f - Lift * 0.5f);
+			M.Line(Tail, Head, 12.f, 14.f, S.Wood, ESurface::Wood);                                                                           // the helve
+			M.Box(Head + FVector(4.f, 0, -8.f), FVector(26.f, 22.f, 26.f), S.Iron, ESurface::Metal);                                         // the hammer head
+			M.Box(FVector(36.f, 0, 50.f), FVector(40.f, 34.f, 44.f), S.Iron * 0.8f, ESurface::Metal, true);                                 // anvil block
+			M.Cyl(FVector(-62.f, 0, 150.f), 34.f, 70.f, S.Wood * 0.85f, ESurface::Wood, false, FRotator(0, 0, 90));                          // cam shaft
+			for (int32 k = 0; k < 3; ++k) M.Box(FVector(-62.f, 0, 150.f) + FVector(FMath::Cos(k * 2.1f) * 20.f, 0, FMath::Sin(k * 2.1f) * 20.f), FVector(10.f, 18.f, 10.f), S.Iron, ESurface::Metal);   // cams
+		}
+
+		void Pipes(FMaker& M, const FStyle& S, float WallHeight)
+		{
+			// A wooden flume along the wall on timber brackets, water running in it, and a chute down to a tub.
+			M.P.HalfDepth = 20.f; M.P.HalfWidth = 100.f;
+			const float Z = R(220.f, 300.f);
+			M.Box(FVector(6.f, 0, Z - 10.f), FVector(30.f, 200.f, 4.f), S.Wood, ESurface::Wood);                       // floor of the trough
+			for (float X : { -8.f, 20.f }) M.Box(FVector(X, 0, Z), FVector(4.f, 200.f, 22.f), S.Wood * 0.9f, ESurface::Wood);   // its sides
+			M.Box(FVector(6.f, 0, Z - 2.f), FVector(24.f, 198.f, 2.f), S.Water, ESurface::Water);                    // the water
+			for (float Y : { -80.f, 0.f, 80.f })
+			{
+				M.Box(FVector(4.f, Y, Z - 18.f), FVector(34.f, 8.f, 12.f), S.DarkWood, ESurface::Wood);                // bracket
+				M.Line(FVector(-6.f, Y, Z - 80.f), FVector(16.f, Y, Z - 20.f), 6.f, 6.f, S.DarkWood, ESurface::Wood);  // strut
+				M.Box(FVector(6.f, Y, Z), FVector(34.f, 3.f, 26.f), S.Iron, ESurface::Metal);                          // iron band
+			}
+			const float Y = R(-60.f, 60.f);
+			M.Line(FVector(10.f, Y, Z - 10.f), FVector(30.f, Y, 70.f), 18.f, 6.f, S.Wood * 0.85f, ESurface::Wood);   // the chute
+			M.Cyl(FVector(30.f, Y, 30.f), 56.f, 60.f, S.Wood * 0.8f, ESurface::Wood, true);                           // a tub
+			for (float Hz : { 10.f, 50.f }) M.Cyl(FVector(30.f, Y, Hz), 58.f, 4.f, S.Iron, ESurface::Metal);
+			M.Cyl(FVector(30.f, Y, 58.f), 50.f, 2.f, S.Water, ESurface::Water);
+		}
+
+		void Coil(FMaker& M, const FStyle& S)
+		{
+			// A storm stone: a twisted iron rod on a carved stone plinth, a glowing stone caged at its tip
+			// that crackles (the same as the arc sentries carry).
+			M.P.HalfDepth = 36.f; M.P.HalfWidth = 36.f; M.P.bBlocks = true;
+			M.Box(FVector(0, 0, 20.f), FVector(70.f, 70.f, 40.f), S.Stone, ESurface::Stone, true);
+			M.Box(FVector(0, 0, 46.f), FVector(54.f, 54.f, 12.f), S.DarkStone, ESurface::Stone);
+			for (int32 k = 0; k < 3; ++k)   // three iron bars twisted round each other
+			{
+				for (int32 j = 0; j < 6; ++j)
+				{
+					const float A0 = k * 120.f + j * 50.f, A1 = A0 + 50.f;
+					auto At = [](float A, float Zh) { return FVector(FMath::Cos(FMath::DegreesToRadians(A)) * 7.f, FMath::Sin(FMath::DegreesToRadians(A)) * 7.f, Zh); };
+					M.Line(At(A0, 52.f + j * 22.f), At(A1, 52.f + (j + 1) * 22.f), 5.f, 5.f, S.Iron, ESurface::Metal, 2.f);
+				}
+			}
+			M.Cyl(FVector(0, 0, 186.f), 40.f, 6.f, S.Iron, ESurface::Metal);
+			for (int32 k = 0; k < 4; ++k)   // the cage
+			{
+				const float A = FMath::DegreesToRadians(45.f + 90.f * k);
+				M.Line(FVector(FMath::Cos(A) * 18.f, FMath::Sin(A) * 18.f, 188.f), FVector(FMath::Cos(A) * 3.f, FMath::Sin(A) * 3.f, 250.f), 3.f, 3.f, S.Iron, ESurface::Metal);
+			}
+			M.Ball(FVector(0, 0, 214.f), FVector(28.f, 28.f, 40.f), S.Crystal, ESurface::Flame);
+			FPropLight& L = M.P.Lights.AddDefaulted_GetRef();
+			L.Location = FVector(0, 0, 230); L.Color = S.Crystal; L.Candelas = 120.f; L.Radius = 700.f;
+		}
+
+		void Scrap(FMaker& M, const FStyle& S)
+		{
+			// A heap of broken cogs, split planks and iron bands swept into a corner.
+			M.P.HalfDepth = 55.f; M.P.HalfWidth = 55.f;
+			for (int32 k = 0; k < FMath::RandRange(4, 6); ++k)
+			{
+				const float Dia = R(24.f, 60.f);
+				M.Cyl(FVector(R(-35.f, 35.f), R(-35.f, 35.f), 4.f + k * 4.f), Dia, 7.f, S.Wood * R(0.75f, 1.f), ESurface::Wood, false, FRotator(R(-12.f, 12.f), 0, R(-12.f, 12.f)));
+			}
+			for (int32 k = 0; k < 4; ++k) M.Box(FVector(R(-35.f, 35.f), R(-35.f, 35.f), 8.f), FVector(R(50.f, 90.f), R(10.f, 18.f), 4.f), S.Wood * 0.8f, ESurface::Wood, false, FRotator(R(-15.f, 15.f), R(0.f, 180.f), R(-15.f, 15.f)));
+			for (int32 k = 0; k < 3; ++k) M.Cyl(FVector(R(-40.f, 40.f), R(-40.f, 40.f), 3.f), R(30.f, 50.f), 3.f, S.Iron, ESurface::Metal, false, FRotator(R(-20.f, 20.f), 0, R(-20.f, 20.f)));   // iron tyres
+			for (int32 k = 0; k < 6; ++k) M.Box(FVector(R(-45.f, 45.f), R(-45.f, 45.f), 3.f), FVector(9.f, 8.f, 10.f), S.Wood * 0.85f, ESurface::Wood, false, FRotator(R(0.f, 90.f), R(0.f, 180.f), 0));   // loose teeth
+		}
+
+		void Basalt(FMaker& M, const FStyle& S)
+		{
+			// Black basalt columns crowding a corner, each its own height, flat-topped.
+			M.P.HalfDepth = 60.f; M.P.HalfWidth = 60.f; M.P.bBlocks = true;
+			const int32 Count = FMath::RandRange(5, 9);
+			for (int32 k = 0; k < Count; ++k)
+			{
+				const float Dia = R(28.f, 40.f);
+				const float H = k == 0 ? R(300.f, 420.f) : R(70.f, 340.f);
+				const float A = R(0.f, 360.f), D = k == 0 ? 0.f : R(25.f, 45.f);
+				const FVector At(FMath::Cos(FMath::DegreesToRadians(A)) * D, FMath::Sin(FMath::DegreesToRadians(A)) * D, H * 0.5f);
+				M.Cyl(At, Dia, H, k % 2 ? S.DarkStone : S.Stone, ESurface::Rock, true);
+				M.Cyl(At + FVector(0, 0, H * 0.5f), Dia * 0.94f, 3.f, S.DarkStone * 0.8f, ESurface::Rock);   // a worn cap
+			}
+		}
+
+		void Mirror(FMaker& M, const FStyle& S)
+		{
+			// A tall mirror in a black frame, shrouded in cloth; a sliver of dark glass shows at one edge.
+			M.P.HalfDepth = 16.f; M.P.HalfWidth = 55.f; M.P.bBlocks = true;
+			const float H = R(230.f, 270.f);
+			for (float Y : { -50.f, 50.f }) M.Box(FVector(0, Y, H * 0.5f), FVector(14.f, 10.f, H), S.DarkWood, ESurface::Wood, true);
+			M.Box(FVector(0, 0, H + 4.f), FVector(16.f, 112.f, 12.f), S.DarkWood, ESurface::Wood);
+			M.Box(FVector(0, 0, 6.f), FVector(16.f, 112.f, 12.f), S.DarkWood, ESurface::Wood);
+			M.Box(FVector(-2.f, 0, H * 0.5f + 6.f), FVector(3.f, 92.f, H - 12.f), FLinearColor(0.02f, 0.025f, 0.03f), ESurface::Water);   // the glass
+			// The shroud: hung from the top, falling in folds, short of one side.
+			const float Short = R(10.f, 26.f);
+			for (int32 k = 0; k < 6; ++k)
+			{
+				const float Y = -46.f + k * (92.f - Short) / 5.f;
+				M.Box(FVector(6.f + (k % 2) * 3.f, Y, H * 0.5f + 20.f), FVector(4.f, 20.f, H - R(20.f, 70.f)), S.Cloth, ESurface::Cloth);
+			}
+			M.Box(FVector(7.f, -Short * 0.5f, H - 6.f), FVector(8.f, 100.f - Short, 14.f), S.Cloth * 0.85f, ESurface::Cloth);
+		}
+
+		void Ash(FMaker& M, const FStyle& S)
+		{
+			// Drifts of grey ash, flat on the floor.
+			M.P.HalfDepth = 80.f; M.P.HalfWidth = 80.f;
+			const FLinearColor Grey = FLinearColor(0.12f, 0.12f, 0.13f);
+			for (int32 k = 0; k < FMath::RandRange(3, 5); ++k)
+			{
+				M.Ball(FVector(R(-45.f, 45.f), R(-45.f, 45.f), 1.f), FVector(R(50.f, 110.f), R(40.f, 80.f), R(4.f, 9.f)), k % 2 ? Grey : Grey * 1.25f, ESurface::Earth);
+			}
+		}
+
+		void Statue(FMaker& M, const FStyle& S)
+		{
+			// A figure turned to stone on a gilt-edged plinth: robed, hooded, an arm raised or a blade held out.
+			M.P.HalfDepth = 45.f; M.P.HalfWidth = 45.f; M.P.bBlocks = true;
+			const FLinearColor Body = S.DarkStone * 0.8f;
+			M.Box(FVector(0, 0, 30.f), FVector(84.f, 84.f, 60.f), S.Stone, ESurface::Stone, true);
+			M.Box(FVector(0, 0, 63.f), FVector(90.f, 90.f, 6.f), S.Gold, ESurface::Metal);
+			M.Spike(FVector(0, 0, 66.f + 70.f), 62.f, 140.f, Body, ESurface::Stone);               // the robe, to the shoulders
+			M.Cyl(FVector(0, 0, 66.f + 120.f), 40.f, 50.f, Body, ESurface::Stone);
+			M.Ball(FVector(0, 0, 66.f + 162.f), FVector(28.f, 26.f, 32.f), Body, ESurface::Stone);
+			M.Spike(FVector(-2.f, 0, 66.f + 172.f), 34.f, 34.f, Body * 0.9f, ESurface::Stone);       // the hood's peak
+			if (FMath::RandBool())
+			{
+				M.Line(FVector(6.f, 14.f, 66.f + 135.f), FVector(16.f, 10.f, 66.f + 175.f), 10.f, 10.f, Body, ESurface::Stone);    // an arm raised to shield the face
+			}
+			else
+			{
+				M.Line(FVector(6.f, 14.f, 66.f + 130.f), FVector(30.f, 16.f, 66.f + 115.f), 10.f, 10.f, Body, ESurface::Stone);
+				M.Line(FVector(30.f, 16.f, 66.f + 115.f), FVector(32.f, 18.f, 66.f + 200.f), 5.f, 3.f, Body * 1.1f, ESurface::Stone);   // the blade, held upright
+			}
+		}
+
+		void Fountain(FMaker& M, const FStyle& S)
+		{
+			// A dry fountain: a stone basin with a dark, cracked bed, a column and a bowl.
+			M.P.HalfDepth = 120.f; M.P.HalfWidth = 120.f; M.P.bBlocks = true;
+			for (int32 k = 0; k < 16; ++k)
+			{
+				const float A = 360.f * k / 16;
+				const float Ca = FMath::Cos(FMath::DegreesToRadians(A)), Sa = FMath::Sin(FMath::DegreesToRadians(A));
+				M.Box(FVector(Ca * 108.f, Sa * 108.f, 24.f), FVector(22.f, 46.f, 48.f), S.Stone, ESurface::Stone, true, FRotator(0, A, 0));
+			}
+			M.Cyl(FVector(0, 0, 4.f), 200.f, 8.f, FLinearColor(0.12f, 0.11f, 0.1f), ESurface::Earth);
+			M.Cyl(FVector(0, 0, 60.f), 30.f, 110.f, S.Stone, ESurface::Stone, true);
+			M.Cyl(FVector(0, 0, 118.f), 90.f, 14.f, S.Stone, ESurface::Stone);
+			M.Ball(FVector(0, 0, 134.f), FVector(30.f, 30.f, 26.f), S.Stone, ESurface::Stone);
+			M.Cyl(FVector(0, 0, 127.f), 78.f, 4.f, S.Gold * 0.8f, ESurface::Metal);
+		}
+
+		void Throne(FMaker& M, const FStyle& S)
+		{
+			// A stone throne on a step, its high back gilt-edged, its cushion turned to stone.
+			M.P.HalfDepth = 55.f; M.P.HalfWidth = 65.f; M.P.bBlocks = true;
+			M.Box(FVector(5.f, 0, 10.f), FVector(110.f, 130.f, 20.f), S.DarkStone, ESurface::Stone, true);
+			M.Box(FVector(5.f, 0, 55.f), FVector(80.f, 90.f, 70.f), S.Stone, ESurface::Stone, true);
+			M.Box(FVector(-30.f, 0, 170.f), FVector(20.f, 90.f, 230.f), S.Stone, ESurface::Stone, true);
+			M.Box(FVector(-28.f, 0, 290.f), FVector(24.f, 70.f, 20.f), S.Gold, ESurface::Metal);
+			for (float Y : { -48.f, 48.f })
+			{
+				M.Box(FVector(10.f, Y, 112.f), FVector(80.f, 14.f, 14.f), S.Stone, ESurface::Stone);
+				M.Box(FVector(-30.f, Y, 170.f), FVector(22.f, 6.f, 232.f), S.Gold, ESurface::Metal);
+			}
+			M.Box(FVector(8.f, 0, 94.f), FVector(70.f, 80.f, 10.f), S.DarkStone * 0.85f, ESurface::Stone);
+		}
+
+		void Veins(FMaker& M, const FStyle& S, float WallHeight)
+		{
+			// Veins glowing in the living rock, branching up the wall, swelling here and there.
+			M.P.HalfDepth = 8.f; M.P.HalfWidth = 90.f;
+			for (int32 v = 0; v < FMath::RandRange(2, 4); ++v)
+			{
+				float Y = R(-70.f, 70.f), Z = R(5.f, 30.f);
+				const float Thick = R(4.f, 8.f);
+				while (Z < WallHeight - 80.f)
+				{
+					const float Rise = R(30.f, 60.f), Side = R(-35.f, 35.f);
+					const float NY = FMath::Clamp(Y + Side, -85.f, 85.f);
+					M.Line(FVector(1.f, Y, Z), FVector(1.f, NY, Z + Rise), Thick, Thick, S.Vein, ESurface::Flame, 2.f);
+					if (FMath::FRand() < 0.2f) M.Ball(FVector(2.f, NY, Z + Rise), FVector(8.f, Thick * 3.f, Thick * 3.f), S.Plant, ESurface::Skin);
+					Y = NY;
+					Z += Rise;
+				}
+			}
+		}
+
+		void HeartMass(FMaker& M, const FStyle& S)
+		{
+			// A swollen knot of flesh grown out of the rock, something glowing red inside it.
+			M.P.HalfDepth = 70.f; M.P.HalfWidth = 70.f; M.P.bBlocks = true;
+			for (int32 k = 0; k < FMath::RandRange(6, 9); ++k)
+			{
+				const float Sz = R(50.f, 95.f);
+				M.Ball(FVector(R(-30.f, 30.f), R(-30.f, 30.f), R(30.f, 110.f)), FVector(Sz, Sz * R(0.8f, 1.1f), Sz * R(0.8f, 1.1f)), S.Plant, ESurface::Skin, k < 3);
+			}
+			M.Ball(FVector(14.f, 0, 80.f), FVector(55.f), S.Vein, ESurface::Flame);
+			for (int32 k = 0; k < 5; ++k) M.Line(FVector(0, 0, 60.f), FVector(R(-60.f, 60.f), R(-60.f, 60.f), R(0.f, 10.f)), 6.f, 6.f, S.Plant * 0.8f, ESurface::Skin);
+			FPropLight& L = M.P.Lights.AddDefaulted_GetRef();
+			L.Location = FVector(30, 0, 100); L.Color = S.Vein; L.Candelas = 70.f; L.Radius = 600.f;
+		}
+
+		void FloatingStones(FMaker& M, const FStyle& S)
+		{
+			// Masonry come loose and hanging in the air, turning slowly as if nothing held it.
+			M.P.HalfDepth = 60.f; M.P.HalfWidth = 60.f;
+			for (int32 k = 0; k < FMath::RandRange(4, 7); ++k)
+			{
+				const float Sz = R(22.f, 50.f);
+				M.Box(FVector(R(-40.f, 40.f), R(-40.f, 40.f), R(90.f, 340.f)), FVector(Sz, Sz * R(0.6f, 1.2f), Sz * R(0.5f, 0.9f)), FMath::RandBool() ? S.Stone : S.DarkStone,
+					ESurface::Brick, false, FRotator(R(-40.f, 40.f), R(0.f, 360.f), R(-40.f, 40.f)));
+			}
+			M.Box(FVector(R(-20.f, 20.f), R(-20.f, 20.f), 4.f), FVector(30.f, 24.f, 8.f), S.DarkStone, ESurface::Stone, false, FRotator(0, R(0.f, 90.f), 0));   // what fell
+		}
+
+		void BrokenArch(FMaker& M, const FStyle& S)
+		{
+			// Two piers of an arch against the wall, the keystone and voussoirs hanging apart in the air above.
+			M.P.HalfDepth = 30.f; M.P.HalfWidth = 110.f; M.P.bBlocks = true;
+			const float HL = R(220.f, 280.f), HR = R(150.f, 230.f);
+			M.Box(FVector(0, -88.f, HL * 0.5f), FVector(44.f, 40.f, HL), S.Stone, ESurface::Stone, true);
+			M.Box(FVector(0, 88.f, HR * 0.5f), FVector(44.f, 40.f, HR), S.Stone, ESurface::Stone, true);
+			for (int32 k = 0; k < 5; ++k)
+			{
+				const float A = 180.f - k * 45.f;
+				const float Y = FMath::Cos(FMath::DegreesToRadians(A)) * 88.f, Z = 300.f + FMath::Sin(FMath::DegreesToRadians(A)) * 70.f + R(10.f, 50.f);
+				M.Box(FVector(R(-8.f, 8.f), Y, Z), FVector(40.f, 34.f, 30.f), S.Stone, ESurface::Stone, false, FRotator(R(-15.f, 15.f), 0, -A + 90.f + R(-20.f, 20.f)));
+			}
+		}
+
 	}
 
 	FProp Make(EKind Kind, const FStyle& Style)
@@ -916,6 +1246,21 @@ namespace DelveProps
 		case EKind::ArmourStand: Build::ArmourStand(M, Style); break;
 		case EKind::LongTable: Build::LongTable(M, Style); break;
 		case EKind::Pew: Build::Pew(M, Style); break;
+		case EKind::Gearwork: Build::Gearwork(M, Style); break;
+		case EKind::Piston: Build::Piston(M, Style); break;
+		case EKind::Pipes: Build::Pipes(M, Style, H); break;
+		case EKind::Coil: Build::Coil(M, Style); break;
+		case EKind::Scrap: Build::Scrap(M, Style); break;
+		case EKind::Basalt: Build::Basalt(M, Style); break;
+		case EKind::Mirror: Build::Mirror(M, Style); break;
+		case EKind::Ash: Build::Ash(M, Style); break;
+		case EKind::Statue: Build::Statue(M, Style); break;
+		case EKind::Fountain: Build::Fountain(M, Style); break;
+		case EKind::Throne: Build::Throne(M, Style); break;
+		case EKind::Veins: Build::Veins(M, Style, H); break;
+		case EKind::HeartMass: Build::HeartMass(M, Style); break;
+		case EKind::FloatingStones: Build::FloatingStones(M, Style); break;
+		case EKind::BrokenArch: Build::BrokenArch(M, Style); break;
 		case EKind::Cobweb: return Cobweb(Style, 90.f, 70.f, H);
 		case EKind::Rug: return Rug(Style, 300.f, 180.f, false, false);
 		case EKind::Banner: return Banner(Style, Style.Cloth, false, H);
@@ -1028,6 +1373,11 @@ namespace DelveProps
 		else if (N.Contains(TEXT("Crystal"))) { W.Damp = 0.f; W.Seep = 0.15f; W.Missing = 0.f; W.Blood = 0.3f; W.Debris = 1.f; W.FloorCracks = 0.f; }
 		else if (N.Contains(TEXT("Cultist"))) { W.Damp = 0.15f; W.Missing = 0.2f; W.Blood = 2.f; W.Debris = 2.f; }
 		else if (N.Contains(TEXT("Overgrown"))) { W.Damp = 0.6f; W.Moss = 0.9f; W.Seep = 0.25f; W.Missing = 0.45f; W.Blood = 0.4f; W.Debris = 3.f; }
+		else if (N.Contains(TEXT("Engine"))) { W.Damp = 0.1f; W.Seep = 0.f; W.Missing = 0.15f; W.Blood = 0.4f; W.Debris = 2.f; W.FloorCracks = 0.5f; }
+		else if (N.Contains(TEXT("Gloam"))) { W.Damp = 0.f; W.Seep = 0.f; W.Missing = 0.2f; W.Blood = 0.6f; W.Debris = 1.5f; W.FloorCracks = 0.5f; }
+		else if (N.Contains(TEXT("Petrified"))) { W.Damp = 0.15f; W.Moss = 0.f; W.Seep = 0.1f; W.Missing = 0.2f; W.Blood = 0.4f; W.Debris = 2.f; W.FloorCracks = 1.f; }
+		else if (N.Contains(TEXT("Heartstone"))) { W.Damp = 0.6f; W.Moss = 0.f; W.Seep = 0.5f; W.Missing = 0.f; W.Blood = 2.5f; W.Debris = 1.f; W.FloorCracks = 0.f; }
+		else if (N.Contains(TEXT("Unmade"))) { W.Damp = 0.f; W.Seep = 0.f; W.Missing = 0.6f; W.Blood = 0.3f; W.Debris = 3.f; W.FloorCracks = 2.f; }
 		if (RoomType == ERoomType::Boss) { W.Blood += 1.5f; W.Debris += 2.f; }
 		if (RoomType == ERoomType::Start || RoomType == ERoomType::Shrine || RoomType == ERoomType::Trader) { W.Blood = 0.f; W.Debris *= 0.5f; }
 		return W;
@@ -1214,7 +1564,7 @@ namespace DelveProps
 	bool IsDecayed(const FString& ThemeName)
 	{
 		return ThemeName.Contains(TEXT("Crypt")) || ThemeName.Contains(TEXT("Rat")) || ThemeName.Contains(TEXT("Flooded")) || ThemeName.Contains(TEXT("Overgrown"))
-			|| ThemeName.Contains(TEXT("Ossuary"));
+			|| ThemeName.Contains(TEXT("Ossuary")) || ThemeName.Contains(TEXT("Unmade")) || ThemeName.Contains(TEXT("Petrified"));
 	}
 
 	float CobwebChance(const FString& ThemeName)
@@ -1224,6 +1574,9 @@ namespace DelveProps
 		if (ThemeName.Contains(TEXT("Overgrown")) || ThemeName.Contains(TEXT("Fungal"))) return 0.55f;
 		if (ThemeName.Contains(TEXT("Cultist"))) return 0.4f;
 		if (ThemeName.Contains(TEXT("Flooded"))) return 0.2f;
+		if (ThemeName.Contains(TEXT("Gloam"))) return 0.6f;
+		if (ThemeName.Contains(TEXT("Petrified"))) return 0.5f;
+		if (ThemeName.Contains(TEXT("Engine"))) return 0.15f;
 		return 0.f;   // the forge's heat, the frost and the crystal halls keep spiders away
 	}
 
@@ -1394,6 +1747,10 @@ namespace DelveProps
 		if (ThemeName.Contains(TEXT("Crystal"))) return ECeiling::CrystalSpires;
 		if (ThemeName.Contains(TEXT("Fungal"))) return ECeiling::Stalactites;
 		if (ThemeName.Contains(TEXT("Rat")) || ThemeName.Contains(TEXT("Ember")) || ThemeName.Contains(TEXT("Overgrown"))) return ECeiling::Beams;
+		if (ThemeName.Contains(TEXT("Engine"))) return ECeiling::Millframe;
+		if (ThemeName.Contains(TEXT("Gloam"))) return ECeiling::BasaltColumns;
+		if (ThemeName.Contains(TEXT("Heartstone"))) return ECeiling::Sinews;
+		if (ThemeName.Contains(TEXT("Unmade"))) return ECeiling::Drift;
 		return ECeiling::Ribs;
 	}
 
@@ -1516,17 +1873,23 @@ namespace DelveProps
 		constexpr float TorchReach = 110.f;
 
 		void Beams(Build::FMaker& M, const TArray<FVector2D>& Outline, const FVector2D& Axis, const TArray<TPair<FVector2D, FVector2D>>& Doorways, float HalfWall, float H, const FStyle& St,
-			const TArray<FVector2D>& Torches, TArray<FVector2D>& Feet)
+			const TArray<FVector2D>& Torches, TArray<FVector2D>& Feet, bool bStrapped = false)
 		{
 			// A great summer beam down the room's length, joists across it, and plates along the wall tops.
+			// The engine halls build it heavier, in dark timber strapped with iron.
 			const FVector2D Across(-Axis.Y, Axis.X);
-			const FLinearColor Old = St.DarkWood, Joist = St.DarkWood * 1.25f;
-			WallTops(M, Outline, HalfWall, H - 16.f, 22.f, 30.f, Old, ESurface::Wood);
+			const FLinearColor Old = bStrapped ? St.DarkWood * 0.75f : St.DarkWood, Joist = bStrapped ? St.DarkWood * 0.95f : St.DarkWood * 1.25f;
+			const ESurface Mat = ESurface::Wood;
+			WallTops(M, Outline, HalfWall, H - 16.f, 22.f, 30.f, Old, Mat);
+			if (bStrapped)
+			{
+				WallTops(M, Outline, HalfWall, H - 30.f, 24.f, 3.f, St.Iron, ESurface::Metal);   // an iron strap under the wall plate
+			}
 			for (const double V : Bays(Outline, Across, 900.0))   // one summer beam per 9 m of width
 			{
 				for (const TPair<FVector2D, FVector2D>& Run : Runs(Outline, Across * V, Axis, HalfWall, 300.0))
 				{
-					Member(M, FVector(Run.Key.X, Run.Key.Y, H - 56.f), FVector(Run.Value.X, Run.Value.Y, H - 56.f), 40.f, 44.f, Old, ESurface::Wood, 0.f);
+					Member(M, FVector(Run.Key.X, Run.Key.Y, H - 56.f), FVector(Run.Value.X, Run.Value.Y, H - 56.f), 40.f, 44.f, Old, Mat, 0.f);
 					// Posts' worth of bracing: angled struts from the wall up under each end.
 					for (const FVector2D& End : { Run.Key, Run.Value })
 					{
@@ -1534,7 +1897,7 @@ namespace DelveProps
 						if (NearDoorway(Doorways, End, 200.f) || NearAny(Torches, End, TorchReach)) continue;
 						const FVector2D Inward = (Run.Key + Run.Value) * 0.5 - End;
 						const FVector2D Dir = Inward.GetSafeNormal();
-						Member(M, FVector(End.X, End.Y, H - 190.f), FVector(End.X + Dir.X * 110.0, End.Y + Dir.Y * 110.0, H - 78.f), 22.f, 22.f, Old, ESurface::Wood);
+						Member(M, FVector(End.X, End.Y, H - 190.f), FVector(End.X + Dir.X * 110.0, End.Y + Dir.Y * 110.0, H - 78.f), 22.f, 22.f, Old, Mat);
 					}
 				}
 			}
@@ -1542,7 +1905,7 @@ namespace DelveProps
 			{
 				for (const TPair<FVector2D, FVector2D>& Run : Runs(Outline, Axis * U, Across, HalfWall, 120.0))
 				{
-					Member(M, FVector(Run.Key.X, Run.Key.Y, H - 17.f), FVector(Run.Value.X, Run.Value.Y, H - 17.f), 20.f, 30.f, Joist, ESurface::Wood, 0.f);
+					Member(M, FVector(Run.Key.X, Run.Key.Y, H - 17.f), FVector(Run.Value.X, Run.Value.Y, H - 17.f), 20.f, 30.f, Joist, Mat, 0.f);
 				}
 			}
 		}
@@ -1604,7 +1967,9 @@ namespace DelveProps
 			}
 		}
 
-		void Stalactites(Build::FMaker& M, const TArray<FVector2D>& Outline, float H, const FStyle& St, bool bIcy, bool bCrystal, bool bGrand)
+		enum class EHang : uint8 { Rock, Columns, Sinews, Drift };
+
+		void Stalactites(Build::FMaker& M, const TArray<FVector2D>& Outline, float H, const FStyle& St, bool bIcy, bool bCrystal, bool bGrand, EHang Hang = EHang::Rock)
 		{
 			// Clusters hanging from the rock, more in bigger caves; the longest in each cluster in the middle.
 			double Area = 0.0;
@@ -1634,10 +1999,29 @@ namespace DelveProps
 					FLinearColor Col = FMath::RandBool() ? St.Stone : St.DarkStone;
 					ESurface Surf = ESurface::Rock;
 					if (bIcy || (bCrystal && FMath::FRand() < 0.35f)) { Col = St.Crystal; Surf = ESurface::Plain; }
-					M.Spike(At, Len * FMath::FRandRange(0.26f, 0.38f), Len, Col, Surf, FRotator(180.f + FMath::FRandRange(-5.f, 5.f), 0.f, FMath::FRandRange(-5.f, 5.f)));
+					switch (Hang)
+					{
+					case EHang::Columns:   // basalt columns hanging flat-ended from the roof
+						M.Cyl(At, FMath::FRandRange(26.f, 38.f), Len, Col, ESurface::Rock);
+						break;
+					case EHang::Sinews:    // strands of sinew, some ending in a swollen drop
+						M.Cyl(At, FMath::FRandRange(4.f, 9.f), Len, St.Plant, ESurface::Skin);
+						if (FMath::FRand() < 0.4f) M.Ball(At - FVector(0.f, 0.f, Len * 0.5f - 6.f), FVector(12.f, 12.f, 14.f), St.Plant * 1.2f, ESurface::Skin);
+						break;
+					case EHang::Drift:     // loose masonry drifting under the roof (its lowest corner no lower than a stalactite's tip)
+					{
+						const float Sz = FMath::Min(Len * 0.45f, 50.f);
+						M.Box(FVector(At.X, At.Y, H - Len + Sz * 0.9f), FVector(Sz, Sz * FMath::FRandRange(0.6f, 1.f), Sz * FMath::FRandRange(0.5f, 0.8f)), Col, ESurface::Brick, false,
+							FRotator(FMath::FRandRange(-35.f, 35.f), FMath::FRandRange(0.f, 360.f), FMath::FRandRange(-35.f, 35.f)));
+						break;
+					}
+					default:
+						M.Spike(At, Len * FMath::FRandRange(0.26f, 0.38f), Len, Col, Surf, FRotator(180.f + FMath::FRandRange(-5.f, 5.f), 0.f, FMath::FRandRange(-5.f, 5.f)));
+						break;
+					}
 				}
 				// Stubby knuckles of rock where the cluster meets the ceiling, so it grows out of the rock.
-				for (int32 k = 0; k < 3; ++k)
+				for (int32 k = 0; k < (Hang == EHang::Drift ? 0 : 3); ++k)
 				{
 					const float A = FMath::FRandRange(0.f, 2.f * PI), D = FMath::FRandRange(20.f, 55.f), Len = FMath::FRandRange(14.f, 26.f);
 					M.Spike(FVector(C.X + FMath::Cos(A) * D, C.Y + FMath::Sin(A) * D, H - Len * 0.5f + 2.f), Len * 1.6f, Len, St.DarkStone, ESurface::Rock, FRotator(180.f, 0.f, 0.f));
@@ -1662,6 +2046,10 @@ namespace DelveProps
 		case ECeiling::Stalactites: Ceilings::Stalactites(M, Outline, WallHeight, Style, false, false, bGrand); break;
 		case ECeiling::Icicles: Ceilings::Stalactites(M, Outline, WallHeight, Style, true, false, bGrand); break;
 		case ECeiling::CrystalSpires: Ceilings::Stalactites(M, Outline, WallHeight, Style, false, true, bGrand); break;
+		case ECeiling::Millframe: Ceilings::Beams(M, Outline, Long, Doorways, HalfWall, WallHeight, Style, Torches, Feet, true); break;
+		case ECeiling::BasaltColumns: Ceilings::Stalactites(M, Outline, WallHeight, Style, false, false, bGrand, Ceilings::EHang::Columns); break;
+		case ECeiling::Sinews: Ceilings::Stalactites(M, Outline, WallHeight, Style, false, false, bGrand, Ceilings::EHang::Sinews); break;
+		case ECeiling::Drift: Ceilings::Stalactites(M, Outline, WallHeight, Style, false, false, bGrand, Ceilings::EHang::Drift); break;
 		default: break;
 		}
 		if (OutFeet) OutFeet->Append(Feet);

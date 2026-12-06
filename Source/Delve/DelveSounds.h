@@ -51,6 +51,8 @@ enum class EAmbience : uint8
 	None, Shore, Cave,
 	// One for each floor theme
 	Crypt, Fungal, Warrens, Forge, Frost, Flooded, Ossuary, Crystal, Sanctum, Overgrown,
+	// The deep themes
+	Engine, Gloam, Court, Heartstone, Unmade,
 	// Places in town, heard as you come near them (see UDelveAudio::SetSpots)
 	TownForge, TownInn, TownDock,
 	Num UMETA(Hidden)
