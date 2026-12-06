@@ -893,5 +893,5 @@ def _slime(m, P):
 
 ENRICH = {"Zombie": _zombie, "Skeleton": _skeleton, "Goblin": _goblin, "Knight": _knight, "Ogre": _ogre, "OgreTwinHead": _ogre,
           "Rat": _rat, "Bat": _bat, "Imp": _imp, "Spider": _spider, "Hound": _hound, "Serpent": _serpent, "Moth": _moth,
-          "Slagback": _slagback, "RimeLurker": _rime_lurker, "GloamStalker": _gloam, "Stonewatch": _stonewatch,
+          "Slagback": _slagback, "GloamStalker": _gloam, "Stonewatch": _stonewatch,
           "VeinLeech": _vein_leech, "Slime": _slime}

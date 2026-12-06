@@ -161,7 +161,7 @@ def chain_armour():
     rings = interp_rings(BODY_RINGS, zs, grow=1.2)
     t.add_mesh(METAL, torso_shell(rings, n=44))
     for i, (rx, ry, z) in enumerate(rings[1:-1]):
-        t.add_mesh(METAL, sweep(oval_ring(rx + 0.15, ry + 0.15, z, 44), 0.32, n=4, cap_ends=False))
+        t.add_mesh(METAL, sweep(oval_ring(rx + 0.15, ry + 0.15, z, 40), 0.32, n=3, cap_ends=False))
     # Dagged hem: a ring of pointed tabs.
     for k in range(28):
         a0, a1 = 2 * math.pi * k / 28, 2 * math.pi * (k + 1) / 28

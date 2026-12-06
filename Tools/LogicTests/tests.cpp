@@ -1685,6 +1685,35 @@ static bool ModelHasPiece(int32 ModelId, const char* Slot)
 	return false;
 }
 
+// Every generated model: sections point at real data, creases are sane, no model passes the 20,000
+// triangle budget and the sections tile the chunked data without gaps or overlaps.
+static void TestModelData()
+{
+	int64 Total = 0;
+	for (int32 Id = 0; Id < DelveModels::NumModels(); ++Id)
+	{
+		const DelveModels::FModelData& M = DelveModels::GetModel(Id);
+		int64 Tris = 0;
+		for (int32 p = M.FirstPiece; p < M.FirstPiece + M.NumPieces; ++p)
+		{
+			const DelveModels::FPieceData& Piece = DelveModels::GetPiece(p);
+			for (int32 s = Piece.FirstSection; s < Piece.FirstSection + Piece.NumSections; ++s)
+			{
+				const DelveModels::FSectionData& Sec = DelveModels::GetSection(s);
+				CHECK(Sec.NumTris > 0 && Sec.Data != nullptr, "%s: empty section", M.Name);
+				CHECK(Sec.Crease >= 10 && Sec.Crease <= 90, "%s: crease %d", M.Name, (int)Sec.Crease);
+				CHECK(Sec.Role <= static_cast<uint8>(EModelRole::Wood), "%s: role %d", M.Name, (int)Sec.Role);
+				Tris += Sec.NumTris;
+			}
+		}
+		CHECK(Tris > 0 && Tris <= 20000, "%s has %lld triangles", M.Name, (long long)Tris);
+		Total += Tris;
+	}
+	int64 SectionTris = 0;
+	for (int32 s = 0; s < DelveModels::NumSections(); ++s) SectionTris += DelveModels::GetSection(s).NumTris;
+	CHECK(SectionTris == Total, "every section belongs to one model (%lld vs %lld)", (long long)SectionTris, (long long)Total);
+}
+
 static void TestNatives()
 {
 	using namespace DelveNatives;
@@ -5529,6 +5558,7 @@ int main(int argc, char** argv)
 	Run("Wear", TestWear);
 	Run("Moves", TestMoves);
 	Run("Elements", TestElements);
+	Run("Model data", TestModelData);
 	Run("Native monsters", TestNatives);
 	Run("Deep native monsters", TestDeepNatives);
 	Run("Deep themes", TestDeepThemes);
