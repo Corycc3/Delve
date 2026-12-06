@@ -32,7 +32,8 @@ def smooth_normals(T, crease_deg=60.0):
     np.add.at(vn, inv, np.repeat(fn, 3, axis=0))
     vn /= np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-12)
     corner = vn[inv].reshape(-1, 3, 3)
-    sharp = np.einsum("ijk,ik->ij", corner, fnu) < math.cos(math.radians(crease_deg))
+    cos_c = np.cos(np.radians(np.broadcast_to(np.asarray(crease_deg, float), (len(T),))))[:, None]
+    sharp = np.einsum("ijk,ik->ij", corner, fnu) < cos_c
     corner[sharp] = np.repeat(fnu[:, None, :], 3, axis=1)[sharp]
     return fnu, corner
 
@@ -100,13 +101,14 @@ def raster(model, palette=None, elev=12, azim=-35, height=520, ss=2, bg=(0.13, 0
     pal = dict(PALETTE)
     if palette:
         pal.update(palette)
-    items = model.assembled()
-    roles = np.array([r for r, _ in items])
-    T = np.array([t for _, t in items], float)
+    items = model.assembled(with_crease=True)
+    roles = np.array([r for r, _, _ in items])
+    T = np.array([t for _, t, _ in items], float)
+    creases = np.array([c for _, _, c in items], float)
     if upright:
         T = T[:, :, [2, 1, 0]] * np.array([-1, 1, 1])   # stand weapons on end (blade up)
     T[:, :, 1] *= -1
-    fnu, corner = smooth_normals(T)
+    fnu, corner = smooth_normals(T, creases)
     fnu, corner = -fnu, -corner
     e, a = math.radians(elev), math.radians(azim)
     V = np.array([math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), math.sin(e)])

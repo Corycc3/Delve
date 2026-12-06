@@ -15,6 +15,9 @@ ROLE_NAMES = ["Metal", "Grip", "Trim", "Gem", "Skin", "Cloth", "Cloth2", "Leathe
               "Body", "Accent", "Eye", "Dark", "Bone", "Flesh", "Wood"]
 
 
+# Faces meeting at more than this angle keep a hard edge (matches DelveModels.cpp).
+DEFAULT_CREASE = 60
+
 # Global smoothness: every curved primitive gets this many times the segments it asks for.
 QUALITY = 1.8
 
@@ -178,12 +181,25 @@ class Piece:
         self.slot = slot
         self.pivot = tuple(float(v) for v in pivot)
         self.sections = {}   # role -> list of triangles (pivot-relative)
+        self.crease = {}     # role -> crease angle in degrees (sharper edges than the default 60)
 
     def add(self, role, pts, world=False):
         """Adds the hull of pts. Points are pivot-relative unless world=True."""
         if world:
             pts = [(p[0] - self.pivot[0], p[1] - self.pivot[1], p[2] - self.pivot[2]) for p in pts]
         self.sections.setdefault(role, []).extend(hull(pts))
+        return self
+
+    def add_mesh(self, role, tris, world=False, crease=None):
+        """Adds ready-made outward-wound triangles (from shapes.py). Pivot-relative unless world=True.
+        crease (degrees) makes this role's section in this piece keep edges sharper than 60 degrees
+        crisp (chiselled stone); the smallest value asked for wins."""
+        if crease is not None:
+            self.crease[role] = min(self.crease.get(role, DEFAULT_CREASE), crease)
+        if world:
+            px, py, pz = self.pivot
+            tris = [tuple((v[0] - px, v[1] - py, v[2] - pz) for v in t) for t in tris]
+        self.sections.setdefault(role, []).extend(tris)
         return self
 
     def tri_count(self):
@@ -207,11 +223,13 @@ class Model:
     def tri_count(self):
         return sum(p.tri_count() for p in self.pieces)
 
-    def assembled(self):
-        """[(role, tri)] with every piece at its rest pivot."""
+    def assembled(self, with_crease=False):
+        """[(role, tri)] with every piece at its rest pivot ([(role, tri, crease)] with with_crease)."""
         out = []
         for p in self.pieces:
             for role, tris in p.sections.items():
+                c = p.crease.get(role, DEFAULT_CREASE)
                 for t in tris:
-                    out.append((role, tuple(tuple(np.add(v, p.pivot)) for v in t)))
+                    tri = tuple(tuple(np.add(v, p.pivot)) for v in t)
+                    out.append((role, tri, c) if with_crease else (role, tri))
         return out
