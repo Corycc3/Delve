@@ -270,7 +270,7 @@ void ADungeonRoom::SpawnFurniture()
 					Slab->GetInstanceTransform(i, X, false);
 					const FVector D = X.GetLocation() - At;
 					const double Out = D.X * Facing.X + D.Y * Facing.Y, Along = D.Y * Facing.X - D.X * Facing.Y;
-					if (Out > -DelveRemains::HalfDepth + DelveProps::PlinthDepth && Out < DelveRemains::HalfDepth + 25.0
+					if (Out > -DelveRemains::HalfDepth + DelveProps::PlinthDepth && Out < DelveRemains::FrontReach + 5.0
 						&& FMath::Abs(Along) < DelveRemains::HalfWidth + 10.0 && D.Z > 3.0 && D.Z < 160.0)
 					{
 						return false;

@@ -4252,7 +4252,7 @@ static void TestFallenDelver()
 		std::printf("        remains: %d bones parts, %d kit parts; x %.0f to %.0f, y +-%.0f, z %.0f to %.0f\n", Body.Parts.Num(), Kit.Parts.Num(), MinX, MaxX, MaxY, MinZ, MaxZ);
 		CHECK(Body.Parts.Num() > 40 && Kit.Parts.Num() >= 12, "bones and kit are built (%d, %d parts)", Body.Parts.Num(), Kit.Parts.Num());
 		CHECK(MinX > -HalfDepth + DelveProps::PlinthDepth - 1.f, "nothing goes into the wall or its plinth behind them (%.1f)", MinX);
-		CHECK(MaxX < HalfDepth + 25.f && MaxY < HalfWidth + 5.f, "they keep to their footprint (x up to %.0f, y +-%.0f)", MaxX, MaxY);
+		CHECK(MaxX < FrontReach && MaxY < HalfWidth + 5.f, "they keep to their footprint (x up to %.0f, y +-%.0f)", MaxX, MaxY);
 		CHECK(MinZ > -3.f && MaxZ < 110.f, "lying on the floor, slumped low (z %.1f to %.1f)", MinZ, MaxZ);
 		int32 Rooms = 0, Placed = 0, Bad = 0, Crowded = 0;
 		for (int32 f = 0; f < 60; ++f)
@@ -4295,7 +4295,7 @@ static void TestFallenDelver()
 					{
 						const double DX = X.T.X - Room->RemainsSpot.X, DY = X.T.Y - Room->RemainsSpot.Y;
 						const double LX = DX * C + DY * S, LY = -DX * S + DY * C;
-						if (LX > -HalfDepth + DelveProps::PlinthDepth && LX < HalfDepth + 25.0 && FMath::Abs(LY) < HalfWidth + 10.0 && X.T.Z > 3.0 && X.T.Z < 160.0)
+						if (LX > -HalfDepth + DelveProps::PlinthDepth && LX < FrontReach + 5.0 && FMath::Abs(LY) < HalfWidth + 10.0 && X.T.Z > 3.0 && X.T.Z < 160.0)
 						{
 							if (Crowded++ < 12) std::printf("        crowded: setpiece %d surf %d room %d slab %d mesh %d at local (%.0f, %.0f, %.0f) size (%.2f %.2f %.2f)\n", (int)Room->SetPiece, (int)Room->SlabKeys[c].Surface, f, c, (int)(Room->SlabKeys[c].Mesh == Dungeon::CubePath ? 0 : Room->SlabKeys[c].Mesh == Dungeon::CylinderPath ? 1 : Room->SlabKeys[c].Mesh == Dungeon::SpherePath ? 2 : 3), LX, LY, X.T.Z, X.S.X, X.S.Y, X.S.Z);
 						}

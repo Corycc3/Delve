@@ -157,72 +157,76 @@ namespace DelveRemains
 
 	FProp Bones()
 	{
-		// Sitting with their back to the wall (its face is at X = -HalfDepth), head fallen forward onto the chest,
-		// the left knee drawn up and the right leg out along the floor, on what's left of their cloak.
+		// Sitting with their back to the wall, head fallen forward, the left knee drawn up and the right leg out along
+		// the floor, on what's left of their cloak. Sized to the adventurer's frame (Tools/ModelBuilder/body.py): hip
+		// to shoulders 52 cm, shoulders 42 cm apart, 57 cm arms, 91 cm legs; sitting, the skull's crown is about 95 cm up.
 		FProp P;
 		const float Back = -HalfDepth + DelveProps::PlinthDepth + 6.f;   // (in front of the wall's plinth, where it has one)
-		AddPart(P, EShape::Cube, FVector(Back + 38.f, 0.f, 1.f), FVector(74.f, 96.f, 2.f), Cloak, ESurface::Cloth, FRotator(0.f, 8.f, 0.f));
-		AddPart(P, EShape::Cube, FVector(Back + 4.f, 0.f, 30.f), FVector(4.f, 70.f, 56.f), Cloak * 0.85f, ESurface::Cloth, FRotator(-8.f, 0.f, 0.f));   // up the wall behind
+		AddPart(P, EShape::Cube, FVector(Back + 46.f, 0.f, 1.f), FVector(90.f, 110.f, 2.f), Cloak, ESurface::Cloth, FRotator(0.f, 6.f, 0.f));
+		AddPart(P, EShape::Cube, FVector(Back + 5.f, 0.f, 34.f), FVector(4.f, 80.f, 64.f), Cloak * 0.85f, ESurface::Cloth, FRotator(-8.f, 0.f, 0.f));   // up the wall behind
 		// Pelvis and spine, leaning back to the wall.
-		AddPart(P, EShape::Sphere, FVector(Back + 18.f, 0.f, 10.f), FVector(22.f, 30.f, 14.f), Bone, ESurface::Bone);
-		const FVector Hip(Back + 16.f, 0.f, 14.f), Neck(Back + 6.f, 2.f, 66.f);
-		for (int32 k = 0; k < 7; ++k)
+		const FVector Hip(Back + 18.f, 0.f, 15.f), Neck(Back + 7.f, 2.f, 66.f);
+		AddPart(P, EShape::Sphere, Hip + FVector(1.f, 0.f, -3.f), FVector(26.f, 36.f, 17.f), Bone, ESurface::Bone);
+		for (int32 k = 0; k < 8; ++k)
 		{
-			const float T = (k + 0.5f) / 7.f;
-			AddPart(P, EShape::Cylinder, FMath::Lerp(Hip, Neck, T), FVector(7.f, 7.f, 5.f), k % 2 ? OldBone : Bone, ESurface::Bone, FRotator(-10.f, 0.f, 0.f));
+			const float T = (k + 0.5f) / 8.f;
+			AddPart(P, EShape::Cylinder, FMath::Lerp(Hip, Neck, T), FVector(9.f, 9.f, 5.5f), k % 2 ? OldBone : Bone, ESurface::Bone, FRotator(-12.f, 0.f, 0.f));
 		}
 		// Ribs: pairs of arcs round the chest, narrowing towards the bottom.
-		for (int32 r = 0; r < 5; ++r)
+		for (int32 r = 0; r < 6; ++r)
 		{
-			const FVector Spine = FMath::Lerp(Hip, Neck, 0.5f + r * 0.09f);
-			const float Wide = 12.f + 2.5f * r;
+			const FVector Spine = FMath::Lerp(Hip, Neck, 0.45f + r * 0.085f);
+			const float Wide = 13.f + 2.6f * r;
 			for (const float Side : { -1.f, 1.f })
 			{
-				const FVector Mid = Spine + FVector(9.f, Side * Wide, -3.f);
-				const FVector Front = Spine + FVector(17.f, Side * Wide * 0.35f, -6.f);
-				Slat(P, Spine + FVector(1.f, Side * 2.f, 0.f), Mid, 2.f, 2.5f, Bone, ESurface::Bone);
-				Slat(P, Mid, Front, 2.f, 2.5f, Bone, ESurface::Bone);
+				const FVector Mid = Spine + FVector(10.f, Side * Wide, -3.f);
+				const FVector Front = Spine + FVector(20.f, Side * Wide * 0.35f, -7.f);
+				Slat(P, Spine + FVector(1.f, Side * 2.f, 0.f), Mid, 2.5f, 3.f, Bone, ESurface::Bone);
+				Slat(P, Mid, Front, 2.5f, 3.f, Bone, ESurface::Bone);
 			}
 		}
+		Slat(P, Hip + FVector(17.f, 0.f, 24.f), Neck + FVector(18.f, -2.f, -12.f), 3.f, 4.f, OldBone, ESurface::Bone);   // breastbone
 		// The skull, fallen forward and to one side, the jaw come loose beside the hip.
-		AddPart(P, EShape::Sphere, Neck + FVector(8.f, 4.f, 6.f), FVector(17.f, 15.f, 16.f), Bone, ESurface::Bone);
-		AddPart(P, EShape::Cube, Neck + FVector(14.f, 4.f, 0.f), FVector(8.f, 10.f, 5.f), Bone, ESurface::Bone, FRotator(-30.f, 10.f, 0.f));
+		const FVector Skull = Neck + FVector(9.f, 5.f, 15.f);
+		AddPart(P, EShape::Sphere, Skull, FVector(24.f, 20.f, 23.f), Bone, ESurface::Bone);
+		AddPart(P, EShape::Cube, Skull + FVector(7.f, 0.f, -10.f), FVector(11.f, 13.f, 7.f), Bone, ESurface::Bone, FRotator(-30.f, 10.f, 0.f));   // cheekbones and teeth
 		for (const float Side : { -1.f, 1.f })
 		{
-			AddPart(P, EShape::Sphere, Neck + FVector(13.f, 4.f + Side * 3.5f, 7.f), FVector(4.f, 4.f, 4.f), Soot, ESurface::Plain);   // eye sockets
+			AddPart(P, EShape::Sphere, Skull + FVector(10.f, Side * 5.f, -1.f), FVector(5.5f, 5.5f, 5.5f), Soot, ESurface::Plain);   // eye sockets
 		}
-		AddPart(P, EShape::Cube, FVector(Back + 30.f, 22.f, 2.f), FVector(9.f, 10.f, 4.f), OldBone, ESurface::Bone, FRotator(0.f, 40.f, 0.f));
+		AddPart(P, EShape::Cube, FVector(Back + 34.f, 26.f, 2.5f), FVector(12.f, 13.f, 5.f), OldBone, ESurface::Bone, FRotator(0.f, 40.f, 0.f));   // the jaw
 		// Arms: shoulders against the wall, one hand in the lap, one fallen to the floor.
-		const FVector ShoulderL = Neck + FVector(0.f, 17.f, -6.f), ShoulderR = Neck + FVector(0.f, -17.f, -6.f);
-		Slat(P, ShoulderL, ShoulderR, 3.f, 3.f, OldBone, ESurface::Bone);   // collarbones
-		const FVector ElbowL = ShoulderL + FVector(10.f, 8.f, -26.f), ElbowR = ShoulderR + FVector(6.f, -10.f, -27.f);
-		Rod(P, ShoulderL, ElbowL, 5.f, Bone, ESurface::Bone);
-		Rod(P, ShoulderR, ElbowR, 5.f, Bone, ESurface::Bone);
-		const FVector HandL = FVector(Back + 34.f, 6.f, 20.f), HandR = FVector(Back + 26.f, -38.f, 3.f);
-		Rod(P, ElbowL, HandL, 4.f, OldBone, ESurface::Bone);
-		Rod(P, ElbowR, HandR, 4.f, OldBone, ESurface::Bone);
-		for (int32 f = 0; f < 3; ++f)
+		const FVector ShoulderL = Neck + FVector(0.f, 21.f, -4.f), ShoulderR = Neck + FVector(0.f, -21.f, -4.f);
+		Slat(P, ShoulderL, ShoulderR, 3.5f, 3.5f, OldBone, ESurface::Bone);   // collarbones
+		const FVector ElbowL = ShoulderL + FVector(10.f, 8.f, -26.f), ElbowR = ShoulderR + FVector(8.f, -8.f, -27.f);
+		Rod(P, ShoulderL, ElbowL, 6.f, Bone, ESurface::Bone);
+		Rod(P, ShoulderR, ElbowR, 6.f, Bone, ESurface::Bone);
+		const FVector HandL = ElbowL + FVector(21.f, -17.f, -11.f), HandR = ElbowR + FVector(8.f, -9.f, -27.f);
+		Rod(P, ElbowL, HandL, 5.f, OldBone, ESurface::Bone);
+		Rod(P, ElbowR, HandR, 5.f, OldBone, ESurface::Bone);
+		for (int32 f = 0; f < 4; ++f)
 		{
-			Slat(P, HandR, HandR + FVector(7.f, -3.f + f * 3.f, -1.f), 1.5f, 1.5f, OldBone, ESurface::Bone);
+			Slat(P, HandR, HandR + FVector(9.f, -4.f + f * 2.7f, -6.f), 1.8f, 1.8f, OldBone, ESurface::Bone);
+			Slat(P, HandL, HandL + FVector(8.f, -4.f + f * 2.7f, -3.f), 1.8f, 1.8f, OldBone, ESurface::Bone);
 		}
 		// Legs: the left knee up, the right leg out along the floor.
-		const FVector HipL = Hip + FVector(2.f, 10.f, -4.f), HipR = Hip + FVector(2.f, -10.f, -4.f);
-		const FVector KneeL = HipL + FVector(36.f, 6.f, 26.f), HeelL = KneeL + FVector(24.f, 2.f, -34.f);
-		const FVector KneeR = HipR + FVector(40.f, -6.f, -2.f), HeelR = KneeR + FVector(40.f, -4.f, -2.f);
-		Rod(P, HipL, KneeL, 6.f, Bone, ESurface::Bone);
-		Rod(P, KneeL, HeelL, 5.f, Bone, ESurface::Bone);
-		Rod(P, HipR, KneeR, 6.f, Bone, ESurface::Bone);
-		Rod(P, KneeR, HeelR, 5.f, Bone, ESurface::Bone);
-		AddPart(P, EShape::Sphere, KneeL, FVector(7.f, 7.f, 7.f), OldBone, ESurface::Bone);
-		AddPart(P, EShape::Sphere, KneeR, FVector(7.f, 7.f, 7.f), OldBone, ESurface::Bone);
+		const FVector HipL = Hip + FVector(2.f, 11.f, -4.f), HipR = Hip + FVector(2.f, -11.f, -4.f);
+		const FVector KneeL = HipL + FVector(36.f, 6.f, 28.f), HeelL = KneeL + FVector(25.f, 2.f, -35.f);
+		const FVector KneeR = HipR + FVector(45.f, -6.f, -2.f), HeelR = KneeR + FVector(43.f, -4.f, -4.f);
+		Rod(P, HipL, KneeL, 7.5f, Bone, ESurface::Bone);
+		Rod(P, KneeL, HeelL, 6.5f, Bone, ESurface::Bone);
+		Rod(P, HipR, KneeR, 7.5f, Bone, ESurface::Bone);
+		Rod(P, KneeR, HeelR, 6.5f, Bone, ESurface::Bone);
+		AddPart(P, EShape::Sphere, KneeL, FVector(9.f, 9.f, 9.f), OldBone, ESurface::Bone);
+		AddPart(P, EShape::Sphere, KneeR, FVector(9.f, 9.f, 9.f), OldBone, ESurface::Bone);
 		// What's left of their boots.
-		AddPart(P, EShape::Cube, HeelL + FVector(8.f, 0.f, 3.f), FVector(24.f, 11.f, 8.f), DarkLeather, ESurface::Leather);
-		AddPart(P, EShape::Cube, HeelR + FVector(6.f, 0.f, 6.f), FVector(10.f, 11.f, 24.f), DarkLeather, ESurface::Leather, FRotator(-15.f, 0.f, 0.f));
+		AddPart(P, EShape::Cube, HeelL + FVector(10.f, 0.f, 3.f), FVector(29.f, 12.f, 9.f), DarkLeather, ESurface::Leather);
+		AddPart(P, EShape::Cube, HeelR + FVector(6.f, 0.f, 9.f), FVector(11.f, 12.f, 28.f), DarkLeather, ESurface::Leather, FRotator(-15.f, 0.f, 0.f));
 		// Their lantern, tipped over and long burnt out.
-		const FVector Lamp(Back + 70.f, 44.f, 7.f);
-		AddPart(P, EShape::Cylinder, Lamp, FVector(13.f, 13.f, 18.f), Brass * 0.6f, ESurface::Metal, FRotator(90.f, 30.f, 0.f));
-		AddPart(P, EShape::Cylinder, Lamp, FVector(10.f, 10.f, 15.f), Soot, ESurface::Plain, FRotator(90.f, 30.f, 0.f));
-		AddPart(P, EShape::Cone, Lamp + FVector(-8.f, -5.f, 0.f), FVector(13.f, 13.f, 7.f), Brass * 0.6f, ESurface::Metal, FRotator(90.f, 210.f, 0.f));
+		const FVector Lamp(Back + 80.f, 52.f, 8.f);
+		AddPart(P, EShape::Cylinder, Lamp, FVector(15.f, 15.f, 21.f), Brass * 0.6f, ESurface::Metal, FRotator(90.f, 30.f, 0.f));
+		AddPart(P, EShape::Cylinder, Lamp, FVector(12.f, 12.f, 17.f), Soot, ESurface::Plain, FRotator(90.f, 30.f, 0.f));
+		AddPart(P, EShape::Cone, Lamp + FVector(-9.f, -5.f, 0.f), FVector(15.f, 15.f, 8.f), Brass * 0.6f, ESurface::Metal, FRotator(90.f, 210.f, 0.f));
 		P.HalfDepth = HalfDepth;
 		P.HalfWidth = HalfWidth;
 		return P;
@@ -231,31 +235,32 @@ namespace DelveRemains
 	FProp Gear()
 	{
 		FProp P;
-		const float Back = -HalfDepth + DelveProps::PlinthDepth + 6.f;   // (in front of the wall's plinth, where it has one)
+		const float Back = -HalfDepth + DelveProps::PlinthDepth + 6.f;
 		// The helmet, rolled off beside them.
-		const FVector Helm(Back + 52.f, 66.f, 13.f);
-		AddPart(P, EShape::Sphere, Helm, FVector(26.f, 24.f, 24.f), Steel * 0.8f, ESurface::Metal, FRotator(0.f, 0.f, 70.f));
-		AddPart(P, EShape::Cylinder, Helm + FVector(0.f, -5.f, -1.f), FVector(27.f, 27.f, 4.f), Rust, ESurface::Metal, FRotator(0.f, 0.f, 70.f));
-		AddPart(P, EShape::Cube, Helm + FVector(11.f, 0.f, 0.f), FVector(4.f, 3.f, 18.f), Rust, ESurface::Metal, FRotator(0.f, 0.f, 70.f));   // nasal
+		const FVector Helm(Back + 56.f, 80.f, 15.f);
+		AddPart(P, EShape::Sphere, Helm, FVector(30.f, 28.f, 28.f), Steel * 0.8f, ESurface::Metal, FRotator(0.f, 0.f, 70.f));
+		AddPart(P, EShape::Cylinder, Helm + FVector(0.f, -6.f, -1.f), FVector(31.f, 31.f, 5.f), Rust, ESurface::Metal, FRotator(0.f, 0.f, 70.f));
+		AddPart(P, EShape::Cube, Helm + FVector(13.f, 0.f, 0.f), FVector(4.f, 3.f, 21.f), Rust, ESurface::Metal, FRotator(0.f, 0.f, 70.f));   // nasal
 		// The shield, propped against the wall at their right, dented and faded.
-		const FVector Shield(Back + 10.f, -62.f, 31.f);
-		AddPart(P, EShape::Cylinder, Shield, FVector(58.f, 58.f, 5.f), Paint, ESurface::Wood, FRotator(-72.f, 0.f, 0.f));
-		AddPart(P, EShape::Cylinder, Shield + FVector(1.f, 0.f, 0.f), FVector(62.f, 62.f, 3.f), Rust, ESurface::Metal, FRotator(-72.f, 0.f, 0.f));   // rim
-		AddPart(P, EShape::Sphere, Shield + FVector(3.f, 0.f, 1.f), FVector(13.f, 13.f, 9.f), Steel * 0.7f, ESurface::Metal, FRotator(-72.f, 0.f, 0.f));   // boss
+		const FVector Shield(Back + 10.f, -72.f, 35.f);
+		AddPart(P, EShape::Cylinder, Shield, FVector(66.f, 66.f, 5.f), Paint, ESurface::Wood, FRotator(-72.f, 0.f, 0.f));
+		AddPart(P, EShape::Cylinder, Shield + FVector(1.f, 0.f, 0.f), FVector(70.f, 70.f, 3.f), Rust, ESurface::Metal, FRotator(-72.f, 0.f, 0.f));   // rim
+		AddPart(P, EShape::Sphere, Shield + FVector(3.f, 0.f, 1.f), FVector(15.f, 15.f, 10.f), Steel * 0.7f, ESurface::Metal, FRotator(-72.f, 0.f, 0.f));   // boss
 		// The sword across the floor in front of them, snapped a hand's width above the guard.
-		const FVector Grip(Back + 62.f, -18.f, 3.f);
+		const FVector Grip(Back + 70.f, -22.f, 3.f);
 		const FVector Along = FVector(0.35f, 0.94f, 0.f);
-		Slat(P, Grip - Along * 16.f, Grip, 4.f, 4.f, Leather, ESurface::Leather);   // grip
-		AddPart(P, EShape::Sphere, Grip - Along * 18.f, FVector(6.f, 6.f, 6.f), Brass, ESurface::Metal);   // pommel
-		Slat(P, Grip + FVector(-0.94f, 0.35f, 0.f) * 12.f, Grip - FVector(-0.94f, 0.35f, 0.f) * 12.f, 3.f, 3.f, Brass, ESurface::Metal);   // guard
-		Slat(P, Grip + Along * 2.f, Grip + Along * 26.f, 6.f, 1.5f, Steel, ESurface::Metal);   // what's left of the blade
-		Slat(P, Grip + Along * 44.f + FVector(14.f, 6.f, -1.5f), Grip + Along * 82.f + FVector(14.f, 6.f, -1.5f), 6.f, 1.5f, Steel * 0.85f, ESurface::Metal);   // the rest
+		const FVector Across = FVector(-0.94f, 0.35f, 0.f);
+		Slat(P, Grip - Along * 20.f, Grip, 4.5f, 4.5f, Leather, ESurface::Leather);   // grip
+		AddPart(P, EShape::Sphere, Grip - Along * 22.f, FVector(7.f, 7.f, 7.f), Brass, ESurface::Metal);   // pommel
+		Slat(P, Grip + Across * 14.f, Grip - Across * 14.f, 3.5f, 3.5f, Brass, ESurface::Metal);   // guard
+		Slat(P, Grip + Along * 2.f, Grip + Along * 30.f, 7.f, 1.5f, Steel, ESurface::Metal);   // what's left of the blade
+		Slat(P, Grip + Along * 48.f + FVector(16.f, 6.f, -1.5f), Grip + Along * 92.f + FVector(16.f, 6.f, -1.5f), 7.f, 1.5f, Steel * 0.85f, ESurface::Metal);   // the rest
 		// Their pack, slumped at their left, a bedroll strapped across the top.
-		const FVector Pack(Back + 13.f, 50.f, 22.f);
-		AddPart(P, EShape::Cube, Pack, FVector(26.f, 34.f, 42.f), Leather, ESurface::Leather, FRotator(-12.f, 10.f, 0.f));
-		AddPart(P, EShape::Cube, Pack + FVector(6.f, 1.f, 16.f), FVector(20.f, 36.f, 12.f), DarkLeather, ESurface::Leather, FRotator(-30.f, 10.f, 0.f));   // flap
-		AddPart(P, EShape::Cylinder, Pack + FVector(-2.f, 0.f, 25.f), FVector(13.f, 13.f, 44.f), Cloak * 1.3f, ESurface::Cloth, FRotator(0.f, 10.f, 90.f));   // bedroll
-		AddPart(P, EShape::Cylinder, Pack + FVector(16.f, 14.f, -18.f), FVector(9.f, 9.f, 14.f), Wood, ESurface::Wood, FRotator(90.f, 70.f, 0.f));   // a spilled flask
+		const FVector Pack(Back + 19.f, 58.f, 25.f);
+		AddPart(P, EShape::Cube, Pack, FVector(30.f, 40.f, 48.f), Leather, ESurface::Leather, FRotator(-12.f, 10.f, 0.f));
+		AddPart(P, EShape::Cube, Pack + FVector(7.f, 1.f, 18.f), FVector(23.f, 42.f, 14.f), DarkLeather, ESurface::Leather, FRotator(-30.f, 10.f, 0.f));   // flap
+		AddPart(P, EShape::Cylinder, Pack + FVector(-2.f, 0.f, 29.f), FVector(15.f, 15.f, 50.f), Cloak * 1.3f, ESurface::Cloth, FRotator(0.f, 10.f, 90.f));   // bedroll
+		AddPart(P, EShape::Cylinder, Pack + FVector(19.f, 16.f, -20.f), FVector(10.f, 10.f, 16.f), Wood, ESurface::Wood, FRotator(90.f, 70.f, 0.f));   // a spilled flask
 		P.HalfDepth = HalfDepth;
 		P.HalfWidth = HalfWidth;
 		return P;

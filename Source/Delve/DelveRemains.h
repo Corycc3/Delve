@@ -54,5 +54,7 @@ namespace DelveRemains
 	/** Their kit lying about them: helmet, broken sword, shield against the wall, pack. Hidden once searched. */
 	DelveProps::FProp Gear();
 	constexpr float HalfDepth = 55.f;
-	constexpr float HalfWidth = 90.f;
+	constexpr float HalfWidth = 105.f;
+	/** How far out from their origin their outstretched leg and sword reach. */
+	constexpr float FrontReach = 105.f;
 }

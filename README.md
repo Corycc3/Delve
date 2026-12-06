@@ -400,14 +400,14 @@ Each floor hides up to **4 secrets** in ordinary combat rooms, at most one per r
 
 ### Fallen delvers (very rare)
 
-Very rarely, an ordinary combat room holds the bones of an adventurer who got that far and no further. They sit slumped against a wall on what's left of their cloak, with a burnt-out lantern beside them, their helmet rolled away, a broken sword across the floor, a faded shield against the wall and their pack at their side. Like a chest, they can only be searched once the room is clear.
+Very rarely, an ordinary combat room holds the bones of an adventurer who got that far and no further, sized to the adventurer's own frame. They sit slumped against a wall on what's left of their cloak, with a burnt-out lantern beside them, their helmet rolled away, a broken sword across the floor, a faded shield against the wall and their pack at their side. Like a chest, they can only be searched once the room is clear.
 
 - **How rare:** once you've found one, the next can't turn up for 50 floors, and it surely has by the 100th. Every floor in between is equally likely, so it averages one every 75 floors. The floors count across expeditions and are saved with your profile. If you leave the remains unfound, they keep turning up until you search one. A profile from before this update starts counting from nothing.
 - **What they carried:** four pieces of gear, one for each of the four slots where you're furthest behind (empty slots first; never an off hand behind a two-handed weapon). Each piece is the same kind of item you wear in that slot, at **3 levels above the floor's item level** (or your deepest floor's, if that's deeper). That's one level past anything a boss or chest upgrade can give you on that floor. Every weapon and armour piece is enchanted, and jewellery carries the best of three rolls of properties. There's also a heavy purse (about five ornate chests' worth of gold) and 2 draughts.
 - **Who they were:** a name is scratched inside their shield. Their kit is gone from the bones once you've taken it.
 - It's haul like everything else: fall before you take the portal and the dungeon keeps it.
 
-Preview: `Docs/Rooms/fallen_delver.png` (`delve_tests --fallen fallen.json`, then `Tools/LogicTests/render_fallen.py`).
+Preview: `Docs/Rooms/fallen_delver.png`, with the adventurer model standing beside them for scale (`delve_tests --fallen fallen.json`, then `Tools/LogicTests/render_fallen.py`, which needs scipy for the model).
 
 Separately, many rooms have **pots and crates** you can smash with any attack. They aren't secrets: mostly empty, sometimes a few coins, rarely a draught or an item, and very rarely someone's hidden stash.
 
