@@ -143,6 +143,20 @@ void FDelveNav::AddObstacle(const TArray<FVector2D>& Polygon)
 	AddLoop(Polygon, true);
 }
 
+void FDelveNav::RemoveFirstObstacles(int32 Count)
+{
+	Count = FMath::Clamp(Count, 0, Obstacles.Num());
+	if (Count == 0)
+	{
+		return;
+	}
+	const TArray<FVector2D> KeepOutline = Outline;
+	TArray<TArray<FVector2D>> Keep;
+	for (int32 i = Count; i < Obstacles.Num(); ++i) Keep.Add(Obstacles[i]);
+	SetOutline(KeepOutline);
+	for (const TArray<FVector2D>& Poly : Keep) AddObstacle(Poly);
+}
+
 void FDelveNav::AddCircle(const FVector2D& Centre, float Radius, int32 Sides)
 {
 	// Circumscribed, so the polygon fully covers the round pillar.

@@ -83,7 +83,7 @@ void ADungeonEnemy::InitEnemy(const FEnemyDef& InDef, float InPower, ADungeonRoo
 
 	// Stand on the floor at the new size.
 	FVector Ground = GetActorLocation();
-	Ground.Z = (InRoom ? InRoom->GetActorLocation().Z : 0.f) + HalfHeight + 5.f;
+	Ground.Z = (InRoom ? InRoom->FloorZAt(Ground) : 0.f) + HalfHeight + 5.f;   // (up on a balcony, down in a pit)
 	SetActorLocation(Ground, false, nullptr, ETeleportType::TeleportPhysics);
 
 	BuildBody();
@@ -338,7 +338,7 @@ void ADungeonEnemy::Tick(float DeltaSeconds)
 		break;
 
 	case EEnemyState::Chase:
-		if (!TryChooseAttack(SurfaceDistance, Now))
+		if (!TryChooseAttack(SurfaceDistance, Now, CanReachByHeight(Player)))
 		{
 			UpdateMovement(Player, Dir, Distance, Now);
 		}
@@ -431,7 +431,11 @@ void ADungeonEnemy::UpdateMovement(ADungeonCharacter* Player, const FVector& Dir
 		const float Reach = bErratic ? 40.f : 50.f;
 		FVector Move = FVector::ZeroVector;
 		DebugSlot = Target;
-		if (SurfaceDistance > 300.f && Room.IsValid())
+		if (!CanReachByHeight(Player))
+		{
+			Move = SteerTowards(Target, Now);   // on another level: round by the stairs, however close it looks
+		}
+		else if (SurfaceDistance > 300.f && Room.IsValid())
 		{
 			const FVector Slot = Room->GetPackSlot(this, Target, GetRadius() + PlayerRadius + 60.f);
 			DebugSlot = Slot;
@@ -455,7 +459,7 @@ void ADungeonEnemy::UpdateMovement(ADungeonCharacter* Player, const FVector& Dir
 	case EEnemyBehavior::Ranged:
 	{
 		// Archers want a clear shot: if a pillar is in the way, they walk round until they have one.
-		const bool bClearShot = !Room.IsValid() || Room->IsWalkClear(Here, Target, 25.f);
+		const bool bClearShot = !Room.IsValid() || Room->IsShotClear(Here, Target, 25.f);   // (over a drop is fine)
 		if (Distance > 1300.f || !bClearShot)
 		{
 			AddMovementInput(SteerTowards(Target, Now));
@@ -505,7 +509,19 @@ void ADungeonEnemy::UpdateMovement(ADungeonCharacter* Player, const FVector& Dir
 	}
 }
 
-bool ADungeonEnemy::TryChooseAttack(float SurfaceDistance, float Now)
+bool ADungeonEnemy::CanReachByHeight(const ADungeonCharacter* Player) const
+{
+	if (!Player)
+	{
+		return false;
+	}
+	const float PlayerHalf = Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const float MyFeet = static_cast<float>(GetActorLocation().Z) - GetHalfHeight();
+	const float PlayerFeet = static_cast<float>(Player->GetActorLocation().Z) - PlayerHalf;
+	return Dungeon::WithinReachHeight(MyFeet, GetHalfHeight() * 2.f, PlayerFeet, PlayerHalf * 2.f);
+}
+
+bool ADungeonEnemy::TryChooseAttack(float SurfaceDistance, float Now, bool bCanReach)
 {
 	if (Now < NextAttackTime || Def.Attacks.Num() == 0)
 	{
@@ -524,6 +540,11 @@ bool ADungeonEnemy::TryChooseAttack(float SurfaceDistance, float Now)
 		if (A.Kind == EAttackKind::Summon && (Def.SummonPool.Num() == 0 || !Room.IsValid() || Room->GetAliveCount() >= 8))
 		{
 			continue;
+		}
+		const bool bBlow = A.Kind == EAttackKind::Melee || A.Kind == EAttackKind::Sweep || A.Kind == EAttackKind::Slam || A.Kind == EAttackKind::Charge;
+		if (bBlow && !bCanReach)
+		{
+			continue;   // you're up on a balcony or down in a pit: no swinging at thin air
 		}
 		Candidates.Add(i);
 		TotalWeight += A.Weight;
@@ -677,7 +698,7 @@ void ADungeonEnemy::UpdateTelegraph(const ADungeonCharacter* Player, float Now)
 		Anchor = Player->GetActorLocation();
 		Yaw = Player->GetActorRotation().Yaw;
 	}
-	Anchor.Z = FloorZ;
+	Anchor.Z = Room.IsValid() ? Room->FloorZAt(Anchor) : FloorZ;
 	for (UProceduralMeshComponent* Mesh : { TeleOutline.Get(), TeleFill.Get() })
 	{
 		Mesh->SetWorldLocationAndRotation(Anchor, FRotator(0.f, Yaw, 0.f));
@@ -802,7 +823,7 @@ void ADungeonEnemy::ExecuteAttack(ADungeonCharacter* Player, float Now)
 		{
 			Target = OwningRoom->ClampToInterior(Target, GetRadius() + 100.f);
 		}
-		Target.Z = GetActorLocation().Z;
+		Target.Z = (Room.IsValid() ? Room->FloorZAt(Target) : static_cast<float>(GetActorLocation().Z) - GetHalfHeight()) + GetHalfHeight() + 5.f;
 		const FVector Face = (Player->GetActorLocation() - Target).GetSafeNormal2D();
 		Delve::Sfx(this, ESfx::Portal, GetActorLocation(), 0.6f);
 		TeleportTo(Target, Face.Rotation());
@@ -859,7 +880,7 @@ void ADungeonEnemy::UpdateActive(ADungeonCharacter* Player, float DeltaSeconds, 
 	case EAttackKind::Charge:
 		GetCharacterMovement()->MaxWalkSpeed = CurrentAttack.Speed * SpeedFactor();
 		AddMovementInput(LockedDirection);
-		if (!bActiveHitDone && SurfaceDistance <= CurrentAttack.HitRange)
+		if (!bActiveHitDone && SurfaceDistance <= CurrentAttack.HitRange && CanReachByHeight(Player))
 		{
 			bActiveHitDone = true;
 			Player->ReceiveAttack(AttackDamage(Mult), this, GetActorLocation(), CurrentAttack.Element);
@@ -952,6 +973,10 @@ void ADungeonEnemy::FinishAttack(float Now)
 
 void ADungeonEnemy::HitPlayerInRadius(ADungeonCharacter* Player, float Radius, float HalfAngle, float DamageMult)
 {
+	if (!CanReachByHeight(Player))
+	{
+		return;   // up on a balcony or down in a pit, out of reach
+	}
 	FVector ToPlayer = Player->GetActorLocation() - GetActorLocation();
 	ToPlayer.Z = 0.f;
 	const float SurfaceDistance = static_cast<float>(ToPlayer.Size()) - GetRadius() - PlayerRadius;
@@ -994,10 +1019,21 @@ void ADungeonEnemy::FireProjectile(const FVector& Direction, float Speed, float 
 
 void ADungeonEnemy::SpawnShot(const FVector& Direction, float Speed, float Damage, const FLinearColor& Color, bool bArrow, EElement Element)
 {
-	// Shots fly level at chest height so they can be blocked with the shield.
-	const FVector Dir = Direction.GetSafeNormal2D();
+	// Shots fly at chest height so they can be blocked with the shield: level, unless you're on another
+	// level (a balcony, a pit), when a shot aimed your way dips or climbs to meet you.
+	FVector Dir = Direction.GetSafeNormal2D();
 	FVector Start = GetActorLocation() + Dir * (GetRadius() + 40.f);
 	Start.Z = GetActorLocation().Z - GetHalfHeight() + 100.f;
+	if (const ADungeonCharacter* Player = Cast<ADungeonCharacter>(UGameplayStatics::GetPlayerPawn(this, 0)))
+	{
+		const FVector Chest = Player->GetActorLocation() - FVector(0.f, 0.f, Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 100.f);
+		const FVector ToChest = Chest - Start;
+		const double Across = ToChest.Size2D();
+		if (FMath::Abs(ToChest.Z) > 40.0 && Across > 1.0 && FVector::DotProduct(Dir, ToChest.GetSafeNormal2D()) > 0.7f)
+		{
+			Dir = (Dir * Across + FVector(0.f, 0.f, ToChest.Z)).GetSafeNormal();
+		}
+	}
 	const FTransform SpawnTransform(Dir.Rotation(), Start);
 
 	ADungeonProjectile* Shot = GetWorld()->SpawnActorDeferred<ADungeonProjectile>(

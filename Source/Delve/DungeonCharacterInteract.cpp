@@ -48,7 +48,8 @@ void ADungeonCharacter::UpdateInteractTarget()
 			continue;
 		}
 		const float Score = static_cast<float>(FVector::Dist2D(It->GetActorLocation(), GetActorLocation())) / 170.f;
-		if (Score < Best && FMath::Abs(It->GetActorLocation().Z - GetActorLocation().Z) < 300.f)
+		const float Feet = static_cast<float>(GetActorLocation().Z) - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		if (Score < Best && FMath::Abs(static_cast<float>(It->GetActorLocation().Z) - Feet) < Dungeon::SameLevelHeight)   // on your level (not up on a balcony)
 		{
 			Best = Score;
 			InteractPickup = *It;

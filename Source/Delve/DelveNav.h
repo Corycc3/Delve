@@ -30,6 +30,9 @@ public:
 	void AddBox(const FVector2D& Centre, const FVector2D& HalfSize);
 
 	bool HasOutline() const { return Outline.Num() >= 3; }
+	int32 NumObstacles() const { return Obstacles.Num(); }
+	/** Takes away the first Count obstacles (in the order they were added); the rest stay. */
+	void RemoveFirstObstacles(int32 Count);
 
 	/** Can a body of this radius stand here (inside the outline, clear of every wall and obstacle)? */
 	bool CanStand(const FVector2D& Point, float Radius) const;

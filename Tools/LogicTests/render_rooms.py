@@ -71,15 +71,28 @@ def render(room, eye, target, W, H, fov=60, ss=2, exposure=1.2, falloff=1800.0, 
     for (sh,x,y,z,p,yw,r,sx,sy,sz,cr,cg,cb,su) in room["parts"]:
         U=UNIT[int(sh)]
         M=rotm(p,yw,r)
+        if int(sh)==0 and max(sx,sy,sz)>3.0:
+            # Big boxes (a pit's floor, a balcony) in pieces, so the camera can stand on or next to them
+            # (the rasterizer drops any triangle that reaches behind the camera).
+            n=[max(1,int(math.ceil(q/2.0))) for q in (sx,sy,sz)]
+            for i in range(n[0]):
+                for j in range(n[1]):
+                    for k in range(n[2]):
+                        o=np.array([(i+.5)/n[0]-.5,(j+.5)/n[1]-.5,(k+.5)/n[2]-.5])*np.array([sx,sy,sz])*100
+                        v=(U*np.array([sx/n[0],sy/n[1],sz/n[2]])*100+o)@M.T+np.array([x,y,z])
+                        tris.append(v); info+=[(cr,cg,cb,int(su))]*len(v)
+            continue
         v=(U*np.array([sx,sy,sz])*100)@M.T+np.array([x,y,z])
         tris.append(v); info+= [(cr,cg,cb,int(su))]*len(v)
     # floor quad
     O=np.array(room["outline"]); mn=O.min(0)-100; mx=O.max(0)+100
     from matplotlib.path import Path as MPath
     path=MPath(O); st=room.get("floorStep",100.0); fl=[]
+    holes=[MPath(np.array(h)) for h in room.get("holes",[])]   # pits: no floor over them
     for x in np.arange(mn[0],mx[0],st):
         for y in np.arange(mn[1],mx[1],st):
             if not path.contains_point((x+st/2,y+st/2),radius=0) : continue
+            if any(h.contains_point((x+st/2,y+st/2)) for h in holes): continue
             fl.append([[x,y,0],[x+st,y,0],[x+st,y+st,0]]); fl.append([[x,y,0],[x+st,y+st,0],[x,y+st,0]])
     if fl:
         fl=np.array(fl); tris.append(fl); fc=room["floor"]; info+=[(fc[0],fc[1],fc[2],room.get("floorSurf",1))]*len(fl)

@@ -172,6 +172,12 @@ void ADungeonCharacter::ApplyMeleeHits()
 			continue;
 		}
 		const FVector L = Enemy->GetActorLocation();
+		// Not down off a balcony's edge or up out of a pit beyond your reach (a tall foe's head still is).
+		const float MyHalf = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		if (!Dungeon::WithinReachHeight(static_cast<float>(Origin.Z) - MyHalf, MyHalf * 2.f, static_cast<float>(L.Z) - Enemy->GetHalfHeight(), Enemy->GetHalfHeight() * 2.f))
+		{
+			continue;
+		}
 		if (DelveMoves::InShape(Spec, Origin2D, Forward2D, FVector2D(L.X, L.Y), Enemy->GetRadius()))
 		{
 			Targets.Add(Enemy);

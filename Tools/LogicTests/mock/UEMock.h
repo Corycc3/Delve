@@ -170,6 +170,9 @@ struct FMockWorldState
 	// Where a sweeping move may go: return false to stop it where it is (a wall, a shut gate). The test
 	// that turns the world on supplies it; without one, moves always succeed.
 	std::function<bool(AActor* Mover, const FVector& From, const FVector& To)> CanMove;
+	// The floor's height under a spot (balconies, pits, stairs): a walking character's feet are kept on it.
+	// Without one, characters keep whatever height they have.
+	std::function<double(const FVector& At)> GroundZ;
 };
 inline FMockWorldState& MockWorld() { static FMockWorldState S; return S; }
 inline bool MockIsDead(const void* P) { return P && !MockWorld().Dead.empty() && MockWorld().Dead.count(P) > 0; }
@@ -709,8 +712,9 @@ public:
 	TSubclassOf<APawn> DefaultPawnClass; TSubclassOf<APlayerController> PlayerControllerClass; TSubclassOf<class AHUD> HUDClass;
 	virtual void StartPlay() {}
 };
-class ALight : public AActor { public: ULightComponent* GetLightComponent() const { return nullptr; } void SetMobility(EComponentMobility::Type) {} };
-class ADirectionalLight : public ALight { public: static UClass* StaticClass() { return nullptr; } };
+// A light owns its component (spawned in the live world, SpawnWorld sets the sun's intensity through it).
+class ALight : public AActor { public: ULightComponent* GetLightComponent() const { return MockLight; } void SetMobility(EComponentMobility::Type) {} protected: ULightComponent* MockLight = nullptr; };
+class ADirectionalLight : public ALight { public: ADirectionalLight() { MockLight = new UDirectionalLightComponent(); } static UClass* StaticClass() { return nullptr; } };
 class ASkyLight : public AInfo { public: static UClass* StaticClass() { return nullptr; } USkyLightComponent* GetLightComponent() const { return nullptr; } };
 class ASkyAtmosphere : public AInfo { public: static UClass* StaticClass() { return nullptr; } };
 class UExponentialHeightFogComponent : public USceneComponent { public: void SetFogDensity(float) {} void SetFogHeightFalloff(float) {} void SetFogInscatteringColor(FLinearColor) {}
@@ -949,8 +953,8 @@ inline void MockAddToWorld(AActor* A, bool bBeginPlay = true) { UWorld::MockRegi
 // One frame of the live world: timers, then each actor's tick followed by its movement (characters walk
 // at MaxWalkSpeed where their input points, turning as their movement settings say; projectiles fly and
 // stop at whatever CanMove refuses), lifespans, then overlaps between projectiles' spheres and characters'
-// capsules. Simplified on purpose: no gravity or jumping (moves are flat), turning and acceleration are
-// instant, and bodies don't push each other.
+// capsules. Simplified on purpose: no gravity or jumping (moves follow the floor's height, if the test gives
+// GroundZ, else they're flat), turning and acceleration are instant, and bodies don't push each other.
 inline void MockTickWorld(float Dt)
 {
 	FMockWorldState& W = MockWorld();
@@ -989,6 +993,7 @@ inline void MockTickWorld(float Dt)
 			else if (C->bUseControllerRotationYaw && Ctrl) C->MockRotation = FRotator(0.0, Ctrl->GetControlRotation().Yaw, 0.0);
 			const FVector From = C->MockActorLocation;
 			if (Vel.Size() > 0.0) C->MockSweepTo(From + Vel * Dt);
+			if (W.GroundZ) C->MockActorLocation.Z = W.GroundZ(C->MockActorLocation) + C->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 			C->MockVelocity = (C->MockActorLocation - From) / Dt;
 		}
 		for (UObject* Comp : A->MockComponents)
