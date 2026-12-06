@@ -279,6 +279,8 @@ public:
 	UFUNCTION(Exec) void DelveKill();
 	/** Drop an echo item at your feet, at your deepest floor's level. */
 	UFUNCTION(Exec) void DelveEcho();
+	/** The next floor surely holds a fallen delver's remains. */
+	UFUNCTION(Exec) void DelveFallen();
 	/** Show every room on the map. */
 	UFUNCTION(Exec) void DelveReveal();
 	/** FPS, frame time, actors, live effects, visible rooms and triangles on screen. */

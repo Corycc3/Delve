@@ -1,5 +1,6 @@
 // A dungeon room: dressing it with props, blocks and layout variants, and finding spots for them.
 #include "DungeonRoom.h"
+#include "DelveRemains.h"
 #include "DungeonRoomShared.h"
 #include "DungeonGenerator.h"
 #include "DungeonDoor.h"
@@ -130,6 +131,7 @@ void ADungeonRoom::DressRoom()
 				const FVector2D OnWall = A + U * (L * k / Bays);
 				if (NearGap(OnWall, 260.f) || NearAny(TorchSpots, OnWall, 90.f) || NearAny(BannerSpots, OnWall, 110.f)) continue;
 				const FVector2D P = OnWall + In * (DelveRoomGeo::HalfWall + 17.0);
+				if (bRemainsPlaced && FVector2D::Distance(P, FVector2D(RemainsSpot.X, RemainsSpot.Y)) < DelveRemains::HalfWidth + 60.f) continue;   // (a fallen delver sits here)
 				Spots.Add(TPair<FVector, float>(FVector(P.X, P.Y, 0.f), DelveRoomGeo::YawOf(In)));
 				Test.AddCircle(P, 26.f, 6);
 			}
