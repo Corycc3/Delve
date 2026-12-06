@@ -68,7 +68,7 @@ Everything is drawn with instanced meshes: about 3,200 parts in about 147 draws,
 
   | Theme | Opens on | What it's like |
   |---|---|---|
-  | **Engine Halls** | Floor 25 | Iron-plated halls full of brass gearwork, pistons, pipes and humming coils under iron girders |
+  | **Engine Halls** | Floor 25 | A dwarven mill-forge: wooden cog wheels, water-driven trip hammers and flumes, storm stones crackling on stone plinths, under dark iron-strapped timber in warm forge light |
   | **The Gloam** | Floor 50 | Black basalt halls lit by few, dim flames, with shrouded mirrors and ash underfoot |
   | **Petrified Court** | Floor 75 | A royal court turned to stone: statues, dry fountains, stone benches and a throne room |
   | **Heartstone Deep** | Floor 100 | The living heart of the dungeon: veined red rock, pulsing heart masses, sinews overhead |
@@ -110,7 +110,7 @@ These are generic fantasy creatures, each with its own fighting style:
 | **Slagback** | Ember Forge | A squat forge lizard under a shell of cooled slag. While the shell is on it takes **half damage** (grey numbers) and sounds like stone. A **heavy attack**, any **frost** (weapon or jewellery proc) or a **stagger** cracks the shell off in a burst of chips and sparks, showing the glowing molten hide underneath; it sets again after 6 s. It bites, and spits fire from range. Too heavy to shove. |
 | **Rime Lurker** | Frost Hollows | A gaunt, long-armed stalker with a ridge of ice down its back. It waits **buried**, with only the ice above the floor and no health bar. It bursts out when you come within 5 m, when it's hit, once nothing else in the room is awake (so a room never stalls on it), or after 40 s at most, and opens with a **leap** if you're in reach. Hit one before it wakes for **1.5× damage**. Its claws chill. |
 | **Prism Warden** | Crystal Grotto | A floating crystal construct that keeps its distance, fires shard volleys and throws a shard ring if you close in. Every 7 s, after a **0.7 s tell** (it brightens and pulses, with a casting hum), it raises a **ward** of spinning crystal panels for 2.5 s. Blows on the ward deal only **20%** and throw a fan of **three shards** back at you (blockable, or roll through them). A stagger or a freeze breaks the ward. |
-| **Arc Sentry** | Engine Halls | A brass four-legged automaton with a copper coil on its back. Sentries **pair up**, closest first, and a crackling **arc** joins the two coils across the room (up to 15 m). Touch the arc and it shocks you (80% of a sentry's hit, lightning, at most once every 0.9 s), so it walls off parts of the room. Kill either sentry and the arc goes out. Waves always bring them in pairs. It shoots lightning from range and kicks if you close in. Too heavy to shove. |
+| **Arc Sentry** | Engine Halls | A cast-bronze guardian beast, like a temple hound come to life, bound with iron bands and carrying a twisted iron rod with a glowing storm stone caged at its tip. Sentries **pair up**, closest first, and a crackling **arc** joins their two stones across the room (up to 15 m). Touch the arc and it shocks you (80% of a sentry's hit, lightning, at most once every 0.9 s), so it walls off parts of the room. Kill either sentry and the arc goes out. Waves always bring them in pairs. It shoots lightning from range and kicks if you close in. Too heavy to shove. |
 | **Gloam Stalker** | The Gloam | A lanky, lightless hunter. Out of the light, only its **pale skull face** shows, and blows **pass straight through** it ("Through shadow") without staggering it. Within about 4 m of a torch, brazier or candles, or while it's burning, it's solid and takes full damage. Fight it near the flames, or set it alight. Its bite and leap carry shadow. |
 | **Stonewatch** | Petrified Court | A crouched gargoyle statue. It **only moves while you're not looking**: while it's on screen (within 50° of where the camera points) or locked on, it freezes mid-step, timers and all, with a grind of stone as it stops and starts. Turn away and it closes in, and a slam can be waiting when you look back. Too heavy to shove. |
 | **Vein Leech** | Heartstone Deep | A fat, segmented leech with a ring of hooked teeth. When its bite lands it **latches on** (one at a time) and drinks 45% of its hit per second, healing itself by as much, for up to 10 s. **Roll** to throw it off: it lands behind you, dazed for 1.4 s. A stagger or a freeze also knocks it loose. |
@@ -515,8 +515,8 @@ Every sound is synthesised by `DelveSynth` / `DelveSounds` the first time it pla
   - Town and death silence all the layers.
   - No hitch on the way down: the next floor's theme is picked a floor ahead (or in town, before the first floor) and its score is synthesised on worker threads in the meantime, as is the boss music. Only the scores for the current floor, the one fading out and the next floor stay in memory (about 7 MB each).
   - `Docs/Music/11_Boss.mp3` is the boss track: one full loop, then the start again with the danger layer rising.
-- **Ambience:** surf and gulls in town, with the smithy, the inn and the dock each making their own sounds as you pass (see Lanternrest). Below, each floor theme has its own loop: wind and distant bells in the crypt, spore pops in the fungal caves, scratching in the warrens, bellows and hammering in the forge, howling wind on frost floors, sloshing water in flooded halls, rattling in the ossuary, chiming crystals, choir drones in the sanctum, and rustling leaves in overgrown halls. The deep themes have theirs too: the machine's thrum, venting pistons and crackling arcs in the Engine Halls; a near-silent hush with a breath close by and whispers in the Gloam; grit trickling and stone grinding in the Petrified Court; a slow heartbeat through the rock and wet creaks in the Heartstone Deep; and wind through nothing with chimes ringing backwards in the Unmade Deep.
-- **Footsteps by surface:** stone by default; squelching on flooded floors and in the Heartstone Deep; hollow on the Engine Halls' iron decks; gravel on the Gloam's ash; soft on fungal and overgrown floors, and in town; gravel near rubble; hollow on raised platforms and stairs.
+- **Ambience:** surf and gulls in town, with the smithy, the inn and the dock each making their own sounds as you pass (see Lanternrest). Below, each floor theme has its own loop: wind and distant bells in the crypt, spore pops in the fungal caves, scratching in the warrens, bellows and hammering in the forge, howling wind on frost floors, sloshing water in flooded halls, rattling in the ossuary, chiming crystals, choir drones in the sanctum, and rustling leaves in overgrown halls. The deep themes have theirs too: a water wheel's rumble, rushing water, a thumping trip hammer and crackling arcs in the Engine Halls; a near-silent hush with a breath close by and whispers in the Gloam; grit trickling and stone grinding in the Petrified Court; a slow heartbeat through the rock and wet creaks in the Heartstone Deep; and wind through nothing with chimes ringing backwards in the Unmade Deep.
+- **Footsteps by surface:** stone by default; squelching on flooded floors and in the Heartstone Deep; gravel on the Gloam's ash; soft on fungal and overgrown floors, and in town; gravel near rubble; hollow on raised platforms and stairs.
 
 ## Hit feedback
 
@@ -587,7 +587,7 @@ When an expedition ends, by portal or by death, a summary comes up in town:
 
 ## Logic tests
 
-`Tools/LogicTests` compiles the game's real C++ against a stand-in for the engine (`mock/UEMock.h`) and checks it without Unreal: `python3 run_tests.py` (needs g++ or clang++). To run only some, name them: `DELVE_ONLY="Ceilings,Townsfolk" ./build/delve_tests`. About 2,670,000 checks (about seven minutes):
+`Tools/LogicTests` compiles the game's real C++ against a stand-in for the engine (`mock/UEMock.h`) and checks it without Unreal: `python3 run_tests.py` (needs g++ or clang++). To run only some, name them: `DELVE_ONLY="Ceilings,Townsfolk" ./build/delve_tests`. About 2,700,000 checks (about seven minutes):
 - **Floor generation:** 1,500 floors across floors 1-80:
   - Room counts and a sound tree shape.
   - Every room a simple, sensible shape: 3-16 walls, 200-1,500 m², at most 52 m across.
@@ -690,7 +690,7 @@ Rooms are dressed with pieces chosen for their floor's theme, so each theme feel
 | Crystal Grotto | Crystal clusters (with a soft glow), stalagmites, pools |
 | Cultist Sanctum | Altars with candles, ritual circles, braziers, bookshelves, chains |
 | Overgrown Halls | Roots, mushrooms, broken and fallen columns |
-| Engine Halls | Gearwork walls, pistons, pipe runs, humming coils, scrap heaps, workbenches |
+| Engine Halls | Wooden cog wheels in timber frames, trip hammers, water flumes and tubs, storm stones, broken cogs, workbenches |
 | The Gloam | Basalt columns, shrouded mirrors, ash drifts, candles |
 | Petrified Court | Statues (abstract, not people), dry fountains, broken columns, urns, stone benches |
 | Heartstone Deep | Red veins up the walls, pulsing heart masses, stalagmites, pools |
@@ -698,7 +698,7 @@ Rooms are dressed with pieces chosen for their floor's theme, so each theme feel
 
 Special rooms have their own: gold heaps in treasure rooms, candles in shrines, barrels, sacks and tables round the trader, braziers in boss chambers, bookshelves in hidden rooms.
 
-There are 31 kinds of everyday piece, plus 15 for the deep themes (gearwork, pistons, pipes, coils, scrap, basalt columns, mirrors, ash, statues, fountains, a throne, veins, heart masses, floating stones and broken arches): bookshelves full of books, weapon racks, wall shelves of jars, barrels, sarcophagi, altars, benches, workbenches, skull niches, braziers, candle clusters, fallen and broken columns, urns, anvils, tables with benches, ritual circles, wells, rubble, bones, mushrooms, crystals, hay, sacks, stalagmites, gold, chains, icicles, roots, pilasters and puddles. Each one varies a little every time.
+There are 31 kinds of everyday piece, plus 15 for the deep themes (cog wheels, trip hammers, flumes, storm stones, broken cogs, basalt columns, mirrors, ash, statues, fountains, a throne, veins, heart masses, floating stones and broken arches): bookshelves full of books, weapon racks, wall shelves of jars, barrels, sarcophagi, altars, benches, workbenches, skull niches, braziers, candle clusters, fallen and broken columns, urns, anvils, tables with benches, ritual circles, wells, rubble, bones, mushrooms, crystals, hay, sacks, stalagmites, gold, chains, icicles, roots, pilasters and puddles. Each one varies a little every time.
 
 **Walls, floors and ceilings** are each their own colour and material, so a room isn't all one tone: walls lightest, floors darker and of a different stone, ceilings darkest. Built themes have dressed masonry walls (blocks in courses with mortar) over flagstone floors; caves (Fungal, Frost, Crystal, the Gloam and the Heartstone Deep) have rough rock walls and ceilings, and some floors are packed earth and pebbles. The Cultist Sanctum, for instance, now has dark red brick walls over near-black flagstones, rather than red everywhere.
 
@@ -718,7 +718,7 @@ Each theme wears its doors differently:
 | Crystal Grotto | Dark violet wood, bronze fittings |
 | Cultist Sanctum | Blackened, a red sigil painted across both leaves |
 | Overgrown Halls | Ivy across the planks |
-| Engine Halls | Iron-plated, a brass gear wheel on each leaf |
+| Engine Halls | Oak plated with iron, an iron cog wheel on each leaf |
 | The Gloam | Black, pale silver iron |
 | Petrified Court | Turned to stone, gilt fittings |
 | Heartstone Deep | Dark red, veined |
@@ -741,7 +741,7 @@ Each theme wears its doors differently:
 | A crystal cavern | Crystal | Crystal clusters, stalagmites and pools |
 | A ritual chamber | Sanctum | A ritual circle ringed by braziers |
 | A forge hall | Forge | Anvils, workbenches, braziers, weapon racks, chains |
-| A great engine room | Engine Halls | Gearwork and pistons lining the walls, coils, pipes and scrap |
+| A great engine room | Engine Halls | Cog wheels and trip hammers lining the walls, storm stones, flumes and broken cogs |
 | A hall of shrouded mirrors | The Gloam | Shrouded mirrors all round the walls, candles, basalt columns, ash |
 | A petrified throne room | Petrified Court | A throne at the far end, rows of statues either side of a runner rug, urns, candles |
 | The heart chamber | Heartstone Deep | Heart masses, veins up the walls, pools, stalagmites |
@@ -758,7 +758,7 @@ Set pieces keep their aisles and doorways clear, and fights still happen in the 
 | Fungal Caverns | Clusters of stalactites |
 | Frost Hollows | Clusters of icicles |
 | Crystal Grotto | Stalactites with crystal spires among them |
-| Engine Halls | Iron girders on brackets instead of timber |
+| Engine Halls | Heavier, darker timber beams strapped with iron |
 | The Gloam | Basalt columns hanging from the dark |
 | Petrified Court | Stone ribs, as in the crypt |
 | Heartstone Deep | Sinews strung overhead |
