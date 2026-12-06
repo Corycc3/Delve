@@ -39,6 +39,8 @@
 #include "DelveLockOn.h"
 #include "DelveEnchanter.h"
 #include "DelveStairs.h"
+#include "DelveRemains.h"
+#include "DungeonRoomShared.h"
 #include "DungeonEnemy.h"
 #include "DungeonPickup.h"
 #undef private
@@ -4532,6 +4534,352 @@ static void DumpBench(const char* Path)
 	std::fclose(F);
 }
 
+// Fallen delvers: how rarely they turn up (and that it's saved), where they lie, what they carried, and searching them.
+static void TestFallenDelver()
+{
+	using namespace DelveRemains;
+	// ---- How rarely ----
+	for (int32 n = 0; n < FirstFloor - 1; ++n) CHECK(Chance(n) == 0.f, "none on floor %d since the last find", n + 1);
+	CHECK(FMath::IsNearlyEqual(Chance(FirstFloor - 1), 1.f / (LastFloor - FirstFloor + 1)), "the %dth floor has its share (%.4f)", FirstFloor, Chance(FirstFloor - 1));
+	CHECK(Chance(LastFloor - 1) == 1.f && Chance(LastFloor + 40) == 1.f && Chance(-5) == 0.f, "certain by the %dth floor", LastFloor);
+	for (int32 n = FirstFloor - 1; n < LastFloor - 1; ++n) CHECK(Chance(n + 1) > Chance(n), "likelier with every floor (%d)", n);
+	{
+		// Players descending floor after floor, finding the remains wherever they turn up: the gaps between finds.
+		FRandomStream R(5151);
+		int32 Counts[LastFloor + 2] = {}, Outside = 0;
+		double Sum = 0.0;
+		constexpr int32 Finds = 200000;
+		for (int32 f = 0; f < Finds; ++f)
+		{
+			int32 Since = 0;
+			while (true)
+			{
+				const float C = Chance(Since);
+				++Since;
+				if (C >= 1.f || (C > 0.f && R.FRand() < C)) break;
+				if (Since > 1000) break;
+			}
+			Sum += Since;
+			if (Since < FirstFloor || Since > LastFloor) ++Outside; else ++Counts[Since];
+		}
+		int32 Lo = 1 << 30, Hi = 0;
+		for (int32 n = FirstFloor; n <= LastFloor; ++n) { Lo = FMath::Min(Lo, Counts[n]); Hi = FMath::Max(Hi, Counts[n]); }
+		const double Mean = Sum / Finds;
+		std::printf("        fallen delvers: one every %.1f floors on average (each of floors %d-%d: %d-%d finds of %d)\n", Mean, FirstFloor, LastFloor, Lo, Hi, Finds);
+		CHECK(Outside == 0, "%d finds came sooner than %d floors or later than %d", Outside, FirstFloor, LastFloor);
+		CHECK(Mean > 73.0 && Mean < 77.0, "about one every 75 floors (%.1f)", Mean);
+		CHECK(Lo > 0 && Hi < Lo * 1.15, "every floor from %d to %d as likely as the next (%d-%d)", FirstFloor, LastFloor, Lo, Hi);
+	}
+
+	// ---- Where they lie ----
+	{
+		int32 Floors = 0, Placed = 0, InQuiet = 0, Wrong = 0, Changed = 0, Unwanted = 0;
+		for (int32 f = 0; f < 120; ++f)
+		{
+			BuildFloorLayout(1 + f % 90, 7300 + f * 13);
+			TArray<FDungeonNode> Before = GGen->Nodes;
+			GGen->bWantRemains = false;
+			GGen->ChooseRemains(*new FRandomStream(f));
+			for (const FDungeonNode& N : GGen->Nodes) Unwanted += N.bRemains ? 1 : 0;
+			GGen->bWantRemains = true;
+			FRandomStream Rng(f);
+			GGen->ChooseRemains(Rng);
+			GGen->bWantRemains = false;
+			++Floors;
+			int32 Here = 0;
+			for (int32 i = 0; i < GGen->Nodes.Num(); ++i)
+			{
+				const FDungeonNode& N = GGen->Nodes[i];
+				Changed += (N.Type != Before[i].Type || N.Secret != Before[i].Secret || N.Keys.Num() != Before[i].Keys.Num() || N.bLocked != Before[i].bLocked) ? 1 : 0;
+				if (!N.bRemains) continue;
+				++Here;
+				Wrong += (i == 0 || N.Type != ERoomType::Normal || N.Depth < 1) ? 1 : 0;
+				InQuiet += N.Secret == ESecretKind::None ? 1 : 0;
+			}
+			Placed += Here == 1 ? 1 : 0;
+			Wrong += Here > 1 ? 1 : 0;
+		}
+		CHECK(Unwanted == 0, "no remains unless asked for (%d)", Unwanted);
+		CHECK(Placed == Floors && Wrong == 0, "asked for, every floor has exactly one, in an ordinary combat room past the first (%d of %d, %d wrong)", Placed, Floors, Wrong);
+		CHECK(InQuiet > Floors * 0.95f, "in a room with no secret of its own (%d of %d)", InQuiet, Floors);
+		CHECK(Changed == 0, "the rest of the floor is laid out exactly as it would be without them (%d rooms differ)", Changed);
+	}
+	{
+		// The rooms themselves: the remains find a stretch of wall, against it and clear of doorways, every time.
+		const DelveProps::FProp Body = Bones(), Kit = Gear();
+		float MinX = 1e9f, MaxX = -1e9f, MaxY = 0.f, MinZ = 1e9f, MaxZ = 0.f;
+		auto Extent = [&](const DelveProps::FProp& P)
+		{
+			for (const DelveProps::FPart& Part : P.Parts)
+			{
+				for (int32 c = 0; c < 8; ++c)
+				{
+					const FVector Corner((c & 1 ? 0.5 : -0.5) * Part.Size.X, (c & 2 ? 0.5 : -0.5) * Part.Size.Y, (c & 4 ? 0.5 : -0.5) * Part.Size.Z);
+					const FVector W = Part.Location + DelveProps::RotateBy(Part.Rotation, Corner);
+					MinX = FMath::Min(MinX, (float)W.X); MaxX = FMath::Max(MaxX, (float)W.X); MaxY = FMath::Max(MaxY, (float)FMath::Abs(W.Y));
+					MinZ = FMath::Min(MinZ, (float)W.Z); MaxZ = FMath::Max(MaxZ, (float)W.Z);
+				}
+			}
+		};
+		Extent(Body);
+		Extent(Kit);
+		std::printf("        remains: %d bones parts, %d kit parts; x %.0f to %.0f, y +-%.0f, z %.0f to %.0f\n", Body.Parts.Num(), Kit.Parts.Num(), MinX, MaxX, MaxY, MinZ, MaxZ);
+		CHECK(Body.Parts.Num() > 40 && Kit.Parts.Num() >= 12, "bones and kit are built (%d, %d parts)", Body.Parts.Num(), Kit.Parts.Num());
+		CHECK(MinX > -HalfDepth + DelveProps::PlinthDepth - 1.f, "nothing goes into the wall or its plinth behind them (%.1f)", MinX);
+		CHECK(MaxX < FrontReach && MaxY < HalfWidth + 5.f, "they keep to their footprint (x up to %.0f, y +-%.0f)", MaxX, MaxY);
+		CHECK(MinZ > -3.f && MaxZ < 110.f, "lying on the floor, slumped low (z %.1f to %.1f)", MinZ, MaxZ);
+		int32 Rooms = 0, Placed = 0, Bad = 0, Crowded = 0;
+		for (int32 f = 0; f < 60; ++f)
+		{
+			BuildFloorLayout(3 + f, 8800 + f * 31);
+			GGen->bWantRemains = true;
+			FRandomStream Rng(f);
+			GGen->ChooseRemains(Rng);
+			GGen->bWantRemains = false;
+			for (int32 i = 0; i < GGen->Nodes.Num(); ++i)
+			{
+				if (!GGen->Nodes[i].bRemains) continue;
+				ADungeonRoom* Room = new ADungeonRoom();
+				GGen->Nodes[i].Room = Room;
+				Room->Setup(GGen, i, 3 + f, f % EnemyCatalog::Themes().Num(), INDEX_NONE);
+				++Rooms;
+				if (!Room->bRemainsPlaced) continue;
+				++Placed;
+				const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(Room->RemainsFacing.Y, Room->RemainsFacing.X));
+				// Every part's centre stands on the room's floor, and their back is to the wall.
+				for (const DelveProps::FProp* P : { &Body, &Kit })
+				{
+					for (const DelveProps::FPart& Part : P->Parts)
+					{
+						const FVector W = DelveProps::PlacePoint(Part.Location, Room->RemainsSpot, Yaw);
+						const bool bOff = !FFloorPlan::PointInPolygon(FVector2D(W.X, W.Y), Room->Outline);
+						Bad += bOff ? 1 : 0;
+						if (bOff) std::printf("        floor %d: a part of the remains is off the floor at (%.0f, %.0f)\n", 3 + f, W.X, W.Y);
+					}
+				}
+				const FVector Wall = DelveProps::PlacePoint(FVector(-HalfDepth - DelveRoomGeo::HalfWall - 5.f, 0.f, 0.f), Room->RemainsSpot, Yaw);
+				const bool bNoWall = FFloorPlan::PointInPolygon(FVector2D(Wall.X, Wall.Y), Room->Outline);
+				Bad += bNoWall ? 1 : 0;
+				if (bNoWall) std::printf("        floor %d: the remains aren't against a wall (spot %.0f, %.0f, yaw %.0f)\n", 3 + f, Room->RemainsSpot.X, Room->RemainsSpot.Y, Yaw);
+				for (const FRoomWallGap& Gap : Room->Gaps)
+				{
+					const float Near = DelveRoomGeo::PointSegDist(FVector2D(Room->RemainsSpot.X, Room->RemainsSpot.Y), Gap.A, Gap.B);
+					Bad += Near < 250.f ? 1 : 0;
+					if (Near < 250.f) std::printf("        floor %d: the remains are %.0f cm from a doorway%s\n", 3 + f, Near, Gap.bSecret ? " (a secret one)" : "");
+				}
+				// Nothing the room is dressed with stands in their footprint (only flat things on the floor, like wear and rugs).
+				const float C = FMath::Cos(FMath::DegreesToRadians(Yaw)), S = FMath::Sin(FMath::DegreesToRadians(Yaw));
+				for (int32 c = 0; c < Room->Slabs.Num(); ++c)
+				{
+					for (const FTransform& X : Room->Slabs[c]->Instances)
+					{
+						const double DX = X.T.X - Room->RemainsSpot.X, DY = X.T.Y - Room->RemainsSpot.Y;
+						const double LX = DX * C + DY * S, LY = -DX * S + DY * C;
+						if (LX > -HalfDepth + DelveProps::PlinthDepth && LX < FrontReach + 5.0 && FMath::Abs(LY) < HalfWidth + 10.0 && X.T.Z > 3.0 && X.T.Z < 160.0)
+						{
+							if (Crowded++ < 12) std::printf("        crowded: setpiece %d surf %d room %d slab %d mesh %d at local (%.0f, %.0f, %.0f) size (%.2f %.2f %.2f)\n", (int)Room->SetPiece, (int)Room->SlabKeys[c].Surface, f, c, (int)(Room->SlabKeys[c].Mesh == Dungeon::CubePath ? 0 : Room->SlabKeys[c].Mesh == Dungeon::CylinderPath ? 1 : Room->SlabKeys[c].Mesh == Dungeon::SpherePath ? 2 : 3), LX, LY, X.T.Z, X.S.X, X.S.Y, X.S.Z);
+						}
+					}
+				}
+			}
+		}
+		CHECK(Rooms == 60 && Placed >= 58, "the remains find a place in their room (%d of %d)", Placed, Rooms);
+		CHECK(Bad == 0, "%d problems: parts off the floor, not against a wall, or by a doorway", Bad);
+		CHECK(Crowded == 0, "%d pieces of the rooms' dressing stand where the remains lie", Crowded);
+	}
+
+	// ---- What they carried ----
+	{
+		CHECK(KitLevel(10, 4) == Dungeon::FloorItemLevel(10) + LevelAboveFloor && KitLevel(10, 30) == Dungeon::FloorItemLevel(30) + LevelAboveFloor, "at the deeper of this floor and your deepest");
+		CHECK(LevelAboveFloor > Dungeon::UpgradeCapAboveFloor, "better than any boss or chest upgrade can be for the floor");
+		TArray<FItemData> Worn;
+		Worn.SetNum(Dungeon::NumGearSlots);
+		Worn[(int32)EGearSlot::MainHand] = Dungeon::MakeItem(EItemType::Halberd, 40, 0.f);   // two-handed
+		Worn[(int32)EGearSlot::Head] = Dungeon::MakeItem(EItemType::Helmet, 44, 0.f);
+		Worn[(int32)EGearSlot::Body] = Dungeon::MakeItem(EItemType::PlateArmour, 30, 0.f);
+		Worn[(int32)EGearSlot::Legs] = Dungeon::MakeItem(EItemType::PlateLegs, 41, 0.f);
+		Worn[(int32)EGearSlot::Feet] = Dungeon::MakeItem(EItemType::Boots, 42, 0.f);
+		Worn[(int32)EGearSlot::Hands] = Dungeon::MakeItem(EItemType::Gloves, 43, 0.f);
+		Worn[(int32)EGearSlot::Ring1] = Dungeon::MakeItem(EItemType::Ring, 39, 0.f);
+		Worn[(int32)EGearSlot::Ring2] = Dungeon::MakeItem(EItemType::Ring, 44, 0.f);
+		Worn[(int32)EGearSlot::Neck] = Dungeon::MakeItem(EItemType::Necklace, 44, 0.f);
+		Worn[(int32)EGearSlot::Wrist] = Dungeon::MakeItem(EItemType::Bracelet, 44, 0.f);
+		Worn[(int32)EGearSlot::Back] = Dungeon::MakeItem(EItemType::Backpack, 44, 0.f);
+		const int32 Level = 45;
+		const TArray<EGearSlot> Slots = ChooseSlots(Worn, Level);
+		CHECK(Slots.Num() == KitPieces, "%d pieces", Slots.Num());
+		CHECK(!Slots.Contains(EGearSlot::OffHand), "no off hand behind a two-handed weapon");
+		CHECK(Slots.Contains(EGearSlot::Body) && Slots.Contains(EGearSlot::Ring1) && Slots.Contains(EGearSlot::MainHand), "the slots furthest behind first");
+		Worn[(int32)EGearSlot::MainHand] = Dungeon::MakeItem(EItemType::Longsword, 40, 0.f);
+		CHECK(ChooseSlots(Worn, Level)[0] == EGearSlot::OffHand, "an empty slot comes first");
+		int32 Bad = 0, Enchanted = 0, Pieces = 0, KitLines = 0, KitRings = 0, PlainLines = 0;
+		for (int32 t = 0; t < 400; ++t)
+		{
+			const TArray<FItemData> Kit = RollKit(Worn, 20, 25);
+			std::set<int32> Seen;
+			for (int32 k = 0; k < Kit.Num(); ++k)
+			{
+				const FItemData& Item = Kit[k];
+				++Pieces;
+				Bad += Item.Level != KitLevel(20, 25) ? 1 : 0;
+				Bad += Item.IsEmpty() ? 1 : 0;
+				if (Dungeon::IsJewellery(Item.Type)) { KitLines += Item.Properties.Num(); ++KitRings; PlainLines += Dungeon::MakeItem(Item.Type, Item.Level, 0.f).Properties.Num(); }
+				else Enchanted += Item.Enchant != EEnchant::None ? 1 : 0, Bad += Item.Enchant == EEnchant::None ? 1 : 0;
+			}
+			const TArray<EGearSlot> S = ChooseSlots(Worn, KitLevel(20, 25));
+			for (int32 k = 0; k < S.Num(); ++k)
+			{
+				Bad += Seen.count((int32)S[k]) ? 1 : 0;
+				Seen.insert((int32)S[k]);
+				const FItemData& Had = Worn[(int32)S[k]];
+				if (!Had.IsEmpty()) Bad += Dungeon::FitsSlot(Had.Type, S[k]) ? 0 : 1;
+			}
+		}
+		CHECK(Pieces == 400 * KitPieces && Bad == 0, "every piece at the kit's level, in its own slot, weapons and armour enchanted (%d problems)", Bad);
+		CHECK(KitRings > 50 && KitLines > PlainLines * 1.1, "their jewellery carries more than most (%d lines vs %d on %d pieces)", KitLines, PlainLines, KitRings);
+		// The same kind of item you wear in the slot.
+		TArray<FItemData> Kit2 = { };
+		for (const EGearSlot S : ChooseSlots(Worn, 99))
+		{
+			const FItemData Piece = KitPiece(Worn, S, 99);
+			if (!Worn[(int32)S].IsEmpty()) CHECK(Piece.Type == Worn[(int32)S].Type, "a %s for your %s", Dungeon::ItemName(Piece).S.c_str(), Dungeon::ItemName(Worn[(int32)S]).S.c_str());
+			else CHECK(Dungeon::FitsSlot(Piece.Type, S), "something for the empty slot");
+		}
+		int32 Lo = 1 << 30, Hi = 0;
+		for (int32 i = 0; i < 2000; ++i) { const int32 G = PurseGold(1.f); Lo = FMath::Min(Lo, G); Hi = FMath::Max(Hi, G); }
+		CHECK(Lo >= 220 && Hi <= 360 && Lo > 3 * 70, "a heavy purse: more than three ornate chests' best (%d-%d)", Lo, Hi);
+		CHECK(PurseGold(4.f) > PurseGold(1.f) * 2, "deeper, heavier");
+		CHECK(Draughts == 2, "and two draughts");
+		std::set<std::string> Names;
+		for (int32 i = 0; i < NumNames; ++i) Names.insert(DelverName(i).S);
+		CHECK((int32)Names.size() == NumNames && DelverName(-1) == DelverName(NumNames - 1), "every delver has their own name");
+	}
+
+	// ---- Saved, counted, found ----
+	ADungeonGameMode* GM = new ADungeonGameMode();
+	ADungeonCharacter* Player = new ADungeonCharacter();
+	UGameplayStatics::MockPlayerPawn = Player;
+	UWorld::MockGameMode = GM;
+	UGameplayStatics::MockNewSave = [] { return static_cast<USaveGame*>(new UDelveSaveGame()); };
+	UGameplayStatics::MockSlots().clear();
+	Player->GiveStarterKit();
+	{
+		GM->Generator = new ADungeonGenerator();
+		GM->bInTown = false;
+		GM->Floor = 7;
+		GM->BuildFloor();
+		CHECK(GM->GetFloorsSinceRemains() == 1 && !GM->Generator->HasRemains(), "the first floor: counted, and no remains");
+		GM->DebugSetFloorsSinceRemains(LastFloor - 1);
+		++GM->Floor;
+		GM->BuildFloor();
+		CHECK(GM->Generator->HasRemains() && GM->GetFloorsSinceRemains() == LastFloor, "the %dth floor surely has them", LastFloor);
+		++GM->Floor;
+		GM->BuildFloor();
+		CHECK(GM->Generator->HasRemains(), "left unfound, they keep turning up");
+		GM->DebugSetFloorsSinceRemains(10);
+		++GM->Floor;
+		GM->BuildFloor();
+		CHECK(!GM->Generator->HasRemains(), "not soon after a find");
+		// Saved and loaded with the profile (an older profile starts counting from nothing).
+		GM->DebugSetFloorsSinceRemains(63);
+		GM->bInTown = true;
+		Player->bInTown = true;
+		GM->SaveProfile();
+		GM->DebugSetFloorsSinceRemains(0);
+		CHECK(GM->LoadProfile(Player) && GM->GetFloorsSinceRemains() == 63, "the count is saved (%d)", GM->GetFloorsSinceRemains());
+		UDelveSaveGame* Old = new UDelveSaveGame();
+		Old->SaveVersion = 2;
+		Old->FloorsSinceRemains = 77;
+		CHECK(UDelveSaveGame::CurrentVersion == 3 && Old->UpgradeToCurrent() && Old->SaveVersion == 3 && Old->FloorsSinceRemains == 0, "a version 2 save upgrades, counting from nothing");
+	}
+	{
+		// Searching: not while the room fights, then once; the kit vanishes from the bones and the count starts again.
+		ADungeonRoom* Room = new ADungeonRoom();
+		Room->Floor = 12;
+		Room->bActivated = true;
+		Room->bCleared = false;
+		ADungeonInteractable* Remains = new ADungeonInteractable();
+		Remains->Configure(Room, 0, false, false, FLinearColor::White);
+		Remains->Init(EInteractKind::FallenDelver, TEXT("Fallen Delver"), 220.f, true);
+		CHECK(Remains->ShowsLabel() && Remains->Parts.Num() == Bones().Parts.Num() + Gear().Parts.Num() && Remains->GearFrom == Bones().Parts.Num(), "built from the bones and the kit, and labelled");
+		GM->DebugSetFloorsSinceRemains(80);
+		Player->bInTown = false;
+		CHECK(Remains->GetPrompt(Player).S.find("Clear") != std::string::npos, "sealed while the room fights (%s)", Remains->GetPrompt(Player).S.c_str());
+		Remains->Interact(Player);
+		CHECK(!Remains->IsUsed() && GM->GetFloorsSinceRemains() == 80, "pressing E does nothing yet");
+		Room->bCleared = true;
+		CHECK(Remains->GetPrompt(Player).S.find("Search") != std::string::npos, "then it can be searched (%s)", Remains->GetPrompt(Player).S.c_str());
+		Remains->Interact(Player);
+		CHECK(Remains->IsUsed() && GM->GetFloorsSinceRemains() == 0, "searched: the count starts again");
+		int32 Hidden = 0, Shown = 0;
+		for (int32 i = 0; i < Remains->Parts.Num(); ++i) (i >= Remains->GearFrom ? Hidden : Shown) += (Remains->Parts[i]->bHiddenInGame == (i >= Remains->GearFrom)) ? 1 : 0;
+		CHECK(Hidden == Gear().Parts.Num() && Shown == Bones().Parts.Num(), "their kit is gone, their bones stay");
+		CHECK(Remains->GetPrompt(Player).IsEmpty(), "nothing more to do");
+		GM->DebugSetFloorsSinceRemains(5);
+		Remains->Interact(Player);
+		CHECK(GM->GetFloorsSinceRemains() == 5, "searching twice finds nothing more");
+	}
+	UGameplayStatics::MockSlots().clear();
+	UGameplayStatics::MockNewSave = nullptr;
+	UGameplayStatics::MockPlayerPawn = nullptr;
+	UWorld::MockGameMode = nullptr;
+}
+
+// --fallen: rooms with a fallen delver in them (PATH as for --room3d), and where each lies with its bones and kit
+// (PATH.remains.json), for the previews.
+static void DumpFallen(const char* Path)
+{
+	FILE* F = std::fopen(Path, "w");
+	FILE* R = std::fopen((std::string(Path) + ".remains.json").c_str(), "w");
+	std::fprintf(F, "{\"rooms\": [\n");
+	std::fprintf(R, "{\"spots\": [");
+	bool bFirstRoom = true;
+	const int32 Themes[4] = { 0, 2, 5, 8 };
+	for (int32 t = 0; t < 4; ++t)
+	{
+		const int32 ThemeIndex = FMath::Min(Themes[t], EnemyCatalog::Themes().Num() - 1);
+		for (int32 Seed = 0; Seed < 40; ++Seed)
+		{
+			BuildFloorLayout(60, 6100 + ThemeIndex * 101 + Seed);
+			GGen->bWantRemains = true;
+			FRandomStream Rng(Seed);
+			GGen->ChooseRemains(Rng);
+			GGen->bWantRemains = false;
+			bool bDone = false;
+			for (int32 i = 0; i < GGen->Nodes.Num(); ++i)
+			{
+				if (!GGen->Nodes[i].bRemains) continue;
+				ADungeonRoom* Room = new ADungeonRoom();
+				GGen->Nodes[i].Room = Room;
+				Room->Setup(GGen, i, 60, ThemeIndex, INDEX_NONE);
+				if (!Room->bRemainsPlaced || FFloorPlan::Analyse(GGen->Nodes[i].Outline, TArray<bool>()).Area > 2.4e6) continue;
+				WriteRoom3D(F, Room, ThemeIndex, bFirstRoom, "");
+				std::fprintf(R, "%s[%.1f, %.1f, %.2f]", bFirstRoom ? "" : ", ", Room->RemainsSpot.X, Room->RemainsSpot.Y,
+					FMath::RadiansToDegrees(FMath::Atan2(Room->RemainsFacing.Y, Room->RemainsFacing.X)));
+				bFirstRoom = false;
+				bDone = true;
+			}
+			if (bDone) break;
+		}
+	}
+	std::fprintf(F, "\n]}\n");
+	auto Parts = [&](const char* Key, const DelveProps::FProp& P)
+	{
+		std::fprintf(R, "], \"%s\": [", Key);
+		for (int32 j = 0; j < P.Parts.Num(); ++j)
+		{
+			const DelveProps::FPart& Part = P.Parts[j];
+			std::fprintf(R, "%s[%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.4f,%.4f,%.4f,%.3f,%.3f,%.3f,%d]", j ? "," : "", (int)Part.Shape, Part.Location.X, Part.Location.Y, Part.Location.Z,
+				Part.Rotation.Pitch, Part.Rotation.Yaw, Part.Rotation.Roll, Part.Size.X / 100.f, Part.Size.Y / 100.f, Part.Size.Z / 100.f, Part.Color.R, Part.Color.G, Part.Color.B, (int)Part.Surface);
+		}
+	};
+	Parts("bones", DelveRemains::Bones());
+	Parts("gear", DelveRemains::Gear());
+	std::fprintf(R, "]}\n");
+	std::fclose(F);
+	std::fclose(R);
+}
+
 int main(int argc, char** argv)
 {
 	if (argc > 2 && std::string(argv[1]) == "--bosses")
@@ -4582,6 +4930,11 @@ int main(int argc, char** argv)
 	if (argc > 2 && std::string(argv[1]) == "--stairs")
 	{
 		DumpStairs(argv[2]);
+		return 0;
+	}
+	if (argc > 2 && std::string(argv[1]) == "--fallen")
+	{
+		DumpFallen(argv[2]);
 		return 0;
 	}
 	if (argc > 2 && std::string(argv[1]) == "--bench")
@@ -4663,6 +5016,7 @@ int main(int argc, char** argv)
 	Run("Loot fixes", TestLootFixes);
 	Run("Controls reminder", TestControlsLine);
 	Run("The Enchanter's Bench", TestEnchanter);
+	Run("Fallen delvers", TestFallenDelver);
 	Run("Floor bot", TestFloorBot);   // last: it runs the live world and moves the shared random stream a lot
 	std::printf("\n%d checks, %d failed\n", GChecks, GFailures);
 	return GFailures == 0 ? 0 : 1;

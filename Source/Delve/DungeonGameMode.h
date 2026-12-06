@@ -147,6 +147,10 @@ public:
 	void TakeTraderDraught() { TraderStock = FMath::Max(0, TraderStock - 1); }
 	/** The next floor of this expedition that gets a trader. */
 	int32 GetNextTraderFloor() const { return NextTraderFloor; }
+	/** Floors played (across expeditions) since you last searched a fallen delver's remains (see DelveRemains). */
+	int32 GetFloorsSinceRemains() const { return FloorsSinceRemains; }
+	/** You've searched a fallen delver's remains: the count starts again. */
+	void NoteRemainsFound() { FloorsSinceRemains = 0; }
 
 	/** Saves in the background, or (quitting) waits until it is on disk. */
 	/** Saves your banked progress. bBackup also writes it to the next of the three backup slots. */
@@ -174,6 +178,7 @@ public:
 	// Debug console hooks.
 	void DebugJumpToFloor(int32 NewFloor);
 	void DebugSetDeepest(int32 NewDeepest) { DeepestFloor = FMath::Max(1, NewDeepest); }
+	void DebugSetFloorsSinceRemains(int32 Floors) { FloorsSinceRemains = FMath::Max(0, Floors); }
 
 private:
 	void SpawnWorld();
@@ -268,6 +273,7 @@ private:
 	TSet<int32> BossesDefeated;
 	int32 DeepestFloor = 0;
 	int32 Expeditions = 0;
+	int32 FloorsSinceRemains = 0;
 	FTimerHandle DeathTimer;
 
 	FRunStats CurrentRun;

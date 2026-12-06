@@ -106,6 +106,8 @@ public:
 	// ---- Chests and secrets (called by interactables and breakables) ----------------------
 	/** Spills a chest's loot in front of it. Tier: 0 wooden, 1 iron-bound, 2 ornate. */
 	void OpenChest(ADungeonInteractable* Chest, int32 Tier);
+	/** Searches a fallen delver's remains: spills their kit, purse and draughts in front of them (see DelveRemains). */
+	void SearchRemains(ADungeonInteractable* Remains);
 	/** Reveals a chest in a floor vault (lever torch, rune plates, trial reward). */
 	void RevealVault(const FVector& Location, int32 Tier);
 	/** Starts a fight that seals the room even though it's already cleared (mimic, ambush, trial). */
@@ -355,6 +357,10 @@ private:
 	int32 LastTrialTick = 0;
 	TWeakObjectPtr<ADungeonInteractable> TrialPlinth;
 	TArray<FVector> UsedSpots;     // room-relative spots taken by chests, plinths and pots
+	/** A fallen delver's remains here: where (room-relative) and which way they face (see DelveRemains). */
+	bool bRemainsPlaced = false;
+	FVector RemainsSpot = FVector::ZeroVector;
+	FVector RemainsFacing = FVector::ForwardVector;
 	FLinearColor RoomFloorColor = FLinearColor::Gray;
 	FLinearColor RoomTorchColor = FLinearColor::White;
 

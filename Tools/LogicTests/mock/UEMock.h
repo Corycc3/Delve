@@ -576,7 +576,7 @@ class UProceduralMeshComponent : public UMeshComponent { public: int32 GetNumSec
 	TArray<FVector> MockVerts; TArray<int32> MockTris;
 	void ClearAllMeshSections() {} };
 class UStaticMeshComponent : public UMeshComponent { public: void SetStaticMesh(UStaticMesh*) {} UStaticMesh* GetStaticMesh() const { return nullptr; } };
-class UInstancedStaticMeshComponent : public UStaticMeshComponent { public: void MarkRenderStateDirty() {} std::vector<FTransform> Instances; int32 AddInstance(const FTransform& T, bool = false) { Instances.push_back(T); return (int32)Instances.size() - 1; } int32 GetInstanceCount() const { return (int32)Instances.size(); }
+class UInstancedStaticMeshComponent : public UStaticMeshComponent { public: void MarkRenderStateDirty() {} std::vector<FTransform> Instances; int32 AddInstance(const FTransform& T, bool = false) { Instances.push_back(T); return (int32)Instances.size() - 1; } int32 GetInstanceCount() const { return (int32)Instances.size(); } bool GetInstanceTransform(int32 i, FTransform& Out, bool = false) const { if (i < 0 || i >= (int32)Instances.size()) return false; Out = Instances[i]; return true; }
 	bool UpdateInstanceTransform(int32 I, const FTransform& T, bool = false, bool = false, bool = false) { if (I < 0 || I >= (int32)Instances.size()) return false; Instances[I] = T; return true; } };
 class UShapeComponent : public UPrimitiveComponent {};
 class UBoxComponent : public UShapeComponent { public: void SetBoxExtent(const FVector&, bool = true) {} };

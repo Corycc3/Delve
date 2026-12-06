@@ -3,6 +3,7 @@
 #include "EngineUtils.h"
 #include "Misc/DateTime.h"
 #include "DelveTrade.h"
+#include "DelveRemains.h"
 #include "DungeonRoom.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
@@ -543,6 +544,10 @@ void ADungeonGameMode::BuildFloor()
 	// A wandering trader, now and then (rarer the deeper you go). If the floor has no room for the
 	// camp, it turns up on the next one instead.
 	Generator->SetWantTrader(Floor >= NextTraderFloor);
+	// A fallen delver's remains, very rarely (no dice rolled until they can turn up, so early floors don't change).
+	const float RemainsChance = DelveRemains::Chance(FloorsSinceRemains);
+	Generator->SetWantRemains(RemainsChance >= 1.f || (RemainsChance > 0.f && FMath::FRand() < RemainsChance));
+	++FloorsSinceRemains;
 	Generator->Generate(Floor, FMath::Rand(), ThemeIndex, BossId);
 	bTraderHere = Generator->HasTrader();
 	TraderStock = 0;
@@ -835,6 +840,7 @@ bool ADungeonGameMode::LoadProfile(ADungeonCharacter* Player)
 	NextBackup = FMath::Clamp(Save->NextBackup, 0, UDelveSaveGame::NumBackups - 1);
 	DeepestFloor = Save->DeepestFloor;
 	Expeditions = Save->Expeditions;
+	FloorsSinceRemains = FMath::Max(0, Save->FloorsSinceRemains);
 	BossesDefeated.Reset();
 	for (int32 Id : Save->BossesDefeated)
 	{
@@ -873,6 +879,7 @@ void ADungeonGameMode::SaveProfile(bool bWaitForDisk, bool bBackup)
 	Save->Bank = Player->GetBank();
 	Save->DeepestFloor = DeepestFloor;
 	Save->Expeditions = Expeditions;
+	Save->FloorsSinceRemains = FloorsSinceRemains;
 	Save->BossesDefeated = BossesDefeated.Array();
 	Save->LifetimeKills = Lifetime.Kills;
 	Save->LifetimeDeaths = Lifetime.Deaths;

@@ -124,6 +124,9 @@ private:
 	UPROPERTY()
 	TObjectPtr<USceneComponent> PartParent;
 
+	/** A fallen delver: the first of Parts that is their kit (hidden once searched). */
+	int32 GearFrom = 0;
+
 	/** The wandering trader's body. */
 	UPROPERTY()
 	FDelveRig TraderRig;
