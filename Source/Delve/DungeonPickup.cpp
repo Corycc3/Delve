@@ -1,5 +1,6 @@
 #include "DungeonPickup.h"
 #include "DungeonCharacter.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -191,8 +192,10 @@ void ADungeonPickup::Tick(float DeltaSeconds)
 		return;
 	}
 
+	// Close enough, and on the same level: not up on a balcony over your head or down in a pit at your feet.
 	const float Radius = PickupType == EPickupType::Gold ? 160.f : 120.f;
-	if (FVector::Dist2D(Player->GetActorLocation(), GetActorLocation()) <= Radius)
+	const float Feet = static_cast<float>(Player->GetActorLocation().Z) - Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	if (FVector::Dist2D(Player->GetActorLocation(), GetActorLocation()) <= Radius && FMath::Abs(static_cast<float>(GetActorLocation().Z) - Feet) < Dungeon::SameLevelHeight)
 	{
 		if (Player->TryCollect(this))
 		{

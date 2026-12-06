@@ -30,6 +30,10 @@ void ADungeonRoom::AddParts(const DelveProps::FProp& Prop, const FVector& Spot, 
 	{
 		// Solid parts collide and cast shadows; small decoration does neither (cheaper, and fewer meshes).
 		const FTransform Where = DelveProps::PlacePart(Part, Spot, Yaw);
+		if (Where.T.Z < 4.0 && Part.Size.Z < 4.f && Levels.IsOver(FVector2D(Where.T.X, Where.T.Y), 10.f))
+		{
+			continue;   // a mark on the floor (scorch, stain) that would reach in under a balcony or out over a pit
+		}
 		const int32 Slab = AddInstance(DelveProps::MeshPath(Part.Shape), Where, Dungeon::Opaque(Part.Color), Part.bSolid, Part.bSolid, Part.Surface);
 		if (DelveProps::IsLivingFlame(Part) && Slabs.IsValidIndex(Slab) && Slabs[Slab])
 		{
@@ -131,6 +135,7 @@ void ADungeonRoom::DressRoom()
 				const FVector2D OnWall = A + U * (L * k / Bays);
 				if (NearGap(OnWall, 260.f) || NearAny(TorchSpots, OnWall, 90.f) || NearAny(BannerSpots, OnWall, 110.f)) continue;
 				const FVector2D P = OnWall + In * (DelveRoomGeo::HalfWall + 17.0);
+				if (Levels.IsOver(P, 60.f)) continue;   // not behind a balcony or its stairs
 				if (bRemainsPlaced && FVector2D::Distance(P, FVector2D(RemainsSpot.X, RemainsSpot.Y)) < DelveRemains::HalfWidth + 60.f) continue;   // (a fallen delver sits here)
 				Spots.Add(TPair<FVector, float>(FVector(P.X, P.Y, 0.f), DelveRoomGeo::YawOf(In)));
 				Test.AddCircle(P, 26.f, 6);
@@ -275,6 +280,7 @@ void ADungeonRoom::DressRoom()
 				if (NearGap(OnWall, HW + 140.f) || NearAny(TorchSpots, OnWall, HW + 40.f) || NearAny(BannerSpots, OnWall, HW + 60.f) || NearAny(PilasterSpots, OnWall, HW + 45.f)) continue;
 				const FVector2D P = OnWall + In * (DelveRoomGeo::HalfWall + HD + 3.0);
 				const FVector Spot(P.X, P.Y, 0.f);
+				if (Levels.IsOver(P, FMath::Max(HW, HD) + 20.f)) continue;
 				if (!Nav.CanStand(P, FMath::Min(HD, HW) * 0.8f) || !IsSpotFree(Spot, HW + 20.f) || !RunesClear(Spot, HW)) continue;
 				if (Footprinted(Make(Kind, Style), Spot, DelveRoomGeo::YawOf(In))) ++Placed;
 			}
@@ -590,6 +596,7 @@ void ADungeonRoom::DressRoom()
 			if (NearGap(OnWall, 220.f) || NearAny(TorchSpots, OnWall, 130.f) || NearAny(BannerSpots, OnWall, 150.f) || NearAny(PilasterSpots, OnWall, 70.f) || !ClearOfSecrets(OnWall)) continue;
 			const FVector2D Face = OnWall + In * DelveRoomGeo::HalfWall;
 			const FVector Spot(Face.X, Face.Y, 0.f);
+			if (Levels.IsOver(Face, 300.f)) continue;   // the wall behind a balcony is hidden by it
 			if (!IsSpotFree(Spot, 150.f)) continue;   // furniture against the wall here
 			const float Yaw = DelveRoomGeo::YawOf(In);
 			if (FMath::FRand() < Wear.Damp) AddParts(DampPatch(Style, FMath::FRandRange(120.f, 260.f), FMath::FRand() < Wear.Moss), Spot, Yaw);
@@ -645,27 +652,6 @@ void ADungeonRoom::DressRoom()
 			if (!NearGap(P, 200.f) && RunesClear(Spot, 60.f)) AddParts(Debris(Style, bBones && FMath::FRand() < 0.6f), Spot, FMath::FRandRange(0.f, 360.f));
 		}
 	}
-}
-
-bool ADungeonRoom::KeepsWaysOpen(const FDelveNav& WithObstacle) const
-{
-	// From just inside each doorway, a big monster must still be able to reach every other doorway and
-	// the middle of the room.
-	TArray<FVector2D> Points = { FVector2D(0.0, 0.0) };
-	for (const FRoomWallGap& Gap : Gaps)
-	{
-		const FVector2D U = (Gap.B - Gap.A).GetSafeNormal();
-		Points.Add((Gap.A + Gap.B) * 0.5 + DelveRoomGeo::Perp(U) * 150.0);
-	}
-	TArray<FVector2D> Path;
-	for (int32 i = 1; i < Points.Num(); ++i)
-	{
-		if (!WithObstacle.FindPath(Points[0], Points[i], 110.f, Path))
-		{
-			return false;
-		}
-	}
-	return true;
 }
 
 bool ADungeonRoom::TryPillar(const FVector& RelativeBase, float Radius, const FLinearColor& Color)
@@ -802,6 +788,7 @@ bool ADungeonRoom::FindFloorSpot(float Clearance, FVector& OutSpot, float MinFro
 		{
 			bClear &= FVector2D::Distance(P, (Gap.A + Gap.B) * 0.5) > 500.0;
 		}
+		bClear &= !Levels.IsOver(P, Clearance) && !Levels.NearApproach(P, Clearance);   // off the levels and the feet of their stairs
 		if (bClear && IsSpotFree(FVector(P.X, P.Y, 0.f), Clearance + 120.f))
 		{
 			OutSpot = FVector(P.X, P.Y, 0.f);
@@ -833,6 +820,7 @@ bool ADungeonRoom::FindWallSpot(float Inset, float Clearance, FVector& OutSpot, 
 			bClear &= DelveRoomGeo::PointSegDist(OnWall, Gap.A, Gap.B) > 300.f;
 		}
 		const FVector2D P = OnWall + In * (DelveRoomGeo::HalfWall + Inset);
+		bClear &= !Levels.IsOver(P, Clearance) && !Levels.NearApproach(P, Clearance);
 		if (!bClear || !Nav.CanStand(P, FMath::Min(Clearance, Inset) * 0.8f) || !IsSpotFree(FVector(P.X, P.Y, 0.f), Clearance * 2.f))
 		{
 			continue;
@@ -914,7 +902,7 @@ void ADungeonRoom::BuildLayoutVariant(const FLinearColor& Accent)
 		break;
 
 	case 4: // raised dais in the middle (low enough to step onto), if there's room
-		if (HeartClearance > 800.f && Secret != ESecretKind::RunePlates)
+		if (HeartClearance > 800.f && Secret != ESecretKind::RunePlates && Levels.IsEmpty())
 		{
 			AddBox(FVector(0.f, 0.f, 20.f), FVector(800.f, 800.f, 40.f), Accent);
 			for (int32 i = 0; i < 4; ++i)

@@ -31,3 +31,6 @@ __pycache__/
 # OS clutter
 .DS_Store
 Thumbs.db
+
+# Preview textures written by delve_tests --surfaces (regenerated when needed)
+Tools/LogicTests/surfaces/

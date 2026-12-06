@@ -8,6 +8,7 @@
 #include "DelveFloorPlan.h"
 #include "DelveRoomProps.h"
 #include "DelveEnchanter.h"
+#include "DelveLevels.h"
 #include "DelveStairs.h"
 #include "DungeonRoom.generated.h"
 
@@ -89,6 +90,15 @@ public:
 	/** The nearest spot to Location where a body of this radius fits (Location itself if it does). */
 	FVector NearestStandable(const FVector& Location, float Radius) const;
 	const FDelveNav& GetNav() const { return Nav; }
+
+	// ---- Levels: balconies and pits (DungeonRoomLevels.cpp) ---------------------------------
+	const DelveLevels::FLevels& GetLevels() const { return Levels; }
+	/** The world height of the floor here: the room's own, up on a balcony, down in a pit, or partway up stairs. */
+	float FloorZAt(const FVector& WorldLocation) const;
+	/** Is there a clear line for a shot or a look? (Drops don't block one, as they do anyone walking.) */
+	bool IsShotClear(const FVector& From, const FVector& To, float Radius) const;
+	/** Can every part of every balcony and pit be walked to from every doorway? Problems says what can't. */
+	bool LevelsReachable(TArray<FString>* Problems = nullptr) const;
 	const FRoomShape& GetShape() const { return Shape; }
 
 	// ---- Pack tactics --------------------------------------------------------------------
@@ -162,8 +172,16 @@ private:
 	bool FindWallSpot(float Inset, float Clearance, FVector& OutSpot, FVector* OutInward = nullptr) const;
 	/** A spot on open floor with this much clearance, away from doorways and things already placed. */
 	bool FindFloorSpot(float Clearance, FVector& OutSpot, float MinFromHeart = 0.f, float MaxFromHeart = 1e9f) const;
-	/** Would an obstacle (added to a copy of the nav) still leave every doorway reachable from every other? */
+	/** Would an obstacle (added to a copy of the nav) still leave every doorway, and the stairs to every level, reachable? */
 	bool KeepsWaysOpen(const FDelveNav& WithObstacle) const;
+	bool WaysOpen(const FDelveNav& WithObstacle, const DelveLevels::FLevels& WithLevels) const;
+
+	/** Rolls this room's balconies and pits (if any) and keeps their ground solid while the room is dressed. */
+	void PlanLevels();
+	bool LevelFits(const DelveLevels::FFeature& Feature) const;
+	void BuildLevels(const FDungeonTheme& Theme, const FLinearColor& WallColor, const FLinearColor& FloorColor);
+	/** Once the room is dressed: the levels become walkable, their drops walls in the pathfinding. */
+	void OpenLevels();
 	bool TryPillar(const FVector& RelativeBase, float Radius, const FLinearColor& Color);
 	/** How a layout's block is drawn (its footprint is the same box either way). */
 	enum class EBlockLook : uint8 { Plain, Rubble, Masonry, BrokenWall };
@@ -238,6 +256,14 @@ private:
 
 	/** Walkable outline and obstacles, room-relative (built alongside the geometry). */
 	FDelveNav Nav;
+	/** Balconies and pits, room-relative. */
+	DelveLevels::FLevels Levels;
+	/** While the room is dressed, Nav's first obstacles are the levels' ground, kept solid. */
+	int32 ReservedObstacles = 0;
+	/** The nav without the drops: for lines of sight and shots. */
+	FDelveNav SightNav;
+	/** Which instanced pieces the levels themselves are (slab, instance), for the tests. */
+	TArray<FIntPoint> LevelParts;
 	/** Solid boxes standing on the floor become obstacles the monsters path around. */
 	void NoteObstacleBox(const FVector& RelativeCenter, const FVector& Size);
 	FVector2D ToNav(const FVector& World) const;

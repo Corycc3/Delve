@@ -28,6 +28,21 @@ namespace FloorBot
 
 	ADungeonGenerator* Gen() { return GM ? GM->GetGenerator() : nullptr; }
 
+	int32 LedgeRefusals = 0;   // steps refused at the edge of a level (the bot only ever takes the stairs)
+
+	// The floor's height: up on a balcony, down in a pit, partway up the stairs (the room's own floor elsewhere).
+	double GroundZ(const FVector& At)
+	{
+		ADungeonGenerator* G = Gen();
+		if (!G || G->GetNodes().Num() == 0 || !GM || GM->IsInTown())
+		{
+			return At.Z - 92.0;   // town: leave it be (the hero's half height)
+		}
+		const int32 R = G->RoomIndexAt(At);
+		const ADungeonRoom* Room = G->GetNodes().IsValidIndex(R) ? G->GetNodes()[R].Room.Get() : nullptr;
+		return Room ? Room->FloorZAt(At) : G->GetActorLocation().Z;
+	}
+
 	// The walls of the dungeon, as collision would have them: a move must stay in the rooms, and may only
 	// pass from one room to the next through the doorway of an open gate.
 	bool CanMove(AActor* Mover, const FVector& From, const FVector& To)
@@ -46,6 +61,24 @@ namespace FloorBot
 		}
 		if (A == INDEX_NONE || A == B)
 		{
+			// Within a room: never over the edge of a balcony or a pit, up or down. Only the stairs.
+			const ADungeonRoom* Room = A == INDEX_NONE ? nullptr : Nodes[A].Room.Get();
+			if (Room && !Room->GetLevels().IsEmpty())
+			{
+				const FVector2D Base(Room->GetActorLocation().X, Room->GetActorLocation().Y);
+				if (Room->GetLevels().Crosses(FVector2D(From.X, From.Y) - Base, FVector2D(To.X, To.Y) - Base))
+				{
+					++LedgeRefusals;
+					return false;
+				}
+				// Nor onto the edge itself (the pathfinding counts it a thin wall), nor into a balcony's parapet.
+				const FVector2D ToRoom = FVector2D(To.X, To.Y) - Base;
+				for (const DelveLevels::FCliff& C : Room->GetLevels().Cliffs())
+					if (FFloorPlan::PointInPolygon(ToRoom, DelveLevels::CliffStrip(C))) { ++LedgeRefusals; return false; }
+				for (const DelveLevels::FFeature& F : Room->GetLevels().Features)
+					for (const DelveLevels::FCliff& Run : DelveLevels::Parapets(F))
+						if (FFloorPlan::PointInPolygon(FVector2D(To.X, To.Y) - Base, DelveLevels::ParapetStrip(Run))) return false;
+			}
 			return true;
 		}
 		const int32 Child = Nodes[B].Parent == A ? B : (Nodes[A].Parent == B ? A : INDEX_NONE);
@@ -67,6 +100,10 @@ namespace FloorBot
 		int32 Floors = 0, Rooms = 0, Kills = 0, Gates = 0, Chests = 0, Mimics = 0, Shrines = 0, Bosses = 0;
 		int32 Descents = 0, PortalsHome = 0, Deaths = 0, SoftLocks = 0;
 		int32 ByStairway[DelveStairs::NumRoutes] = {};   // descents down each of the two stairways
+		// Multi-level rooms: rooms with a balcony or pit, levels in them, and time spent up on balconies or down
+		// in pits (frames), monsters that appeared up or down there, drops that landed there.
+		int32 LevelRooms = 0, Balconies = 0, Pits = 0, FramesUp = 0, FramesDown = 0, MonstersUp = 0, MonstersDown = 0, DropsOnLevels = 0;
+		std::set<std::pair<int32, int32>> LevelsStoodOn;   // (floor, room) where the hero stood on a level
 		double GameSeconds = 0.0;
 		std::set<int32> Themes;
 		std::set<int32> Depths;
@@ -121,6 +158,19 @@ namespace FloorBot
 			MockTickWorld(Dt);
 			PC->MockPressed.clear();
 			Totals.GameSeconds += Dt;
+			// Up on a balcony or down in a pit?
+			if (GM && !GM->IsInTown() && Gen())
+			{
+				const int32 R = Gen()->RoomIndexAt(Hero->GetActorLocation());
+				const ADungeonRoom* Room = Gen()->GetNodes().IsValidIndex(R) ? Gen()->GetNodes()[R].Room.Get() : nullptr;
+				if (Room && !Room->GetLevels().IsEmpty())
+				{
+					const double Height = Hero->GetActorLocation().Z - Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - Room->GetActorLocation().Z;
+					Totals.FramesUp += Height > 100.0 ? 1 : 0;
+					Totals.FramesDown += Height < -100.0 ? 1 : 0;
+					if (FMath::Abs(Height) > 100.0) Totals.LevelsStoodOn.insert({ GM->GetFloor(), R });
+				}
+			}
 		}
 
 		static void Face(const FVector& Target)
@@ -262,6 +312,15 @@ namespace FloorBot
 				const ADungeonRoom* Room = E->GetRoom();
 				const int32 In = Gen()->RoomIndexAt(E->GetActorLocation());
 				CHECK(Room && In == Room->GetNodeIndex(), "floor %d: %s appears in room %d, not its own room %d", GM->GetFloor(), *E->GetDisplayName(), In, Room ? Room->GetNodeIndex() : -1);
+				if (Room)
+				{
+					// Standing on the floor where it appears: up on a balcony, down in a pit, or on the room's floor.
+					const double Feet = E->GetActorLocation().Z - E->GetHalfHeight();
+					CHECK(FMath::Abs(Feet - Room->FloorZAt(E->GetActorLocation())) < 10.0, "floor %d: %s appears %.0f cm off the floor in room %d", GM->GetFloor(), *E->GetDisplayName(), Feet - Room->FloorZAt(E->GetActorLocation()), In);
+					const double Up = Room->FloorZAt(E->GetActorLocation()) - Room->GetActorLocation().Z;
+					Totals.MonstersUp += Up > 100.0 ? 1 : 0;
+					Totals.MonstersDown += Up < -100.0 ? 1 : 0;
+				}
 			}
 			for (TActorIterator<ADungeonPickup> It(nullptr); It; ++It)
 			{
@@ -269,6 +328,13 @@ namespace FloorBot
 				if (!SeenPickups.insert(Pickup).second) continue;
 				const int32 In = Gen()->RoomIndexAt(Pickup->GetActorLocation());
 				CHECK(In != INDEX_NONE, "floor %d: %s dropped outside every room", GM->GetFloor(), *Pickup->GetDisplayName());
+				if (const ADungeonRoom* Room = In != INDEX_NONE ? Nodes[In].Room.Get() : nullptr)
+				{
+					// Lying on the floor where it landed (not buried in a balcony or floating over a pit).
+					CHECK(FMath::Abs(Pickup->GetActorLocation().Z - Room->FloorZAt(Pickup->GetActorLocation())) < 1.0, "floor %d: %s lies %.0f cm off the floor in room %d", GM->GetFloor(), *Pickup->GetDisplayName(),
+						Pickup->GetActorLocation().Z - Room->FloorZAt(Pickup->GetActorLocation()), In);
+					Totals.DropsOnLevels += FMath::Abs(Room->FloorZAt(Pickup->GetActorLocation()) - Room->GetActorLocation().Z) > 100.0 ? 1 : 0;
+				}
 				if (In != INDEX_NONE && Pickup->GetPickupType() == EPickupType::Key)
 				{
 					TArray<FVector> Way;
@@ -731,7 +797,9 @@ namespace FloorBot
 		MockEndWorld();
 		MockWorld().bLive = true;
 		MockWorld().CanMove = CanMove;
+		MockWorld().GroundZ = GroundZ;
 		Totals = FTotals();
+		LedgeRefusals = 0;
 		GM = new ADungeonGameMode();
 		UWorld::MockGameMode = GM;
 		MockAddToWorld(GM, false);
@@ -792,6 +860,25 @@ namespace FloorBot
 			CHECK(Gen()->GetNodes().Num() >= 21, "floor %d has %d rooms", Floor, Gen()->GetNodes().Num());
 			Totals.Themes.insert(GM->GetThemeIndex());
 			Totals.Depths.insert(Floor);
+			for (const FDungeonNode& Node : Gen()->GetNodes())
+			{
+				const ADungeonRoom* Room = Node.Room.Get();
+				if (!Room || Room->GetLevels().IsEmpty()) continue;
+				++Totals.LevelRooms;
+				Totals.Balconies += Room->GetLevels().Count(DelveLevels::EKind::Balcony);
+				Totals.Pits += Room->GetLevels().Count(DelveLevels::EKind::Pit);
+				// The floor's collision has a hole over every pit (you can walk down into it) and nowhere else.
+				const FVector2D Heart = Node.Heart;
+				auto Solid = [](const FVector2D& P) { for (const DelveLevels::FFloorBox& B : Gen()->FloorBoxes) if (B.Contains(P)) return true; return false; };
+				for (const DelveLevels::FRect& Pit : Room->GetLevels().Holes())
+					for (int32 a = -4; a <= 4; ++a)
+						for (int32 b = -4; b <= 4; ++b)
+						{
+							const FVector2D In = Heart + Pit.At(Pit.HU * a / 4.6f, Pit.HV * b / 4.6f), Out = Heart + Pit.At((Pit.HU + 15.f) * (a / 4.f), (Pit.HV + 15.f) * (b / 4.f));
+							CHECK(!Solid(In), "floor %d: the floor's collision covers a pit at (%.0f, %.0f)", Floor, In.X, In.Y);
+							if (FMath::Abs(a) == 4 || FMath::Abs(b) == 4) CHECK(Solid(Out), "floor %d: a hole in the floor's collision beside a pit at (%.0f, %.0f)", Floor, Out.X, Out.Y);
+						}
+			}
 			// Kitted for the depth with the debug console's DelveGear.
 			Hero->DelveGear(Dungeon::FloorItemLevel(Floor) + (Plan.bHonest ? 1 : 6));
 			Hero->bDebugGod = !Plan.bHonest;

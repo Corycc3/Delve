@@ -226,6 +226,13 @@ void ADungeonRoom::FindSpawnSpots()
 			}
 		}
 	}
+	// Up on the balconies and down in the pits too (they're narrower than the grid can find).
+	for (const FVector2D& P : Levels.SamplePoints(150.f))
+	{
+		bool bNew = Nav.CanStand(P, 100.f);   // (where the biggest monster fits, as every start)
+		for (const FVector2D& S : SpawnSpots) bNew &= FVector2D::DistSquared(S, P) > 100.0 * 100.0;
+		if (bNew) SpawnSpots.Add(P);
+	}
 }
 
 ERoomFormation ADungeonRoom::ChooseFormation(const FVector& PlayerLocation) const
@@ -239,7 +246,7 @@ ERoomFormation ADungeonRoom::ChooseFormation(const FVector& PlayerLocation) cons
 	const FVector2D From = ToNav(PlayerLocation);
 	for (const FVector2D& P : SpawnSpots)
 	{
-		Hidden += Nav.IsClear(From, P, 5.f) ? 0 : 1;
+		Hidden += IsShotClear(PlayerLocation, GetActorLocation() + FVector(P.X, P.Y, 0.f), 5.f) ? 0 : 1;
 	}
 	const float Roll = FMath::FRand();
 	if (Hidden >= 6 && Roll < 0.35f)
@@ -278,7 +285,7 @@ FVector ADungeonRoom::PickSpawnSpot(const FEnemyDef& Def, const FVector& PlayerL
 		{
 			Score -= 5.f;                                   // never right on top of you (unless there's nowhere else)
 		}
-		const bool bSeen = Nav.IsClear(From, P, 5.f);
+		const bool bSeen = IsShotClear(PlayerLocation, GetActorLocation() + FVector(P.X, P.Y, 0.f), 5.f);
 		switch (Formation)
 		{
 		case ERoomFormation::FarSide:
@@ -300,6 +307,7 @@ FVector ADungeonRoom::PickSpawnSpot(const FEnemyDef& Def, const FVector& PlayerL
 		if (bRanged)
 		{
 			Score += D / 1500.f + (bSeen ? 1.f : -0.5f);    // archers want range and a clear shot
+			Score += Levels.HeightAt(P) > 50.f ? 1.5f : 0.f;  // and to be up on a balcony
 		}
 		if (bAmbushWave)
 		{
@@ -703,7 +711,19 @@ ADungeonPickup* ADungeonRoom::SpawnPickup(EPickupType Type, const FVector& Locat
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
-	const FVector Ground = ClampToInterior(FVector(Location.X, Location.Y, GetActorLocation().Z), 80.f);
+	FVector Ground = ClampToInterior(FVector(Location.X, Location.Y, GetActorLocation().Z), 80.f);
+	if (!Levels.IsEmpty())
+	{
+		// Never right on a drop's edge or in a parapet, where no one can walk to it: off to where you can stand
+		// (falling to the floor below, if that's nearer).
+		const FVector2D Local = ToNav(Ground);
+		if (!Nav.CanStand(Local, 50.f))
+		{
+			const FVector2D Safe = Nav.NearestStandable(Local, 50.f);
+			Ground = FromNav(Safe, static_cast<float>(Ground.Z - GetActorLocation().Z));
+		}
+	}
+	Ground.Z = FloorZAt(Ground);   // up on a balcony, down in a pit
 	ADungeonPickup* Pickup = GetWorld()->SpawnActor<ADungeonPickup>(ADungeonPickup::StaticClass(), Ground, FRotator::ZeroRotator, Params);
 	if (Pickup)
 	{
