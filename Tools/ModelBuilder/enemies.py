@@ -951,10 +951,15 @@ def echo():
 
 
 def build_enemies():
-    return [zombie(), skeleton(), slime(), rat(), bat(), spider(), goblin(), cultist(), golem(), wraith(),
+    """Every monster, in id order. Some are rebuilt with the finer kit and the rest get its detail
+    layers on top (monsters_fine.py)."""
+    from monsters_fine import full_models, enrich
+    base = [zombie(), skeleton(), slime(), rat(), bat(), spider(), goblin(), cultist(), golem(), wraith(),
             mushroom(), imp(), mimic(), knight(), ogre(False), ogre(True), hound(), serpent(), moth(),
             slagback(), rime_lurker(), prism_warden(),
             arc_sentry(), gloam_stalker(), stonewatch(), vein_leech(), echo()]
+    F = full_models()
+    return [F[m.name] if m.name in F else enrich(m) for m in base]
 
 
 # Preview colours taken from the enemy data.
