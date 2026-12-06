@@ -75,8 +75,10 @@ struct FDelveRig
 
 namespace DelveModels
 {
-	// ---- Raw data (DelveModelLibrary.cpp, generated) --------------------------------------
-	struct FSectionData { uint8 Role; int32 FirstTri; int32 NumTris; };
+	// ---- Raw data (DelveModelLibrary.cpp and DelveModelData*.cpp, generated) --------------
+	/** One material role of one piece. Crease: faces meeting at more than this many degrees keep a
+	 *  hard edge (60 for most things; split stone uses ~32). Data: NumTris * 9 values, 0.1 cm units. */
+	struct FSectionData { uint8 Role; uint8 Crease; int32 NumTris; const int16* Data; };
 	struct FPieceData { const TCHAR* Slot; float PivotX, PivotY, PivotZ; int32 FirstSection; int32 NumSections; };
 	struct FModelData
 	{
@@ -93,7 +95,7 @@ namespace DelveModels
 	const FModelData& GetModel(int32 Id);
 	const FPieceData& GetPiece(int32 Index);
 	const FSectionData& GetSection(int32 Index);
-	const int16* GetTriangleData();
+	int32 NumSections();
 
 	// ---- Building -----------------------------------------------------------------------
 	/** Builds a whole model under Parent: a pivot per piece at its (scaled) rest position, holding its mesh. */

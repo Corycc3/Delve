@@ -166,8 +166,9 @@ namespace DelveModels
 			UVs.Reserve(Section.NumTris * 3);
 
 			// Smooth shading: corners that share a position average their faces' normals, except across
-			// sharp creases (> 60 degrees), which stay crisp - blades, box edges, helmet rims.
-			const int16* SectionData = GetTriangleData() + Section.FirstTri * 9;
+			// sharp creases (more than the section's crease angle, usually 60 degrees), which stay crisp -
+			// blades, box edges, helmet rims, split stone.
+			const int16* SectionData = Section.Data;
 			TMap<FIntVector, FVector> Smooth;
 			Smooth.Reserve(Section.NumTris * 2);
 			TArray<FVector> FaceNormals;
@@ -190,7 +191,7 @@ namespace DelveModels
 					Smooth.FindOrAdd(Corner(t, K), FVector::ZeroVector) += Weighted;
 				}
 			}
-			const float CreaseCos = FMath::Cos(FMath::DegreesToRadians(60.f));
+			const float CreaseCos = FMath::Cos(FMath::DegreesToRadians(static_cast<float>(Section.Crease > 0 ? Section.Crease : 60)));
 
 			for (int32 t = 0; t < Section.NumTris; ++t)
 			{

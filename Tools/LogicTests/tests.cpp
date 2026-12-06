@@ -1661,7 +1661,6 @@ static void TestMoves()
 static float ModelTop(int32 ModelId, EModelRole Role)
 {
 	const DelveModels::FModelData& M = DelveModels::GetModel(ModelId);
-	const int16* Tris = DelveModels::GetTriangleData();
 	float Top = -1e9f;
 	for (int32 p = M.FirstPiece; p < M.FirstPiece + M.NumPieces; ++p)
 	{
@@ -1670,9 +1669,9 @@ static float ModelTop(int32 ModelId, EModelRole Role)
 		{
 			const DelveModels::FSectionData& Sec = DelveModels::GetSection(sct);
 			if (Sec.Role != static_cast<uint8>(Role)) continue;
-			for (int32 t = Sec.FirstTri; t < Sec.FirstTri + Sec.NumTris; ++t)
+			for (int32 t = 0; t < Sec.NumTris; ++t)
 				for (int32 v = 0; v < 3; ++v)
-					Top = std::max(Top, Tris[t * 9 + v * 3 + 2] * 0.1f + Piece.PivotZ);
+					Top = std::max(Top, Sec.Data[t * 9 + v * 3 + 2] * 0.1f + Piece.PivotZ);
 		}
 	}
 	return Top;
