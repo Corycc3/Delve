@@ -244,29 +244,23 @@ FVector2D FDelveNav::NearestStandable(const FVector2D& P, float Radius) const
 	{
 		return P;
 	}
-	// Spiral outwards a few rings; rooms are small, so this always finds somewhere close.
-	for (float Ring = 25.f; Ring <= 1200.f; Ring += 25.f)
+	// Spiral outwards a few rings; rooms are small, so this always finds somewhere close. First only spots
+	// in plain view of P, so a body by a thin wall (a balcony's edge) stays on its own side of it; then any.
+	const bool bSeeing = CanStand(P, 1.f);
+	for (int32 Pass = bSeeing ? 0 : 1; Pass < 2; ++Pass)
 	{
-		const int32 Steps = FMath::Max(8, FMath::RoundToInt(Ring / 20.f));
-		float Best = MAX_flt;
-		FVector2D BestPoint = P;
-		for (int32 s = 0; s < Steps; ++s)
+		for (float Ring = 25.f; Ring <= 1200.f; Ring += 25.f)
 		{
-			const float Ang = 2.f * PI * s / Steps;
-			const FVector2D Q = P + FVector2D(FMath::Cos(Ang), FMath::Sin(Ang)) * Ring;
-			if (CanStand(Q, Radius))
+			const int32 Steps = FMath::Max(8, FMath::RoundToInt(Ring / 20.f));
+			for (int32 s = 0; s < Steps; ++s)
 			{
-				const float D = static_cast<float>(FVector2D::DistSquared(P, Q));
-				if (D < Best)
+				const float Ang = 2.f * PI * s / Steps;
+				const FVector2D Q = P + FVector2D(FMath::Cos(Ang), FMath::Sin(Ang)) * Ring;
+				if (CanStand(Q, Radius) && (Pass == 1 || IsClear(P, Q, 1.f)))
 				{
-					Best = D;
-					BestPoint = Q;
+					return Q;   // (every spot on a ring is as near as the others: the first will do)
 				}
 			}
-		}
-		if (Best < MAX_flt)
-		{
-			return BestPoint;
 		}
 	}
 	return P;

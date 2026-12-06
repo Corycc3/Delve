@@ -705,6 +705,17 @@ ADungeonPickup* ADungeonRoom::SpawnPickup(EPickupType Type, const FVector& Locat
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
 	FVector Ground = ClampToInterior(FVector(Location.X, Location.Y, GetActorLocation().Z), 80.f);
+	if (!Levels.IsEmpty())
+	{
+		// Never right on a drop's edge or in a parapet, where no one can walk to it: off to where you can stand
+		// (falling to the floor below, if that's nearer).
+		const FVector2D Local = ToNav(Ground);
+		if (!Nav.CanStand(Local, 50.f))
+		{
+			const FVector2D Safe = Nav.NearestStandable(Local, 50.f);
+			Ground = FromNav(Safe, static_cast<float>(Ground.Z - GetActorLocation().Z));
+		}
+	}
 	Ground.Z = FloorZAt(Ground);   // up on a balcony, down in a pit
 	ADungeonPickup* Pickup = GetWorld()->SpawnActor<ADungeonPickup>(ADungeonPickup::StaticClass(), Ground, FRotator::ZeroRotator, Params);
 	if (Pickup)

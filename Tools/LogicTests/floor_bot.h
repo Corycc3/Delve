@@ -71,6 +71,13 @@ namespace FloorBot
 					++LedgeRefusals;
 					return false;
 				}
+				// Nor onto the edge itself (the pathfinding counts it a thin wall), nor into a balcony's parapet.
+				const FVector2D ToRoom = FVector2D(To.X, To.Y) - Base;
+				for (const DelveLevels::FCliff& C : Room->GetLevels().Cliffs())
+					if (FFloorPlan::PointInPolygon(ToRoom, DelveLevels::CliffStrip(C))) { ++LedgeRefusals; return false; }
+				for (const DelveLevels::FFeature& F : Room->GetLevels().Features)
+					for (const DelveLevels::FCliff& Run : DelveLevels::Parapets(F))
+						if (FFloorPlan::PointInPolygon(FVector2D(To.X, To.Y) - Base, DelveLevels::ParapetStrip(Run))) return false;
 			}
 			return true;
 		}

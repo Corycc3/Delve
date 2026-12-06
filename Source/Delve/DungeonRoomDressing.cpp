@@ -29,6 +29,10 @@ void ADungeonRoom::AddParts(const DelveProps::FProp& Prop, const FVector& Spot, 
 	{
 		// Solid parts collide and cast shadows; small decoration does neither (cheaper, and fewer meshes).
 		const FTransform Where = DelveProps::PlacePart(Part, Spot, Yaw);
+		if (Where.T.Z < 4.0 && Part.Size.Z < 4.f && Levels.IsOver(FVector2D(Where.T.X, Where.T.Y), 10.f))
+		{
+			continue;   // a mark on the floor (scorch, stain) that would reach in under a balcony or out over a pit
+		}
 		const int32 Slab = AddInstance(DelveProps::MeshPath(Part.Shape), Where, Dungeon::Opaque(Part.Color), Part.bSolid, Part.bSolid, Part.Surface);
 		if (DelveProps::IsLivingFlame(Part) && Slabs.IsValidIndex(Slab) && Slabs[Slab])
 		{
