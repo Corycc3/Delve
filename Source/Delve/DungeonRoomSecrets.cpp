@@ -286,6 +286,16 @@ void ADungeonRoom::SpawnFurniture()
 			{
 				continue;
 			}
+			// Never beside a doorway (the looser tries could land one there).
+			bool bByDoor = false;
+			for (const FRoomWallGap& Gap : Gaps)
+			{
+				bByDoor |= DelveRoomGeo::PointSegDist(FVector2D(Spot.X, Spot.Y), Gap.A, Gap.B) < 250.f;
+			}
+			if (bByDoor)
+			{
+				continue;
+			}
 			SpawnInteractable(EInteractKind::FallenDelver, TEXT("Fallen Delver"), GetActorLocation() + Spot, 220.f, 0, false, false, FLinearColor::White, Inward.Rotation());
 			// Their whole length along the wall is taken, so the room's pieces and heaps keep off them.
 			const FVector Along(-Inward.Y, Inward.X, 0.f);

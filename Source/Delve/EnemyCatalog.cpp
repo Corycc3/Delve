@@ -711,4 +711,16 @@ namespace EnemyCatalog
 		const TArray<FEnemyDef>& List = BossList();
 		return List[FMath::Clamp(Id, 0, List.Num() - 1)];
 	}
+
+	int32 BossVariant(int32 Id)
+	{
+		static const int32 NumVariants = BuildVariants().Num();
+		return FMath::Clamp(Id, 0, NumBosses() - 1) % NumVariants;
+	}
+
+	FLinearColor BossTint(int32 Id)
+	{
+		static const TArray<FBossVariant> Variants = BuildVariants();
+		return Variants[BossVariant(Id)].Tint;
+	}
 }

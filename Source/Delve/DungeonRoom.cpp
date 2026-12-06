@@ -224,6 +224,24 @@ int32 ADungeonRoom::AddInstance(const TCHAR* MeshPath, const FTransform& Transfo
 	// One instanced mesh per shape, colour and collision keeps a room of forty wall pieces and its
 	// props to a handful of components and draw calls.
 	int32 Index = INDEX_NONE;
+	// Nothing lies on the floor over a stairwell's hole: flagstones, rugs, puddles, stains and wear there
+	// would hang in the air once it opens. (Props and pillars keep out through the room's walking map.)
+	if (FloorHoles.Num() > 0)
+	{
+		const FVector At = Transform.GetLocation();
+		const FVector Half = Transform.GetScale3D() * 50.f;
+		if (At.Z - Half.Z < 40.f && Half.Z < 20.f)   // flat and on the floor (never a wall or a pillar)
+		{
+			const float Reach = FMath::Sqrt(Half.X * Half.X + Half.Y * Half.Y);
+			for (const DelveStairs::FHole& Hole : FloorHoles)
+			{
+				if (Hole.Contains(FVector2D(At.X, At.Y), Reach))
+				{
+					return INDEX_NONE;
+				}
+			}
+		}
+	}
 	for (int32 i = 0; i < SlabKeys.Num(); ++i)
 	{
 		const FSlabKey& Key = SlabKeys[i];
@@ -269,12 +287,19 @@ void ADungeonRoom::BuildFloorAndCeiling(const FLinearColor& FloorColor, const FL
 	// ceiling under and over the whole level, which the generator owns.)
 	TArray<int32> Tris;
 	FFloorPlan::Triangulate(Outline, Tris);
-	// The floor has a hole where each pit is (the pit builds its own floor below).
+	// The floor has a hole where each pit is (the pit builds its own floor below), and where a boss room's
+	// stairwells go down. (Boss rooms never have levels, but nothing here relies on that.)
 	TArray<FVector2D> FloorVerts = Outline;
 	TArray<int32> FloorTris = Tris;
 	if (Levels.Holes().Num() > 0)
 	{
 		DelveLevels::CutHoles(Outline, Tris, Levels.Holes(), FloorVerts, FloorTris);
+	}
+	if (FloorHoles.Num() > 0)
+	{
+		const TArray<FVector2D> PitVerts = FloorVerts;
+		const TArray<int32> PitTris = FloorTris;
+		DelveStairs::CutHoles(PitVerts, PitTris, FloorHoles, FloorVerts, FloorTris);
 	}
 	auto Build = [&](TObjectPtr<UProceduralMeshComponent>& Mesh, float Z, float NormalZ, const FLinearColor& Color, const TArray<FVector2D>& Verts, const TArray<int32>& Faces)
 	{
@@ -302,6 +327,22 @@ void ADungeonRoom::BuildFloorAndCeiling(const FLinearColor& FloorColor, const FL
 	};
 	Build(FloorMesh, 0.f, 1.f, FloorColor, FloorVerts, FloorTris);
 	Build(CeilingMesh, Dungeon::WallHeight, -1.f, CeilingColor, Outline, Tris);
+
+	// Lids of floor over the holes, until the boss falls and the stairs appear.
+	for (const DelveStairs::FHole& Hole : FloorHoles)
+	{
+		UStaticMeshComponent* Lid = NewObject<UStaticMeshComponent>(this);
+		Lid->SetMobility(EComponentMobility::Movable);
+		Lid->SetStaticMesh(Dungeon::LoadMesh(Dungeon::CubePath));
+		Lid->SetupAttachment(Root);
+		Lid->SetRelativeLocation(FVector(Hole.Centre.X, Hole.Centre.Y, -1.f));
+		Lid->SetRelativeRotation(FRotator(0.f, Hole.Yaw, 0.f));
+		Lid->SetRelativeScale3D(FVector(DelveStairs::HoleHalf.X * 2.0 + 2.0, DelveStairs::HoleHalf.Y * 2.0 + 2.0, 2.0) / 100.0);
+		Lid->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Lid->RegisterComponent();
+		Dungeon::ApplySurface(Lid, FloorColor, FloorSurface);
+		HoleLids.Add(Lid);
+	}
 }
 
 void ADungeonRoom::BuildWalls(const FLinearColor& WallColor)
@@ -567,6 +608,10 @@ void ADungeonRoom::BuildGeometry()
 		Nav.SetOutline(FFloorPlan::Inset(Outline, DelveRoomGeo::HalfWall));
 	}
 	Shape = FFloorPlan::Analyse(Outline, Soft);
+	if (RoomType == ERoomType::Boss)
+	{
+		PlanBossExits();   // before the floor, which leaves holes for the stairwells
+	}
 
 	// A quarter of combat rooms are set pieces (furnished in DressRoom); the rest may have a balcony or a
 	// pit, decided first so everything after keeps off them.

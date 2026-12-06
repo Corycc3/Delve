@@ -458,14 +458,16 @@ void UDelveAudio::SetMusicTheme(int32 Theme)
 	MusicTheme = Theme >= 0 && Theme < DelveThemeScore::NumThemes ? Theme : -1;
 }
 
-void UDelveAudio::PrewarmTheme(int32 Theme)
+void UDelveAudio::PrewarmTheme(int32 Theme, int32 AlsoTheme)
 {
 	if (Theme < 0 || Theme >= DelveThemeScore::NumThemes)
 	{
 		return;
 	}
 	PrewarmedTheme = Theme;
+	AlsoPrewarmed = AlsoTheme >= 0 && AlsoTheme < DelveThemeScore::NumThemes ? AlsoTheme : -1;
 	RenderThemeAhead(Theme);
+	RenderThemeAhead(AlsoPrewarmed);   // (ignores -1)
 	EvictThemes();
 }
 
@@ -493,10 +495,11 @@ void UDelveAudio::RenderThemeAhead(int32 Theme)
 
 void UDelveAudio::EvictThemes()
 {
-	// A theme's score is about 7 MB; keep only the one playing, the one fading out and the next floor's.
+	// A theme's score is about 7 MB; keep only the one playing, the one fading out and the next floor's (both
+	// stairways' floors, until one is taken).
 	for (int32 Theme = 0; Theme < DelveThemeScore::NumThemes; ++Theme)
 	{
-		if (Theme == MusicTheme || Theme == PlayingTheme || Theme == FadingTheme || Theme == PrewarmedTheme)
+		if (Theme == MusicTheme || Theme == PlayingTheme || Theme == FadingTheme || Theme == PrewarmedTheme || Theme == AlsoPrewarmed)
 		{
 			continue;
 		}

@@ -38,6 +38,7 @@
 #include "DelveModels.h"
 #include "DelveLockOn.h"
 #include "DelveEnchanter.h"
+#include "DelveStairs.h"
 #include "DelveRemains.h"
 #include "DungeonRoomShared.h"
 #include "DungeonEnemy.h"
@@ -2789,6 +2790,65 @@ static void DumpRooms3D(const char* Path)
 }
 
 
+// --stairs: boss rooms with their two stairways (each built for its route), for the choose-your-stairs preview.
+static void DumpStairs(const char* Path)
+{
+	FILE* F = std::fopen(Path, "w");
+	std::fprintf(F, "{\"scenes\": [\n");
+	// (room theme, then each stairway's theme and boss)
+	const int32 Scenes[][5] = { { 0, 3, 8 * 10 + 8, 4, 21 * 10 + 1 }, { 6, 7, 13 * 10 + 5, 9, 2 * 10 + 4 }, { 5, 8, 0 * 10 + 6, 1, 18 * 10 + 0 } };
+	for (int32 s = 0; s < 3; ++s)
+	{
+		const int32 ThemeIndex = Scenes[s][0];
+		BuildFloorLayout(9, 777 + s * 31);
+		const TArray<FDungeonNode>& N = GGen->Nodes;
+		ADungeonRoom* Boss = nullptr;
+		for (int32 i = 0; i < N.Num(); ++i)
+		{
+			ADungeonRoom* Room = new ADungeonRoom();
+			GGen->Nodes[i].Room = Room;
+			Room->Setup(GGen, i, 9, ThemeIndex, N[i].Type == ERoomType::Boss ? 0 : INDEX_NONE);
+			Boss = N[i].Type == ERoomType::Boss ? Room : Boss;
+		}
+		std::fprintf(F, "%s{\"floorTris\": [", s ? ",\n" : "");
+		{
+			const TArray<FVector>& V = Boss->FloorMesh->MockVerts;
+			const TArray<int32>& T = Boss->FloorMesh->MockTris;
+			for (int32 t = 0; t + 2 < T.Num() / 2; t += 3)   // (one winding)
+				std::fprintf(F, "%s[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f]", t ? "," : "", V[T[t]].X, V[T[t]].Y, V[T[t + 1]].X, V[T[t + 1]].Y, V[T[t + 2]].X, V[T[t + 2]].Y);
+		}
+		std::fprintf(F, "], \"room\": ");
+		WriteRoom3D(F, Boss, ThemeIndex, true, "boss");
+		FVector Spots[DelveStairs::NumRoutes];
+		FVector Portal;
+		FRotator Facing;
+		Boss->BossExitSpots(Spots, Portal, Facing);
+		const FVector Origin = Boss->GetActorLocation();
+		std::fprintf(F, ", \"portal\": [%.1f, %.1f], \"stairs\": [", Portal.X - Origin.X, Portal.Y - Origin.Y);
+		for (int32 r = 0; r < DelveStairs::NumRoutes; ++r)
+		{
+			const DelveStairs::FRoute Route{ Scenes[s][1 + r * 2], Scenes[s][2 + r * 2] };
+			const DelveProps::FProp Well = DelveStairs::Stairwell(Route);
+			const FLinearColor Omen = DelveStairs::OmenColor(Route.BossId);
+			std::fprintf(F, "%s{\"at\": [%.1f, %.1f], \"yaw\": %.2f, \"name\": \"%s\", \"omen\": [\"%s\", \"%s\"], \"omenColor\": [%.3f, %.3f, %.3f], \"boss\": \"%s (%s)\", \"parts\": [",
+				r ? ", " : "", Spots[r].X - Origin.X, Spots[r].Y - Origin.Y, Facing.Yaw, *DelveStairs::StairsName(Route.Theme), *DelveStairs::BossOmenLines(Route.BossId)[0], *DelveStairs::BossOmenLines(Route.BossId)[1],
+				Omen.R, Omen.G, Omen.B, *EnemyCatalog::Boss(Route.BossId).Name, *EnemyCatalog::Boss(Route.BossId).Title);
+			for (int32 k = 0; k < Well.Parts.Num(); ++k)
+			{
+				const DelveProps::FPart& P = Well.Parts[k];
+				std::fprintf(F, "%s[%d,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d]", k ? "," : "", (int)P.Shape, P.Location.X, P.Location.Y, P.Location.Z,
+					P.Rotation.Pitch, P.Rotation.Yaw, P.Rotation.Roll, P.Size.X / 100.f, P.Size.Y / 100.f, P.Size.Z / 100.f, P.Color.R, P.Color.G, P.Color.B, (int)P.Surface);
+			}
+			std::fprintf(F, "], \"lights\": [");
+			for (int32 l = 0; l < Well.Lights.Num(); ++l) std::fprintf(F, "%s[%.1f, %.1f, %.1f]", l ? ", " : "", Well.Lights[l].Location.X, Well.Lights[l].Location.Y, Well.Lights[l].Location.Z);
+			std::fprintf(F, "]}");
+		}
+		std::fprintf(F, "]}");
+	}
+	std::fprintf(F, "\n]}\n");
+	std::fclose(F);
+}
+
 // --levels3d: rooms with balconies and pits, a few per theme, for the previews (render_levels.py).
 static void DumpLevels3D(const char* Path, int32 PerTheme)
 {
@@ -2896,6 +2956,283 @@ static void TestDeathDuringFade()
 	CHECK(GM->bInTown && Player->bInTown && GM->Floor == 4, "killed on the stairs: home, not one floor down");
 	CHECK(!Player->IsDead() && Player->HaulGold == 0, "awake, haul lost");
 	CHECK(!GM->bTransitionPending, "nothing left pending");
+
+	UGameplayStatics::MockPlayerPawn = nullptr;
+	UWorld::MockGameMode = nullptr;
+}
+
+// Choose your stairs: a slain boss leaves two stairways, each leading to its own theme and boss, marked with the
+// theme's name and an omen of the boss (never its name).
+static void TestStairsChoice()
+{
+	// Omens: one sentence per variant and one per build, never naming the boss or its kind.
+	std::set<std::string> First, Second;
+	for (int32 Id = 0; Id < EnemyCatalog::NumBosses(); ++Id)
+	{
+		const FEnemyDef& Boss = EnemyCatalog::Boss(Id);
+		const FString Omen = DelveStairs::BossOmen(Id);
+		const std::string O = *Omen;
+		const size_t Split = O.find(". ");
+		CHECK(Split != std::string::npos && O.back() == '.', "boss %d's omen is two sentences: %s", Id, O.c_str());
+		if (Split == std::string::npos) continue;
+		First.insert(O.substr(0, Split));
+		Second.insert(O.substr(Split + 2));
+		const std::string Proper = std::string(*Boss.Name).substr(0, std::string(*Boss.Name).find(' '));
+		CHECK(!Omen.Contains(Proper.c_str(), ESearchCase::IgnoreCase) && !Omen.Contains(*Boss.Title, ESearchCase::IgnoreCase), "boss %d's omen gives its name away: %s", Id, O.c_str());
+		// The variant line follows the boss's epithet.
+		static const char* const Epithets[] = { "Smouldering", "Frostbound", "Stormcalled", "Venomous", "Bloodsoaked", "Gloomwreathed", "Ancient", "Frenzied", "Gilded", "Unyielding" };
+		const int32 V = EnemyCatalog::BossVariant(Id);
+		CHECK(V >= 0 && V < 10 && std::string(*Boss.Name).find(Epithets[V]) != std::string::npos, "boss %d (%s) is variant %d", Id, *Boss.Name, V);
+		const FLinearColor C = DelveStairs::OmenColor(Id);
+		CHECK(FMath::IsNearlyEqual(FMath::Max3(C.R, C.G, C.B), 1.f, 0.001f), "boss %d's lantern colour is lit to full", Id);
+	}
+	CHECK(First.size() == 10 && Second.size() == 6, "10 variant omens and 6 build omens (%zu, %zu)", First.size(), Second.size());
+	CHECK(DelveStairs::BossOmen(-1).IsEmpty() && DelveStairs::BossOmen(EnemyCatalog::NumBosses()).IsEmpty(), "no omen for no boss");
+
+	// Names: "Down to the Ember Forge".
+	const TArray<FDungeonTheme>& Themes = EnemyCatalog::Themes();
+	for (int32 t = 0; t < Themes.Num(); ++t)
+	{
+		const FString Name = DelveStairs::StairsName(t);
+		CHECK(Name.Contains(Themes[t].Name) && Name.StartsWith(TEXT("Down to ")) && !Name.Contains(TEXT("the The "), ESearchCase::IgnoreCase), "stairway name for theme %d: %s", t, *Name);
+	}
+	CHECK(DelveStairs::StairsName(-1) == TEXT("Stairs Down"), "a stairway to nowhere is just stairs");
+	CHECK(FString(TEXT("The Gloam")).StartsWith(TEXT("The ")) && !FString(TEXT("Thermal")).StartsWith(TEXT("The ")), "(the mock's StartsWith)");
+
+	// The marker sits on the stairwell: the arch over its back wall, everything inside its footprint.
+	for (int32 Id : { 0, 77, 249 })
+	{
+		const DelveProps::FProp Marker = DelveStairs::Marker({ Id % Themes.Num(), Id });
+		bool bInside = Marker.Parts.Num() > 10 && Marker.Lights.Num() == 1;
+		for (const DelveProps::FPart& P : Marker.Parts)
+		{
+			bInside &= FMath::Abs(P.Location.X) + P.Size.X * 0.5f <= DelveStairs::HoleHalf.X + 55.0 && FMath::Abs(P.Location.Y) + P.Size.Y * 0.5f <= 205.f && P.Location.Z - P.Size.Z * 0.5f >= -0.01f && P.Location.Z + P.Size.Z * 0.5f <= 365.f;
+			bInside &= P.Location.X <= -DelveStairs::HoleHalf.X + 90.0;   // all of it at the back, clear of the steps you walk down
+		}
+		CHECK(bInside, "stairway marker %d stays on the stairwell's back wall", Id);
+	}
+
+
+	// Down into the floor: holes cut from the floor's triangles, exactly the stairwells' size.
+	{
+		const TArray<FVector2D> Square = { FVector2D(-1000, -1000), FVector2D(1000, -1000), FVector2D(1000, 1000), FVector2D(-1000, 1000) };
+		TArray<int32> Tris;
+		FFloorPlan::Triangulate(Square, Tris);
+		TArray<DelveStairs::FHole> Holes;
+		DelveStairs::FHole H1; H1.Centre = FVector2D(300, 200); H1.Yaw = 33.f; Holes.Add(H1);
+		DelveStairs::FHole H2; H2.Centre = FVector2D(-400, -300); H2.Yaw = -90.f; Holes.Add(H2);
+		TArray<FVector2D> V;
+		TArray<int32> T;
+		DelveStairs::CutHoles(Square, Tris, Holes, V, T);
+		double Area = 0.0;
+		bool bOutside = true;
+		for (int32 t = 0; t + 2 < T.Num(); t += 3)
+		{
+			const FVector2D A = V[T[t]], B = V[T[t + 1]], C = V[T[t + 2]];
+			Area += FMath::Abs((B.X - A.X) * (C.Y - A.Y) - (C.X - A.X) * (B.Y - A.Y)) * 0.5;
+			const FVector2D Mid = (A + B + C) / 3.0;
+			for (const DelveStairs::FHole& H : Holes) bOutside &= !H.Contains(Mid, -1.f);
+		}
+		const double HoleArea = 4.0 * DelveStairs::HoleHalf.X * DelveStairs::HoleHalf.Y;
+		CHECK(FMath::Abs(Area - (4e6 - 2.0 * HoleArea)) < 1.0, "the floor less two holes: %.0f cm2 (expected %.0f)", Area, 4e6 - 2.0 * HoleArea);
+		CHECK(bOutside, "no floor left over a hole");
+		CHECK(H1.Contains(H1.ToRoom(DelveStairs::HoleHalf - FVector2D(1, 1))) && !H1.Contains(H1.ToRoom(FVector2D(DelveStairs::HoleHalf.X + 1, 0))) && !H1.Contains(H1.ToRoom(FVector2D(0, DelveStairs::HoleHalf.Y + 1))), "a hole is its stairwell's size, turned with it");
+		// The stairwell goes down: steps below the floor from the lip, each lower than the last; the shaft is lined.
+		const DelveProps::FProp Well = DelveStairs::Stairwell({ 3, 88 });
+		float LastTop = 0.f;
+		int32 Steps = 0, Below = 0;
+		bool bDown = true;
+		for (const DelveProps::FPart& P : Well.Parts)
+		{
+			const float Top = P.Location.Z + P.Size.Z * 0.5f;
+			Below += Top <= 0.5f ? 1 : 0;
+			if (FMath::IsNearlyEqual(P.Size.X, DelveStairs::StepTread) && P.Size.Z > 10.f && Top < 0.f)
+			{
+				bDown &= Top < LastTop && FMath::Abs(P.Location.X) + P.Size.X * 0.5f <= DelveStairs::HoleHalf.X + 0.5f;
+				LastTop = Top;
+				++Steps;
+			}
+		}
+		CHECK(Steps == DelveStairs::NumSteps && bDown && FMath::IsNearlyEqual(LastTop, DelveStairs::BottomZ, 0.5f) && LastTop <= -340.f, "%d steps going down from the lip to %.0f cm below the floor", Steps, LastTop);
+		// At the foot: a landing, and a doorway in the far wall with a passage beyond it into the dark.
+		int32 Landing = 0, Beyond = 0, Wall = 0;
+		bool bOpening = true;
+		const float DoorTop = DelveStairs::BottomZ + DelveStairs::DoorHeight;
+		for (const DelveProps::FPart& P : Well.Parts)
+		{
+			const float Top = P.Location.Z + P.Size.Z * 0.5f, Bottom = P.Location.Z - P.Size.Z * 0.5f;
+			const float Back = P.Location.X - P.Size.X * 0.5f, Front = P.Location.X + P.Size.X * 0.5f;
+			Landing += FMath::IsNearlyEqual(Top, DelveStairs::BottomZ, 0.5f) && Back <= -DelveStairs::HoleHalf.X + 0.5f && P.Size.Y >= DelveStairs::HoleHalf.Y * 2.0 - 1.0 ? 1 : 0;
+			Beyond += Front <= -DelveStairs::HoleHalf.X - 20.f + 0.5f && Back < -DelveStairs::HoleHalf.X - 100.f ? 1 : 0;
+			// Nothing in the far wall's plane fills the doorway itself.
+			if (FMath::Abs(P.Location.X - (-DelveStairs::HoleHalf.X - 10.0)) < 1.0)
+			{
+				++Wall;
+				const bool bAcross = FMath::Abs(P.Location.Y) - P.Size.Y * 0.5f < DelveStairs::DoorWidth * 0.5f - 1.f;
+				bOpening &= !(bAcross && Bottom < DoorTop - 1.f && Top > DelveStairs::BottomZ + 1.f);
+			}
+		}
+		CHECK(Landing == 1 && Beyond >= 4 && Wall >= 3 && bOpening, "a landing (%d), a far wall (%d pieces) with an open doorway, and a passage beyond it (%d)", Landing, Wall, Beyond);
+		CHECK(Below >= Steps + 10, "the steps and the lined shaft are all below the floor (%d parts)", Below);
+	}
+	// Boss rooms: two holes, clear of the walls, the doorways and each other, nothing lying over them, and lids on
+	// them until the boss falls.
+	for (int32 Seed = 0; Seed < 30; ++Seed)
+	{
+		BuildFloorLayout(5 + Seed, 9100 + Seed * 13);
+		const TArray<FDungeonNode>& N = GGen->Nodes;
+		for (int32 i = 0; i < N.Num(); ++i)
+		{
+			if (N[i].Type != ERoomType::Boss) continue;
+			ADungeonRoom* Room = new ADungeonRoom();
+			GGen->Nodes[i].Room = Room;
+			Room->Setup(GGen, i, 5 + Seed, Seed % Themes.Num(), 0);
+			const TArray<DelveStairs::FHole>& Holes = Room->GetFloorHoles();
+			CHECK(Holes.Num() == 2 && Room->HoleLids.Num() == 2, "boss room %d: two holes with lids", Seed);
+			if (Holes.Num() != 2) continue;
+			const TArray<FVector2D> Inside = Room->Nav.GetOutline();   // (the walkable outline: inside the walls)
+			bool bClear = true;
+			for (const DelveStairs::FHole& H : Holes)
+			{
+				for (const FVector2D& C : H.Corners(45.f)) bClear &= FDelveNav::PointInPolygon(C, Inside);
+				for (const FRoomWallGap& Gap : Room->Gaps) bClear &= FDelveNav::PointSegmentDistance(H.Centre, Gap.A, Gap.B) >= 470.f;
+			}
+			for (const FVector2D& C : Holes[0].Corners(45.f)) bClear &= !Holes[1].Contains(C, 45.f);
+			if (!bClear && getenv("DELVE_DEBUG"))
+			{
+				for (const DelveStairs::FHole& H : Holes)
+				{
+					int32 In = 0; for (const FVector2D& C : H.Corners(45.f)) In += FDelveNav::PointInPolygon(C, Inside) ? 1 : 0;
+					double Door = 1e9; for (const FRoomWallGap& Gap : Room->Gaps) Door = FMath::Min(Door, (double)FDelveNav::PointSegmentDistance(H.Centre, Gap.A, Gap.B));
+					std::printf("      hole at %.0f,%.0f yaw %.0f: %d/4 corners inside, nearest door %.0f; room area %.0f m2\n", H.Centre.X, H.Centre.Y, H.Yaw, In, Door, FFloorPlan::Analyse(Room->Outline, TArray<bool>()).Area / 1e4);
+				}
+			}
+			CHECK(bClear, "boss room %d: the stairwells stand inside the walls, clear of every doorway and of each other", Seed);
+			int32 Over = 0;
+			for (int32 c = 0; c < Room->Slabs.Num(); ++c)
+				for (const FTransform& X : Room->Slabs[c]->Instances)
+					for (const DelveStairs::FHole& H : Holes)
+						Over += X.T.Z - X.S.Z * 50.f < 40.f && H.Contains(FVector2D(X.T.X, X.T.Y), 0.f) ? 1 : 0;
+			CHECK(Over == 0, "boss room %d: %d things stand or lie over a hole", Seed, Over);
+			double Area = 0.0;
+			const TArray<FVector>& V = Room->FloorMesh->MockVerts;
+			const TArray<int32>& T = Room->FloorMesh->MockTris;
+			for (int32 t = 0; t + 2 < T.Num() / 2; t += 3)   // (the mesh holds each triangle twice, once per winding)
+				Area += FMath::Abs((V[T[t + 1]].X - V[T[t]].X) * (V[T[t + 2]].Y - V[T[t]].Y) - (V[T[t + 2]].X - V[T[t]].X) * (V[T[t + 1]].Y - V[T[t]].Y)) * 0.5;
+			const double Want = FFloorPlan::Analyse(Room->Outline, TArray<bool>()).Area - 8.0 * DelveStairs::HoleHalf.X * DelveStairs::HoleHalf.Y;
+			CHECK(FMath::Abs(Area - Want) < 10.0, "boss room %d: the floor has its two holes (%.0f cm2, expected %.0f)", Seed, Area, Want);
+			FVector Spots[DelveStairs::NumRoutes]; FVector Portal; FRotator Facing;
+			Room->BossExitSpots(Spots, Portal, Facing);
+			const FVector2D Rel(Spots[1].X - Room->GetActorLocation().X, Spots[1].Y - Room->GetActorLocation().Y);
+			CHECK(FVector2D::Distance(Rel, Holes[1].Centre) < 1.0 && FMath::IsNearlyEqual(static_cast<float>(Facing.Yaw), Holes[1].Yaw, 0.01f), "boss room %d: the stairs go where the holes are (%.0f,%.0f vs %.0f,%.0f; yaw %.1f vs %.1f)", Seed, Rel.X, Rel.Y, Holes[1].Centre.X, Holes[1].Centre.Y, Facing.Yaw, Holes[1].Yaw);
+			for (UStaticMeshComponent* Lid : Room->HoleLids) CHECK(!Lid->bHiddenInGame, "boss room %d: a lid covers each hole during the fight", Seed);
+			Room->OpenFloorHoles();
+			for (UStaticMeshComponent* Lid : Room->HoleLids) CHECK(Lid->bHiddenInGame, "boss room %d: the lids go once the boss falls", Seed);
+			break;
+		}
+	}
+
+	// The game mode rolls two routes: two themes, neither this floor's, and two fresh, different bosses.
+	ADungeonGameMode* GM = new ADungeonGameMode();
+	ADungeonCharacter* Player = new ADungeonCharacter();
+	GM->Generator = new ADungeonGenerator();
+	UGameplayStatics::MockPlayerPawn = Player;
+	UWorld::MockGameMode = GM;
+	GM->Floor = 7;
+	GM->ThemeIndex = 3;
+	for (int32 b = 0; b < 40; ++b) GM->BossesThisExpedition.Add(b * 5);
+	std::set<int32> ThemesSeen[2];
+	bool bOk = true;
+	for (int32 i = 0; i < 400; ++i)
+	{
+		GM->RollStairsRoutes();
+		const DelveStairs::FRoute& A = GM->GetStairsRoute(0);
+		const DelveStairs::FRoute& B = GM->GetStairsRoute(1);
+		bOk &= A.IsSet() && B.IsSet() && A.Theme != B.Theme && A.Theme != 3 && B.Theme != 3;
+		bOk &= A.BossId != B.BossId && !GM->BossesThisExpedition.Contains(A.BossId) && !GM->BossesThisExpedition.Contains(B.BossId);
+		ThemesSeen[0].insert(A.Theme);
+		ThemesSeen[1].insert(B.Theme);
+	}
+	CHECK(bOk, "every roll: two different themes (not this floor's) and two different bosses not met this expedition");
+	int32 OpenThemes = 0;   // (themes open on floor 8 other than this floor's: the deep ones wait for their depth)
+	for (int32 t = 0; t < Themes.Num(); ++t) OpenThemes += t != 3 && EnemyCatalog::ThemeWeight(t, 8) > 0.f;
+	bool bShallow = true;
+	for (const std::set<int32>& Seen : ThemesSeen)
+	{
+		for (const int32 t : Seen) bShallow &= EnemyCatalog::ThemeWeight(t, 8) > 0.f;
+	}
+	CHECK(bShallow, "no stairway leads to a deep theme before its depth");
+	CHECK(static_cast<int32>(ThemesSeen[0].size()) == OpenThemes && static_cast<int32>(ThemesSeen[1].size()) == OpenThemes, "either stairway can lead to any other open theme (%zu, %zu of %d)", ThemesSeen[0].size(), ThemesSeen[1].size(), OpenThemes);
+
+	// Deep themes: on the floor above a debut, one of the stairways always leads to it.
+	const TSet<int32> MetBefore = GM->BossesThisExpedition;
+	for (int32 t = 0; t < Themes.Num(); ++t)
+	{
+		const int32 DebutFloor = Themes[t].MinFloor;
+		if (DebutFloor <= 1 || EnemyCatalog::DebutTheme(DebutFloor) != t) continue;
+		GM->Floor = DebutFloor - 1;
+		GM->ThemeIndex = t == 0 ? 1 : 0;
+		bool bOffered = true, bOther = false;
+		for (int32 i = 0; i < 50; ++i)
+		{
+			GM->RollStairsRoutes();
+			const int32 TA = GM->GetStairsRoute(0).Theme, TB = GM->GetStairsRoute(1).Theme;
+			bOffered &= TA == t || TB == t;
+			bOther |= (TA == t ? TB : TA) != t && TA != TB;
+		}
+		CHECK(bOffered && bOther, "floor %d: one stairway always leads to %s's debut, the other somewhere else", DebutFloor - 1, *Themes[t].Name);
+		// Reached without a stairway (the first floor of a jump), the debut floor still shows it.
+		GM->Floor = DebutFloor - 1;
+		GM->UpcomingTheme = GM->ThemeIndex;
+		GM->UpcomingBoss = -1;
+		GM->RequestAdvanceFloor();
+		GM->AdvanceFloor();
+		CHECK(GM->Floor == DebutFloor && GM->ThemeIndex == t, "floor %d reached without a stairway is still %s (got %d)", DebutFloor, *Themes[t].Name, GM->ThemeIndex);
+		GM->bTransitionPending = false;
+	}
+	GM->BossesThisExpedition = MetBefore;
+	GM->Floor = 7;
+	GM->ThemeIndex = 3;
+	GM->RollStairsRoutes();
+
+	// Taking a stairway: the next floor gets that route's theme and boss, and new routes are rolled.
+	GM->bInTown = false;
+	Player->bInTown = false;
+	GM->CurrentRun = FRunStats();
+	GM->CurrentRun.bActive = true;
+	for (int32 Pick = 0; Pick < 2; ++Pick)
+	{
+		const DelveStairs::FRoute Route = GM->GetStairsRoute(Pick);
+		GM->ChooseStairs(Pick);
+		CHECK(GM->bTransitionPending && GM->UpcomingTheme == Route.Theme && GM->UpcomingBoss == Route.BossId, "stairway %d chosen: its theme and boss are next", Pick);
+		const int32 FloorBefore = GM->Floor;
+		GM->AdvanceFloor();
+		CHECK(GM->Floor == FloorBefore + 1 && GM->ThemeIndex == Route.Theme && GM->BossId == Route.BossId, "down stairway %d: floor %d is theme %d with boss %d (got %d, %d)", Pick, GM->Floor, Route.Theme, Route.BossId, GM->ThemeIndex, GM->BossId);
+		CHECK(GM->UpcomingBoss == -1 && GM->BossesThisExpedition.Contains(Route.BossId), "the chosen boss is used up");
+		CHECK(GM->GetStairsRoute(0).Theme != GM->ThemeIndex && GM->GetStairsRoute(1).Theme != GM->ThemeIndex && GM->UpcomingTheme == GM->GetStairsRoute(0).Theme, "fresh routes for the floor below");
+		GM->bTransitionPending = false;
+	}
+	// A boss already met (a stale choice) is never fought twice in one expedition.
+	GM->UpcomingBoss = GM->BossId;
+	GM->BuildFloor();
+	CHECK(GM->BossesThisExpedition.Num() == 43, "a stale boss choice is ignored: a fresh boss instead (%d met)", GM->BossesThisExpedition.Num());
+	// A plain descent (no stairway chosen, the debug console) still works.
+	const int32 FloorBefore = GM->Floor;
+	const DelveStairs::FRoute Plain = GM->GetStairsRoute(0);
+	GM->RequestAdvanceFloor();
+	GM->AdvanceFloor();
+	CHECK(GM->Floor == FloorBefore + 1 && GM->ThemeIndex == Plain.Theme && !GM->BossesThisExpedition.Contains(-1), "a plain descent takes the first route's theme, with a boss picked fresh");
+	// Nothing happens from town.
+	GM->bInTown = true;
+	GM->bTransitionPending = false;
+	GM->UpcomingBoss = -1;
+	GM->ChooseStairs(1);
+	CHECK(!GM->bTransitionPending && GM->UpcomingBoss == -1, "no stairways in town");
+	// A new expedition forgets the last one's choice.
+	GM->UpcomingBoss = 12;
+	GM->bInTown = true;
+	GM->EnterDungeonNow();
+	CHECK(GM->UpcomingBoss == -1 && GM->Floor == 1, "a new expedition starts with no boss chosen");
 
 	UGameplayStatics::MockPlayerPawn = nullptr;
 	UWorld::MockGameMode = nullptr;
@@ -4201,10 +4538,10 @@ static void TestFloorBot()
 	}
 	if (PerTheme == 0)
 	{
-		// Quick: floors 1-2 down the stairs and home through the portal, then a deeper floor played
-		// without god mode (it may end in death, which is checked too).
+		// Quick: floors 1-3, down each of the two stairways in turn, and home through the portal, then a
+		// deeper floor played without god mode (it may end in death, which is checked too).
 		FPlan Plan;
-		Plan.Themes = Themes(0, 2);
+		Plan.Themes = Themes(0, 3);
 		RunExpedition(Plan);
 		FPlan Honest;
 		Honest.StartFloor = 6;
@@ -4255,6 +4592,7 @@ static void TestFloorBot()
 		Totals.Floors, Totals.Themes.size(), Totals.Depths.empty() ? 0 : *Totals.Depths.begin(), Totals.Depths.empty() ? 0 : *Totals.Depths.rbegin(),
 		Totals.Rooms, Totals.Kills, Totals.Gates, Totals.Chests, Totals.Mimics, Totals.Shrines, Totals.Bosses, Totals.Descents, Totals.PortalsHome, Totals.Deaths, Totals.SoftLocks,
 		Totals.GameSeconds / 60.0, Wall);
+	CHECK(Totals.ByStairway[0] > 0 && Totals.ByStairway[1] > 0, "the bot went down both stairways (%d and %d times)", Totals.ByStairway[0], Totals.ByStairway[1]);
 	Teardown();
 }
 
@@ -4836,14 +5174,20 @@ static void TestFallenDelver()
 					for (const DelveProps::FPart& Part : P->Parts)
 					{
 						const FVector W = DelveProps::PlacePoint(Part.Location, Room->RemainsSpot, Yaw);
-						Bad += FFloorPlan::PointInPolygon(FVector2D(W.X, W.Y), Room->Outline) ? 0 : 1;
+						const bool bOff = !FFloorPlan::PointInPolygon(FVector2D(W.X, W.Y), Room->Outline);
+						Bad += bOff ? 1 : 0;
+						if (bOff) std::printf("        floor %d: a part of the remains is off the floor at (%.0f, %.0f)\n", 3 + f, W.X, W.Y);
 					}
 				}
 				const FVector Wall = DelveProps::PlacePoint(FVector(-HalfDepth - DelveRoomGeo::HalfWall - 5.f, 0.f, 0.f), Room->RemainsSpot, Yaw);
-				Bad += FFloorPlan::PointInPolygon(FVector2D(Wall.X, Wall.Y), Room->Outline) ? 1 : 0;
+				const bool bNoWall = FFloorPlan::PointInPolygon(FVector2D(Wall.X, Wall.Y), Room->Outline);
+				Bad += bNoWall ? 1 : 0;
+				if (bNoWall) std::printf("        floor %d: the remains aren't against a wall (spot %.0f, %.0f, yaw %.0f)\n", 3 + f, Room->RemainsSpot.X, Room->RemainsSpot.Y, Yaw);
 				for (const FRoomWallGap& Gap : Room->Gaps)
 				{
-					Bad += DelveRoomGeo::PointSegDist(FVector2D(Room->RemainsSpot.X, Room->RemainsSpot.Y), Gap.A, Gap.B) < 250.f ? 1 : 0;
+					const float Near = DelveRoomGeo::PointSegDist(FVector2D(Room->RemainsSpot.X, Room->RemainsSpot.Y), Gap.A, Gap.B);
+					Bad += Near < 250.f ? 1 : 0;
+					if (Near < 250.f) std::printf("        floor %d: the remains are %.0f cm from a doorway%s\n", 3 + f, Near, Gap.bSecret ? " (a secret one)" : "");
 				}
 				// Nothing the room is dressed with stands in their footprint (only flat things on the floor, like wear and rugs).
 				const float C = FMath::Cos(FMath::DegreesToRadians(Yaw)), S = FMath::Sin(FMath::DegreesToRadians(Yaw));
@@ -5105,6 +5449,11 @@ int main(int argc, char** argv)
 		DumpPieces(argv[2]);
 		return 0;
 	}
+	if (argc > 2 && std::string(argv[1]) == "--stairs")
+	{
+		DumpStairs(argv[2]);
+		return 0;
+	}
 	if (argc > 2 && std::string(argv[1]) == "--fallen")
 	{
 		DumpFallen(argv[2]);
@@ -5192,6 +5541,7 @@ int main(int argc, char** argv)
 	Run("Surfaces", TestSurfaces);
 	Run("Save round trip", TestSaveRoundTrip);
 	Run("Death during a fade", TestDeathDuringFade);
+	Run("Choose your stairs", TestStairsChoice);
 	Run("Lock-on", TestLockOn);
 	Run("Loot fixes", TestLootFixes);
 	Run("Controls reminder", TestControlsLine);

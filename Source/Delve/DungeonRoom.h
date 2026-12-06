@@ -9,6 +9,7 @@
 #include "DelveRoomProps.h"
 #include "DelveEnchanter.h"
 #include "DelveLevels.h"
+#include "DelveStairs.h"
 #include "DungeonRoom.generated.h"
 
 class ADungeonGenerator;
@@ -225,6 +226,17 @@ private:
 	void RefreshDoors();
 
 	ADungeonPickup* SpawnPickup(EPickupType Type, const FVector& Location, const FItemData& Item = FItemData(), int32 Amount = 0, int32 KeyIndex = INDEX_NONE);
+	/** Where a boss room puts its two stairways (facing the hoard in the middle) and the portal home. Planned
+	 *  when the room is built (PlanBossExits), so the floor has the stairwells' holes cut from the start. */
+	void BossExitSpots(FVector (&OutStairs)[DelveStairs::NumRoutes], FVector& OutPortal, FRotator& OutFacing) const;
+	/** The holes in this room's floor (room-relative), where the stairwells go down. */
+	const TArray<DelveStairs::FHole>& GetFloorHoles() const { return FloorHoles; }
+	/** Works out the exits from the walls alone, cuts holes for the stairwells, and keeps everything else out. */
+	void PlanBossExits();
+	/** Takes the lids off the holes as the stairs appear, and moves anything lying over them to the lip. */
+	void OpenFloorHoles();
+	/** One of the boss room's two stairways, built for where it leads. */
+	ADungeonInteractable* SpawnStairs(int32 RouteIndex, const DelveStairs::FRoute& Route, const FVector& Location, const FRotator& Rotation);
 	ADungeonInteractable* SpawnInteractable(EInteractKind Kind, const FString& Name, const FVector& Location, float Radius,
 		int32 Tier = 0, bool bMimic = false, bool bVault = false, const FLinearColor& Tint = FLinearColor::White, const FRotator& Rotation = FRotator::ZeroRotator);
 	ADungeonBreakable* SpawnBreakable(int32 Kind, const FVector& RelativeLocation, const FVector& Size, const FLinearColor& Color, float Yaw = 0.f);
@@ -273,6 +285,16 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UProceduralMeshComponent> FloorMesh;
+
+	/** Boss rooms: where the exits go (world space), the holes cut for the stairwells (room-relative), and the
+	 *  floor-coloured lids over them until the boss falls. */
+	bool bBossExitsPlanned = false;
+	FVector BossStairsAt[DelveStairs::NumRoutes];
+	FVector BossPortalAt = FVector::ZeroVector;
+	FRotator BossExitFacing = FRotator::ZeroRotator;
+	TArray<DelveStairs::FHole> FloorHoles;
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> HoleLids;
 	UPROPERTY()
 	TObjectPtr<UProceduralMeshComponent> CeilingMesh;
 
