@@ -359,6 +359,50 @@ namespace DelveLevels
 		return F;
 	}
 
+	TArray<FCliff> Parapets(const FFeature& F)
+	{
+		TArray<FCliff> Out;
+		if (F.Kind != EKind::Balcony) return Out;
+		FLevels Just;
+		Just.Features.Add(F);
+		TArray<FCliff> Rims;
+		for (const FCliff& C : Just.Cliffs()) if (C.bRim && FVector2D::Distance(C.A, C.B) >= 200.0) Rims.Add(C);   // (a stub by the stairs: open)
+		if (Rims.Num() == 0) return Out;
+		// Gaps every 6 m or so along the long stretches; if none is long enough, one in the longest.
+		int32 Longest = 0;
+		for (int32 r = 1; r < Rims.Num(); ++r) if (FVector2D::Distance(Rims[r].A, Rims[r].B) > FVector2D::Distance(Rims[Longest].A, Rims[Longest].B)) Longest = r;
+		bool bAnyLong = false;
+		for (const FCliff& C : Rims) bAnyLong |= FVector2D::Distance(C.A, C.B) >= 450.0;
+		for (int32 r = 0; r < Rims.Num(); ++r)
+		{
+			const FCliff& C = Rims[r];
+			const double L = FVector2D::Distance(C.A, C.B);
+			const FVector2D D = (C.B - C.A) / L;
+			int32 Gaps = L >= 450.0 ? FMath::Max(1, FMath::RoundToInt((L - 300.0) / 600.0)) : 0;
+			if (!bAnyLong && r == Longest)
+			{
+				if (L < ParapetGap + 180.0) continue;   // too short for a gap with wall either side: left open
+				Gaps = 1;
+			}
+			double From = 0.0;
+			for (int32 g = 0; g < Gaps; ++g)
+			{
+				const double Mid = L * (g + 0.5) / Gaps;
+				Out.Add({ C.A + D * From, C.A + D * (Mid - ParapetGap * 0.5), true });
+				From = Mid + ParapetGap * 0.5;
+			}
+			Out.Add({ C.A + D * From, C.B, true });
+		}
+		return Out;
+	}
+
+	TArray<FVector2D> ParapetStrip(const FCliff& Run)
+	{
+		const FVector2D D = (Run.B - Run.A).GetSafeNormal();
+		const FVector2D In(-D.Y, D.X);   // onto the deck
+		return { Run.A - D * 2.0 - In * CliffHalf, Run.B + D * 2.0 - In * CliffHalf, Run.B + D * 2.0 + In * 25.0, Run.A - D * 2.0 + In * 25.0 };
+	}
+
 	DelveProps::FProp Build(const FFeature& F, const DelveProps::FStyle& Style, const FLinearColor& Wall, const FLinearColor& Floor,
 		DelveSurfaces::ESurface WallSurface, DelveSurfaces::ESurface FloorSurface)
 	{
@@ -384,7 +428,7 @@ namespace DelveLevels
 				if (!C.bRim) continue;
 				// A kerb along the drop, a moulded band under it, and the face carved as a blind arcade:
 				// pilasters with dark arched bays between them.
-				LevelAlong(P, C.A, C.B, 18.f, 3.f, F.Z, F.Z + 9.f, Trim, ESurface::Stone, false, 3.f);
+				LevelAlong(P, C.A, C.B, 18.f, 3.f, F.Z, F.Z + 9.f, Trim, ESurface::Stone, false, 3.f);   // (the gaps in the parapet keep it)
 				LevelAlong(P, C.A, C.B, 12.f, 6.f, F.Z - 30.f, F.Z - 14.f, Trim, ESurface::Stone, false, 6.f);
 				const double L = FVector2D::Distance(C.A, C.B);
 				const int32 Bays = FMath::Max(1, FMath::RoundToInt(L / 240.0));
@@ -410,6 +454,19 @@ namespace DelveLevels
 					Arch.Rotation = FRotator(0.f, FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X)), 90.f);
 					Arch.Color = Dungeon::Opaque(Carve);
 					Arch.Surface = WallSurface;
+				}
+			}
+			// The low parapet: a stone wall to the waist with a capping, square posts ending each run.
+			for (const FCliff& C : Parapets(F))
+			{
+				const FVector2D D = (C.B - C.A).GetSafeNormal();
+				const float Turn = FMath::RadiansToDegrees(FMath::Atan2(D.Y, D.X));
+				LevelAlong(P, C.A, C.B, 20.f, -9.f, F.Z, F.Z + ParapetHeight - 7.f, Wall * 0.95f, WallSurface, true);
+				LevelAlong(P, C.A, C.B, 28.f, -9.f, F.Z + ParapetHeight - 7.f, F.Z + ParapetHeight, Light, ESurface::Stone, true, 2.f);
+				for (const FVector2D& End : { C.A + D * 14.0, C.B - D * 14.0 })
+				{
+					const FVector2D At = End + FVector2D(-D.Y, D.X) * 9.0;
+					LevelBox(P, FVector(At.X, At.Y, F.Z + (ParapetHeight + 12.f) * 0.5f), FVector(30.f, 30.f, ParapetHeight + 12.f), Turn, Trim, ESurface::Stone, true);
 				}
 			}
 		}

@@ -133,6 +133,17 @@ namespace DelveLevels
 	 */
 	FFeature MakePit(const FVector2D& C, const FVector2D& U, float HU, float HV, int32 Flights, float Offset = 0.f);
 
+	/** Parapet height on a balcony's drop: low enough to see over, with gaps to drop through. */
+	constexpr float ParapetHeight = 62.f;
+	constexpr float ParapetGap = 150.f;
+	/**
+	 * Where a balcony's low parapet runs: along its drops, broken by gaps of ParapetGap (one every 6 m or
+	 * so) to drop through. A short stretch is walled whole; a stub beside the stairs is left open.
+	 */
+	TArray<FCliff> Parapets(const FFeature& F);
+	/** A parapet run's footprint on the deck, for the pathfinding (posts included). */
+	TArray<FVector2D> ParapetStrip(const FCliff& Run);
+
 	/** The pieces of one feature (room space): the solid body, its floor, stairs, kerbs and carving. */
 	DelveProps::FProp Build(const FFeature& F, const DelveProps::FStyle& Style, const FLinearColor& Wall, const FLinearColor& Floor,
 		DelveSurfaces::ESurface WallSurface, DelveSurfaces::ESurface FloorSurface);

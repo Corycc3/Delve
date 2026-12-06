@@ -985,8 +985,21 @@ static void TestLevels()
 	CHECK(LB.Crosses(FVector2D(-400.0, 360.0), FVector2D(-400.0, 420.0)), "stepping off the front of a balcony is a drop");
 	CHECK(Bal.Flights.Num() == 1 && Bal.Flights[0].Rise() <= MaxRise + 0.01f && Bal.Flights[0].HighZ == LedgeHeight, "a balcony's stairs climb to it in steps of %.1f", Bal.Flights.Num() ? Bal.Flights[0].Rise() : 0.f);
 	bool bBackIsWall = true;
-	for (const FCliff& C : LB.Cliffs()) bBackIsWall &= !(FMath::Abs(C.A.Y - 20.0) < 2.0 && FMath::Abs(C.B.Y - 20.0) < 2.0);
+	for (const FCliff& C : LB.Cliffs()) bBackIsWall &= !(C.bRim && FMath::Abs(C.A.Y - 20.0) < 2.0 && FMath::Abs(C.B.Y - 20.0) < 2.0);   // (a flight's side may run along the wall: that is a wall either way)
 	CHECK(bBackIsWall, "a balcony's back is its wall, not a drop");
+	// Its low parapet runs along the drop with gaps to drop through, and never across the stairs' top.
+	{
+		const TArray<FCliff> Runs = Parapets(Bal);
+		double Walled = 0.0, Rim = 0.0;
+		for (const FCliff& C : Runs) Walled += FVector2D::Distance(C.A, C.B);
+		for (const FCliff& C : LB.Cliffs()) Rim += C.bRim ? FVector2D::Distance(C.A, C.B) : 0.0;
+		CHECK(Runs.Num() >= 2 && Walled < Rim - ParapetGap * 0.9 && Walled > Rim * 0.5, "a balcony's parapet has gaps (%d runs, %.0f of %.0f cm walled)", Runs.Num(), Walled, Rim);
+		bool bStairsOpen = true;
+		for (const FCliff& C : Runs)
+			for (int32 k = 0; k <= 10; ++k) bStairsOpen &= !Bal.Flights[0].Area.Contains(FMath::Lerp(C.A, C.B, k / 10.0), -1.f);
+		CHECK(bStairsOpen, "no parapet across the stairs");
+		CHECK(Parapets(Pit).Num() == 0, "pits have a kerb, not a parapet");
+	}
 
 	// The floor's collision: boxes everywhere but over the pits, for random pits kept apart.
 	FRandomStream Rng(424242);
@@ -1033,7 +1046,7 @@ static void TestLevels()
 
 	// Hundreds of rooms: placed where they should be, every part reachable, every step low enough, and the
 	// room's other pieces kept off them.
-	int32 Rooms = 0, Normal = 0, WithLevels = 0, Balconies = 0, Pits = 0, Flights = 0, Unreachable = 0, WrongRooms = 0, Stairless = 0, Steep = 0, Buried = 0, LevelPieces = 0;
+	int32 Rooms = 0, Normal = 0, WithLevels = 0, Balconies = 0, Pits = 0, Flights = 0, Unreachable = 0, WrongRooms = 0, Stairless = 0, Steep = 0, Buried = 0, LevelPieces = 0, Parapeted = 0, NoGap = 0;
 	for (int32 Seed = 0; Seed < 60; ++Seed)
 	{
 		const int32 Floor = 2 + Seed % 40;
@@ -1052,6 +1065,15 @@ static void TestLevels()
 			Balconies += Lv.Count(EKind::Balcony); Pits += Lv.Count(EKind::Pit);
 			for (const FFeature& F : Lv.Features)
 			{
+				if (F.Kind == EKind::Balcony)
+				{
+					Parapeted += Parapets(F).Num() > 0 ? 1 : 0;
+					double Front = 0.0, Walled = 0.0;
+					for (const FCliff& C : Parapets(F)) Walled += FVector2D::Distance(C.A, C.B);
+					FLevels Just; Just.Features.Add(F);
+					for (const FCliff& C : Just.Cliffs()) Front += C.bRim ? FVector2D::Distance(C.A, C.B) : 0.0;
+					NoGap += Walled > Front - ParapetGap * 0.9 ? 1 : 0;   // (somewhere to drop off every balcony)
+				}
 				Stairless += F.Flights.Num() == 0 ? 1 : 0;
 				Flights += F.Flights.Num();
 				for (const FFlight& Fl : F.Flights)
@@ -1091,6 +1113,7 @@ static void TestLevels()
 	CHECK(WrongRooms == 0, "%d special rooms or set pieces got levels", WrongRooms);
 	CHECK(Stairless == 0 && Steep == 0, "%d levels without stairs, %d flights too steep or not meeting their level", Stairless, Steep);
 	CHECK(Buried == 0, "%d room pieces stand on, in or over a level", Buried);
+	CHECK(NoGap == 0 && Parapeted * 10 >= Balconies * 8, "balconies get parapets (%d of %d), each with a gap to drop through (%d without)", Parapeted, Balconies, NoGap);
 	CHECK(WithLevels * 100 >= Normal * 12 && WithLevels * 100 <= Normal * 40, "about a quarter of plain fighting rooms have levels (%d of %d)", WithLevels, Normal);
 	CHECK(Balconies > 0 && Pits > 0 && LevelPieces > 0, "both balconies (%d) and pits (%d) turn up, and get built (%d pieces)", Balconies, Pits, LevelPieces);
 	std::printf("        %d rooms: %d of %d plain fighting rooms with levels (%d balconies, %d pits, %d flights), all reachable\n", Rooms, WithLevels, Normal, Balconies, Pits, Flights);
@@ -4545,73 +4568,6 @@ int main(int argc, char** argv)
 	{
 		if (argc > 3) DoorOpenness = std::atof(argv[3]);
 		DumpRooms3D(argv[2]);
-		return 0;
-	}
-	if (argc > 2 && std::string(argv[1]) == "--levelstats")
-	{
-		int32 Rooms = 0, Normal = 0, WithLevels = 0, Pits = 0, Balconies = 0, Unreachable = 0;
-		for (int32 Seed = 0; Seed < std::atoi(argv[2]); ++Seed)
-		{
-			BuildFloorLayout(6, 777 + Seed);
-			for (int32 i = 0; i < GGen->Nodes.Num(); ++i)
-			{
-				ADungeonRoom* Room = new ADungeonRoom();
-				GGen->Nodes[i].Room = Room;
-				Room->Setup(GGen, i, 6, Seed % 10, GGen->Nodes[i].Type == ERoomType::Boss ? 0 : INDEX_NONE);
-				++Rooms; Normal += GGen->Nodes[i].Type == ERoomType::Normal;
-				WithLevels += !Room->Levels.IsEmpty();
-				Pits += Room->Levels.Count(DelveLevels::EKind::Pit); Balconies += Room->Levels.Count(DelveLevels::EKind::Balcony);
-				TArray<FString> P;
-				if (!Room->LevelsReachable(&P)) { ++Unreachable; std::printf("room %d seed %d: %s\n", i, Seed, *P[0]); }
-			}
-		}
-		
-		
-		
-		std::printf("%d rooms, %d normal, %d with levels, %d balconies, %d pits, %d unreachable\n", Rooms, Normal, WithLevels, Balconies, Pits, Unreachable);
-		return 0;
-	}
-	if (argc > 4 && std::string(argv[1]) == "--levelnav")
-	{
-		// Top-down debug of one room's levels: its walkable outline, obstacles and drops.
-		const int32 Seed = std::atoi(argv[2]), Which = std::atoi(argv[3]);
-		ADungeonRoom* Target = nullptr;
-		for (int32 Sd = 0; Sd <= Seed; ++Sd)   // (the same rooms as --levelstats builds before it, so the same random stream)
-		{
-			BuildFloorLayout(6, 777 + Sd);
-			for (int32 i = 0; i < GGen->Nodes.Num() && (Sd < Seed || i <= Which); ++i)
-			{
-				ADungeonRoom* Room = new ADungeonRoom();
-				GGen->Nodes[i].Room = Room;
-				Room->Setup(GGen, i, 6, Sd % 10, GGen->Nodes[i].Type == ERoomType::Boss ? 0 : INDEX_NONE);
-				Target = Room;
-				TArray<FString> Ignored;
-				if (Sd < Seed || i < Which) Room->LevelsReachable(&Ignored);
-			}
-		}
-		FILE* F = std::fopen(argv[4], "w");
-		std::fprintf(F, "{\"outline\": [");
-		for (int32 k = 0; k < Target->Nav.GetOutline().Num(); ++k) std::fprintf(F, "%s[%.1f,%.1f]", k ? "," : "", Target->Nav.GetOutline()[k].X, Target->Nav.GetOutline()[k].Y);
-		std::fprintf(F, "], \"obstacles\": [");
-		for (int32 o = 0; o < Target->Nav.GetObstacles().Num(); ++o)
-		{
-			std::fprintf(F, "%s[", o ? "," : "");
-			for (int32 k = 0; k < Target->Nav.GetObstacles()[o].Num(); ++k) std::fprintf(F, "%s[%.1f,%.1f]", k ? "," : "", Target->Nav.GetObstacles()[o][k].X, Target->Nav.GetObstacles()[o][k].Y);
-			std::fprintf(F, "]");
-		}
-		std::fprintf(F, "], \"gaps\": [");
-		for (int32 g = 0; g < Target->Gaps.Num(); ++g) std::fprintf(F, "%s[%.1f,%.1f,%.1f,%.1f]", g ? "," : "", Target->Gaps[g].A.X, Target->Gaps[g].A.Y, Target->Gaps[g].B.X, Target->Gaps[g].B.Y);
-		std::fprintf(F, "]}\n");
-		std::fclose(F);
-		for (const DelveLevels::FFeature& Ft : Target->Levels.Features)
-		{
-			std::printf("%s C(%.0f,%.0f) U(%.2f,%.2f) %.0fx%.0f\n", Ft.Kind == DelveLevels::EKind::Pit ? "pit" : "balcony", Ft.Area.C.X, Ft.Area.C.Y, Ft.Area.U.X, Ft.Area.U.Y, Ft.Area.HU, Ft.Area.HV);
-			for (const DelveLevels::FFlight& Fl : Ft.Flights) std::printf("  flight C(%.0f,%.0f) U(%.2f,%.2f) %.0fx%.0f z %.0f..%.0f\n", Fl.Area.C.X, Fl.Area.C.Y, Fl.Area.U.X, Fl.Area.U.Y, Fl.Area.HU, Fl.Area.HV, Fl.LowZ, Fl.HighZ);
-		}
-		for (const DelveLevels::FCliff& C : Target->Levels.Cliffs()) std::printf("  cliff (%.0f,%.0f)-(%.0f,%.0f) rim %d\n", C.A.X, C.A.Y, C.B.X, C.B.Y, C.bRim);
-		TArray<FString> P;
-		Target->LevelsReachable(&P);
-		for (const FString& Line : P) std::printf("%s\n", *Line);
 		return 0;
 	}
 	if (argc > 2 && std::string(argv[1]) == "--levels3d")

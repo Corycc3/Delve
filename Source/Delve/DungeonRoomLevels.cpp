@@ -82,7 +82,7 @@ void ADungeonRoom::PlanLevels()
 		const FVector2D Span = Free[FMath::RandRange(0, Free.Num() - 1)];
 		const int32 Mode = FMath::RandRange(0, 3);   // stairs past its far end, its near end, out of its face, or both ends
 		const float AtEnd = (Mode == 0 || Mode == 3) ? Flight : 0.f, AtStart = (Mode == 1 || Mode == 3) ? Flight : 0.f;
-		const float Depth = FMath::FRandRange(320.f, 440.f);
+		const float Deep = FMath::FRandRange(320.f, 440.f);
 		const float Room = static_cast<float>(Span.Y - Span.X);
 		float Length = FMath::FRandRange(500.f, 1300.f);
 		Length = FMath::Min(Length, Room - AtEnd - AtStart);
@@ -92,7 +92,7 @@ void ADungeonRoom::PlanLevels()
 		const float Start = FMath::FRandRange(Lo, Hi);
 		const int32 Bits = Mode == 0 ? 1 : Mode == 1 ? 2 : Mode == 2 ? 4 : 3;
 		const float FrontAt = FMath::FRandRange(Start + FlightWidth * 0.5f + 80.f, Start + Length - FlightWidth * 0.5f - 80.f);
-		Out = MakeBalcony(A, B, DelveRoomGeo::HalfWall, Start, Start + Length, Depth, Bits, FrontAt);
+		Out = MakeBalcony(A, B, DelveRoomGeo::HalfWall, Start, Start + Length, Deep, Bits, FrontAt);
 		Out.Wall = e;
 		return true;
 	};
@@ -222,6 +222,7 @@ bool ADungeonRoom::LevelFits(const DelveLevels::FFeature& F) const
 		Just.Features.Add(F);
 		FDelveNav Walled = Nav;
 		for (const FCliff& C : Just.Cliffs()) Walled.AddObstacle(CliffStrip(C));
+		for (const FCliff& Run : Parapets(Just.Features[0])) Walled.AddObstacle(ParapetStrip(Run));
 		const TArray<FVector2D> Feet = Just.Approaches();
 		if (Feet.Num() == 0) return false;
 		TArray<FVector2D> Path;
@@ -274,6 +275,14 @@ void ADungeonRoom::OpenLevels()
 	for (const DelveLevels::FCliff& C : Levels.Cliffs())
 	{
 		Nav.AddObstacle(DelveLevels::CliffStrip(C));
+	}
+	// And the balconies' parapets stand on the deck along them.
+	for (const DelveLevels::FFeature& F : Levels.Features)
+	{
+		for (const DelveLevels::FCliff& Run : DelveLevels::Parapets(F))
+		{
+			Nav.AddObstacle(DelveLevels::ParapetStrip(Run));
+		}
 	}
 }
 

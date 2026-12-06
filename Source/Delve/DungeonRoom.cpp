@@ -716,6 +716,7 @@ void ADungeonRoom::BuildDetail(const FDungeonTheme& Theme, const FLinearColor& F
 			for (int32 r = 0; r < FMath::RandRange(2, 4); ++r)
 			{
 				const FVector2D Bit = C + Inward * FMath::FRandRange(40.f, 110.f) + DelveRoomGeo::Perp(Inward) * FMath::FRandRange(-70.f, 70.f);
+				if (Levels.IsOver(Bit, 30.f)) continue;   // not buried in a balcony
 				RubbleSpots.Add(Bit);
 				const float Size = FMath::FRandRange(18.f, 38.f);
 				AddSlab(FVector(Bit.X, Bit.Y, Size * 0.4f), FMath::FRandRange(0.f, 90.f), FVector(Size, Size * 0.8f, Size * 0.8f), Opaque(Theme.Wall * 0.9f), false);
