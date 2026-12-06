@@ -1685,15 +1685,15 @@ static bool ModelHasPiece(int32 ModelId, const char* Slot)
 	return false;
 }
 
-// Every generated model: sections point at real data, creases are sane, no model passes the 20,000
-// triangle budget and the sections tile the chunked data without gaps or overlaps.
+// Every generated model: sections point at real data and baked shading, creases are sane, no model passes the 20,000
+// triangle budget, nothing is baked black and the sections tile the chunked data without gaps or overlaps.
 static void TestModelData()
 {
 	int64 Total = 0;
 	for (int32 Id = 0; Id < DelveModels::NumModels(); ++Id)
 	{
 		const DelveModels::FModelData& M = DelveModels::GetModel(Id);
-		int64 Tris = 0;
+		int64 Tris = 0, Sky = 0;
 		for (int32 p = M.FirstPiece; p < M.FirstPiece + M.NumPieces; ++p)
 		{
 			const DelveModels::FPieceData& Piece = DelveModels::GetPiece(p);
@@ -1701,17 +1701,39 @@ static void TestModelData()
 			{
 				const DelveModels::FSectionData& Sec = DelveModels::GetSection(s);
 				CHECK(Sec.NumTris > 0 && Sec.Data != nullptr, "%s: empty section", M.Name);
+				CHECK(Sec.Shade != nullptr, "%s: section without baked shading", M.Name);
+				if (Sec.Shade)
+					for (int32 c = 0; c < Sec.NumTris * 3; ++c) Sky += Sec.Shade[c * 3];
 				CHECK(Sec.Crease >= 10 && Sec.Crease <= 90, "%s: crease %d", M.Name, (int)Sec.Crease);
 				CHECK(Sec.Role <= static_cast<uint8>(EModelRole::Wood), "%s: role %d", M.Name, (int)Sec.Role);
 				Tris += Sec.NumTris;
 			}
 		}
 		CHECK(Tris > 0 && Tris <= 20000, "%s has %lld triangles", M.Name, (long long)Tris);
+		// Baked shading lights a model on the whole (parts that open are baked on their own, so a shut lid
+		// doesn't leave the mimic's teeth black): the average sky visibility is well above zero.
+		CHECK(Tris > 0 && Sky / (Tris * 3) > 80, "%s is baked too dark (%lld)", M.Name, (long long)(Tris > 0 ? Sky / (Tris * 3) : 0));
 		Total += Tris;
 	}
 	int64 SectionTris = 0;
 	for (int32 s = 0; s < DelveModels::NumSections(); ++s) SectionTris += DelveModels::GetSection(s).NumTris;
 	CHECK(SectionTris == Total, "every section belongs to one model (%lld vs %lld)", (long long)SectionTris, (long long)Total);
+
+	// The mimic's lid teeth were baked black while the lid was shut; the lid is now baked on its own.
+	const DelveModels::FModelData& Mimic = DelveModels::GetModel(EDelveModel::Mimic);
+	for (int32 p = Mimic.FirstPiece; p < Mimic.FirstPiece + Mimic.NumPieces; ++p)
+	{
+		const DelveModels::FPieceData& Piece = DelveModels::GetPiece(p);
+		if (std::string(Piece.Slot) != "Lid") continue;
+		for (int32 s = Piece.FirstSection; s < Piece.FirstSection + Piece.NumSections; ++s)
+		{
+			const DelveModels::FSectionData& Sec = DelveModels::GetSection(s);
+			if (Sec.Role != static_cast<uint8>(EModelRole::Bone) || !Sec.Shade) continue;
+			int64 Sky = 0;
+			for (int32 c = 0; c < Sec.NumTris * 3; ++c) Sky += Sec.Shade[c * 3];
+			CHECK(Sky / (Sec.NumTris * 3) > 120, "the mimic's lid teeth are baked dark (%lld)", (long long)(Sky / (Sec.NumTris * 3)));
+		}
+	}
 }
 
 static void TestNatives()

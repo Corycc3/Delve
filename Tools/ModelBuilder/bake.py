@@ -11,6 +11,8 @@ as the vertex colour (R, G, B) and its material reads:
 
 Everything is purely visual and computed from the geometry alone (no textures). Occlusion uses a voxel
 grid of the whole assembled model, so parts shade each other (a pauldron darkens the arm under it).
+Pieces that open or come away (a mimic's lid, a slagback's shell, a prism warden's ward) don't shade
+the rest, and are shaded only by themselves, so nothing is left dark when they move.
 Needs only numpy and scipy.
 """
 import math
@@ -64,17 +66,36 @@ def _noise(P, scale):
     return np.clip(0.5 + 0.5 * acc / tot * 1.6, 0, 1)
 
 
-def bake(model, creature=None):
-    """Returns a list parallel to model.assembled(): an (3, 3) uint8 array per triangle (corner x RGB).
+MOVING = ("Lid", "Shell", "Ward")
 
-    creature: darken toward the feet (default: enemies and the body)."""
+
+def bake(model, creature=None):
+    """Bakes each group of pieces that stay together (everything, then each moving piece on its own)."""
     items = model.assembled()
     if not items:
         return []
-    roles = np.array([r for r, _ in items])
-    T = np.array([t for _, t in items], float)
+    owner = []
+    for p in model.pieces:
+        owner += [p.slot if p.slot in MOVING else ""] * sum(len(t) for t in p.sections.values())
+    owner = np.array(owner)
     if creature is None:
         creature = getattr(model, "category", "") in ("enemy", "body")
+    P = np.array([t for _, t in items], float).reshape(-1, 3)
+    out = [None] * len(items)
+    for g in np.unique(owner):
+        sel = np.where(owner == g)[0]
+        res = _bake([items[i] for i in sel], creature, P.min(axis=0), P.max(axis=0))
+        for i, r in zip(sel, res):
+            out[i] = r
+    return out
+
+
+def _bake(items, creature, model_lo, model_hi):
+    """Returns a list parallel to items: an (3, 3) uint8 array per triangle (corner x RGB).
+
+    creature: darken toward the feet of the whole model (model_lo/model_hi: its bounds)."""
+    roles = np.array([r for r, _ in items])
+    T = np.array([t for _, t in items], float)
     P = T.reshape(-1, 3)
     lo, hi = P.min(axis=0), P.max(axis=0)
     size = float((hi - lo).max())
@@ -119,7 +140,7 @@ def bake(model, creature=None):
     occl = ao / np.maximum(wsum, 1e-9)
     sky = 1.0 - occl
     if creature:
-        h = (vp[:, 2] - lo[2]) / max(hi[2] - lo[2], 1e-6)
+        h = (vp[:, 2] - model_lo[2]) / max(model_hi[2] - model_lo[2], 1e-6)
         sky *= 0.78 + 0.22 * np.clip(h * 2.2, 0, 1)
 
     # Edge: how sharply the faces around a vertex turn away from its normal (0 on flat or finely curved
@@ -140,7 +161,7 @@ def bake(model, creature=None):
     np.add.at(side, E[:, 0], np.einsum("ij,ij->i", vn[E[:, 0]], diff) / np.maximum(np.linalg.norm(diff, axis=1), 1e-6))
     edge = np.clip(0.5 + np.sign(side) * np.sqrt(np.maximum(bend, 0)) * 0.9, 0, 1)
 
-    var = _noise(vp, max(size * 0.35, 6.0))
+    var = _noise(vp, max(float((model_hi - model_lo).max()) * 0.35, 6.0))
 
     out = np.stack([sky, edge, var], axis=1)
     corner = np.clip(np.round(out[inv] * 255), 0, 255).astype(np.uint8).reshape(-1, 3, 3)

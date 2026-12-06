@@ -176,13 +176,13 @@ def raster(model, palette=None, elev=12, azim=-35, height=520, ss=2, bg=(0.13, 0
     return im.resize((max(1, W_px // ss), height), Image.LANCZOS)
 
 
-def raster_sheet(models, path, title, palettes=None, views=None, height=420, per_row=6, label_tris=True, upright=()):
+def raster_sheet(models, path, title, palettes=None, views=None, height=420, per_row=6, label_tris=True, upright=(), baked=True):
     from PIL import Image, ImageDraw, ImageFont
     bg = (33, 31, 36)
     shots = []
     for m in models:
         elev, azim = (views or {}).get(m.name, (12, -35))
-        im = raster(m, (palettes or {}).get(m.name), elev, azim, height, upright=m.name in upright)
+        im = raster(m, (palettes or {}).get(m.name), elev, azim, height, upright=m.name in upright, baked=baked)
         shots.append((im, f"{m.name}  ({m.tri_count()} tris)" if label_tris else m.name))
     try:
         ft, fl = ImageFont.truetype("DejaVuSans.ttf", 30), ImageFont.truetype("DejaVuSans.ttf", 17)

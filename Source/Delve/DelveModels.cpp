@@ -140,6 +140,7 @@ namespace DelveModels
 			TArray<FVector> Normals;
 			TArray<int32> Triangles;
 			TArray<FVector2D> UVs;
+			TArray<FColor> Colors;   // baked shading per corner
 		};
 
 		/**
@@ -160,10 +161,12 @@ namespace DelveModels
 			TArray<FVector>& Normals = Built->Normals;
 			TArray<int32>& Triangles = Built->Triangles;
 			TArray<FVector2D>& UVs = Built->UVs;
+			TArray<FColor>& Colors = Built->Colors;
 			Vertices.Reserve(Section.NumTris * 3);
 			Normals.Reserve(Section.NumTris * 3);
 			Triangles.Reserve(Section.NumTris * 6);
 			UVs.Reserve(Section.NumTris * 3);
+			Colors.Reserve(Section.NumTris * 3);
 
 			// Smooth shading: corners that share a position average their faces' normals, except across
 			// sharp creases (more than the section's crease angle, usually 60 degrees), which stay crisp -
@@ -208,12 +211,23 @@ namespace DelveModels
 					Normals.Add(FVector::DotProduct(Shared, Normal) >= CreaseCos ? Shared : Normal);
 				}
 				UVs.Add(FVector2D(0.f, 0.f)); UVs.Add(FVector2D(1.f, 0.f)); UVs.Add(FVector2D(0.f, 1.f));
+				for (int32 K = 0; K < 3; ++K)
+				{
+					const uint8* S = Section.Shade ? Section.Shade + t * 9 + K * 3 : nullptr;
+					Colors.Add(S ? FColor(S[0], S[1], S[2], 255) : FColor(255, 128, 128, 255));
+				}
 				// Both windings, so faces show whichever way round the renderer expects; the normal stays outward.
 				Triangles.Add(Base); Triangles.Add(Base + 1); Triangles.Add(Base + 2);
 				Triangles.Add(Base); Triangles.Add(Base + 2); Triangles.Add(Base + 1);
 			}
 			Cache.Add(Key, Built);
 			return *Built;
+		}
+
+		/** How strongly a role's raised edges are rubbed bright by the baked shading (purely visual). */
+		float BakedWear(EModelRole Role)
+		{
+			return Role == EModelRole::Metal ? 1.f : Role == EModelRole::Trim ? 0.8f : 0.35f;
 		}
 
 		/** Creates the mesh for one piece. Geometry is scaled per axis before normals are worked out. */
@@ -236,11 +250,18 @@ namespace DelveModels
 				const TArray<FVector>& Normals = Built.Normals;
 				const TArray<int32>& Triangles = Built.Triangles;
 				const TArray<FVector2D>& UVs = Built.UVs;
-				Mesh->CreateMeshSection(s, Vertices, Triangles, Normals, UVs, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
+				Mesh->CreateMeshSection(s, Vertices, Triangles, Normals, UVs, Built.Colors, TArray<FProcMeshTangent>(), false);
 
 				const EModelRole Role = static_cast<EModelRole>(FMath::Min<int32>(Section.Role, static_cast<int32>(EModelRole::Num) - 1));
 				// Its own instance (hit flashes recolour it), projected in the model's space so the pattern moves with it.
 				UMaterialInstanceDynamic* MID = Dungeon::ApplySurface(Mesh, Palette[Role], Palette.Surface(Role), s, true, false);
+				if (MID)
+				{
+					// Baked shading in the vertex colours (the material ignores them unless Baked is on); metal
+					// edges are rubbed brighter than leather, cloth or hide.
+					MID->SetScalarParameterValue(TEXT("Baked"), 1.f);
+					MID->SetScalarParameterValue(TEXT("Wear"), BakedWear(Role));
+				}
 				Rig.Materials.Add(MID);
 				Rig.LastTintAlpha = -1.f;   // new materials: the next tint must be applied
 				Rig.MaterialRoles.Add(Role);

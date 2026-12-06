@@ -77,8 +77,10 @@ namespace DelveModels
 {
 	// ---- Raw data (DelveModelLibrary.cpp and DelveModelData*.cpp, generated) --------------
 	/** One material role of one piece. Crease: faces meeting at more than this many degrees keep a
-	 *  hard edge (60 for most things; split stone uses ~32). Data: NumTris * 9 values, 0.1 cm units. */
-	struct FSectionData { uint8 Role; uint8 Crease; int32 NumTris; const int16* Data; };
+	 *  hard edge (60 for most things; split stone uses ~32). Data: NumTris * 9 values, 0.1 cm units.
+	 *  Shade: the same layout, baked per corner by Tools/ModelBuilder/bake.py (sky visibility, edge, colour
+	 *  variation; 0-255), handed to the material as vertex colour. */
+	struct FSectionData { uint8 Role; uint8 Crease; int32 NumTris; const int16* Data; const uint8* Shade; };
 	struct FPieceData { const TCHAR* Slot; float PivotX, PivotY, PivotZ; int32 FirstSection; int32 NumSections; };
 	struct FModelData
 	{
