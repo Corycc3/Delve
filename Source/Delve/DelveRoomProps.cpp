@@ -25,7 +25,7 @@ namespace DelveProps
 			TEXT("Mushrooms"), TEXT("Crystals"), TEXT("Hay"), TEXT("Sacks"), TEXT("Stalagmites"), TEXT("Gold"), TEXT("Chains"),
 			TEXT("Icicles"), TEXT("Roots"), TEXT("Pilaster"), TEXT("Puddle"),
 			TEXT("Lectern"), TEXT("Armour stand"), TEXT("Long table"), TEXT("Pew"),
-			TEXT("Gearwork"), TEXT("Piston"), TEXT("Pipes"), TEXT("Coil"), TEXT("Scrap"), TEXT("Basalt"), TEXT("Mirror"), TEXT("Ash"), TEXT("Statue"),
+			TEXT("Cog wheels"), TEXT("Trip hammer"), TEXT("Flume"), TEXT("Storm stone"), TEXT("Broken cogs"), TEXT("Basalt"), TEXT("Mirror"), TEXT("Ash"), TEXT("Statue"),
 			TEXT("Fountain"), TEXT("Throne"), TEXT("Veins"), TEXT("Heart mass"), TEXT("Floating stones"), TEXT("Broken arch"),
 			TEXT("Cobweb"), TEXT("Rug"), TEXT("Banner"),
 		};
@@ -74,8 +74,6 @@ namespace DelveProps
 		S.Gold = FLinearColor(0.95f, 0.68f, 0.2f);
 		S.Straw = FLinearColor(0.58f, 0.46f, 0.21f);
 		S.Ember = FLinearColor(1.f, 0.32f, 0.06f);
-		S.Brass = FLinearColor(0.55f, 0.40f, 0.15f);
-		S.Copper = FLinearColor(0.20f, 0.42f, 0.33f);   // gone green
 		S.Vein = FLinearColor(0.9f, 0.12f, 0.08f);
 		const FString& N = Theme.Name;
 		if (N.Contains(TEXT("Fungal"))) { S.Plant = FLinearColor(0.3f, 0.85f, 0.45f); S.Cloth = FLinearColor(0.12f, 0.2f, 0.1f); }
@@ -86,7 +84,7 @@ namespace DelveProps
 		else if (N.Contains(TEXT("Flooded"))) { S.Plant = FLinearColor(0.12f, 0.24f, 0.14f); S.Cloth = FLinearColor(0.05f, 0.12f, 0.16f); }
 		else if (N.Contains(TEXT("Ember"))) { S.Cloth = FLinearColor(0.22f, 0.1f, 0.04f); }
 		else if (N.Contains(TEXT("Rat"))) { S.Cloth = FLinearColor(0.25f, 0.18f, 0.1f); }
-		else if (N.Contains(TEXT("Engine"))) { S.Cloth = FLinearColor(0.12f, 0.14f, 0.17f); S.Crystal = FLinearColor(0.65f, 0.85f, 1.f); S.Iron = FLinearColor(0.11f, 0.11f, 0.12f); }
+		else if (N.Contains(TEXT("Engine"))) { S.Cloth = FLinearColor(0.30f, 0.12f, 0.06f); S.Crystal = FLinearColor(0.65f, 0.85f, 1.f); S.Iron = FLinearColor(0.11f, 0.105f, 0.10f); S.Wood = FLinearColor(0.30f, 0.20f, 0.11f); }
 		else if (N.Contains(TEXT("Gloam"))) { S.Cloth = FLinearColor(0.07f, 0.07f, 0.09f); S.Wax = FLinearColor(0.62f, 0.63f, 0.66f); S.Wood = FLinearColor(0.07f, 0.06f, 0.06f); S.DarkWood = FLinearColor(0.04f, 0.035f, 0.035f); }
 		else if (N.Contains(TEXT("Petrified"))) { S.Cloth = FLinearColor(0.36f, 0.06f, 0.08f); S.Stone = FLinearColor(0.58f, 0.55f, 0.49f); S.DarkStone = FLinearColor(0.40f, 0.38f, 0.34f); }
 		else if (N.Contains(TEXT("Heartstone"))) { S.Cloth = FLinearColor(0.25f, 0.04f, 0.04f); S.Water = FLinearColor(0.16f, 0.015f, 0.015f); S.Plant = FLinearColor(0.32f, 0.07f, 0.06f); S.Bone = FLinearColor(0.62f, 0.52f, 0.46f); }
@@ -923,99 +921,120 @@ namespace DelveProps
 
 		// ---- The deep themes ------------------------------------------------------------------------
 
-		/** A gear wheel facing out from the wall (X), centred at Y, Z: a disc, teeth round its rim and a hub. */
+		/** A wooden cog wheel facing out from the wall (X), centred at Y, Z: a plank disc bound with an iron
+		 *  rim, pegged wooden teeth round it, an iron hub and four spokes. */
 		void Gear(FMaker& M, float X, float Y, float Z, float Radius, const FLinearColor& C, const FLinearColor& Hub, float Turn)
 		{
-			M.Cyl(FVector(X, Y, Z), Radius * 2.f, 8.f, C, ESurface::Metal, false, FRotator(90, 0, 0));
+			M.Cyl(FVector(X, Y, Z), Radius * 2.f, 8.f, C, ESurface::Wood, false, FRotator(90, 0, 0));
+			M.Cyl(FVector(X - 0.5f, Y, Z), Radius * 2.f + 4.f, 5.f, Hub, ESurface::Metal, false, FRotator(90, 0, 0));   // the iron tyre
 			const int32 Teeth = FMath::Clamp(FMath::RoundToInt(Radius / 7.f), 8, 22);
 			for (int32 k = 0; k < Teeth; ++k)
 			{
 				const float A = Turn + 360.f * k / Teeth;
 				const float Ca = FMath::Cos(FMath::DegreesToRadians(A)), Sa = FMath::Sin(FMath::DegreesToRadians(A));
-				M.Box(FVector(X, Y + Ca * (Radius + 4.f), Z + Sa * (Radius + 4.f)), FVector(8.f, 12.f, 9.f), C, ESurface::Metal, false, FRotator(0, 0, -A));
+				M.Box(FVector(X, Y + Ca * (Radius + 5.f), Z + Sa * (Radius + 5.f)), FVector(10.f, 9.f, 11.f), C * 0.85f, ESurface::Wood, false, FRotator(0, 0, -A));
 			}
-			M.Cyl(FVector(X + 4.f, Y, Z), Radius * 0.45f, 12.f, Hub, ESurface::Metal, false, FRotator(90, 0, 0));
+			M.Cyl(FVector(X + 4.f, Y, Z), Radius * 0.3f, 14.f, Hub, ESurface::Metal, false, FRotator(90, 0, 0));
 			for (int32 k = 0; k < 4; ++k)   // spokes
 			{
 				const float A = Turn + 45.f + 90.f * k;
 				const float Ca = FMath::Cos(FMath::DegreesToRadians(A)), Sa = FMath::Sin(FMath::DegreesToRadians(A));
-				M.Box(FVector(X + 4.5f, Y + Ca * Radius * 0.55f, Z + Sa * Radius * 0.55f), FVector(5.f, Radius * 0.7f, 7.f), Hub, ESurface::Metal, false, FRotator(0, 0, -A));
+				M.Box(FVector(X + 4.5f, Y + Ca * Radius * 0.55f, Z + Sa * Radius * 0.55f), FVector(6.f, Radius * 0.8f, 9.f), C * 0.75f, ESurface::Wood, false, FRotator(0, 0, -A));
 			}
 		}
 
 		void Gearwork(FMaker& M, const FStyle& S)
 		{
-			// Brass gear wheels meshing on an iron backplate, as if the wall were the side of a machine.
+			// Great wooden cog wheels meshing in a timber frame against the wall, the side of a mill's works.
 			M.P.HalfDepth = 16.f; M.P.HalfWidth = 95.f; M.P.bBlocks = true;
-			M.Box(FVector(-10.f, 0, 200.f), FVector(8.f, 186.f, 260.f), S.Iron, ESurface::Metal, true);
-			for (float Y : { -85.f, 85.f }) M.Box(FVector(-5.f, Y, 200.f), FVector(6.f, 10.f, 264.f), S.Iron * 0.8f, ESurface::Metal);
+			for (float Y : { -88.f, 88.f }) M.Box(FVector(-8.f, Y, 200.f), FVector(16.f, 16.f, 400.f), S.DarkWood, ESurface::Wood, true);   // posts
+			for (float Z : { 30.f, 380.f }) M.Box(FVector(-8.f, 0, Z), FVector(16.f, 190.f, 16.f), S.DarkWood, ESurface::Wood);              // rails
+			M.Line(FVector(-10.f, -80.f, 40.f), FVector(-10.f, 80.f, 370.f), 10.f, 10.f, S.DarkWood * 0.9f, ESurface::Wood);              // a brace behind
 			const float R1 = R(50.f, 62.f), R2 = R(30.f, 40.f), R3 = R(36.f, 48.f);
-			Gear(M, -2.f, -30.f, 250.f, R1, S.Brass, S.Iron, R(0.f, 30.f));
-			Gear(M, 4.f, -30.f + R1 + R2 + 6.f, 250.f - 18.f, R2, S.Brass * 0.85f, S.Iron, R(0.f, 30.f));
-			Gear(M, 4.f, -30.f + R1 * 0.4f, 250.f - R1 - R3 - 4.f, R3, S.Brass * 0.95f, S.Iron, R(0.f, 30.f));
-			for (float Z : { 95.f, 330.f }) M.Cyl(FVector(-2.f, 0, Z), 9.f, 180.f, S.Copper, ESurface::Metal, false, FRotator(0, 0, 90));   // pipes along the plate
+			Gear(M, 0.f, -30.f, 250.f, R1, S.Wood, S.Iron, R(0.f, 30.f));
+			Gear(M, 6.f, -30.f + R1 + R2 + 8.f, 250.f - 18.f, R2, S.Wood * 0.9f, S.Iron, R(0.f, 30.f));
+			Gear(M, 6.f, -30.f + R1 * 0.4f, 250.f - R1 - R3 - 6.f, R3, S.Wood * 0.95f, S.Iron, R(0.f, 30.f));
+			M.Cyl(FVector(-2.f, -30.f, 250.f), 12.f, 30.f, S.Iron, ESurface::Metal, false, FRotator(90, 0, 0));   // the axle into the wall
 		}
 
 		void Piston(FMaker& M, const FStyle& S)
 		{
-			// A great piston against the wall: a footing, the sleeve, a bright rod and a brass crosshead up to a beam.
-			M.P.HalfDepth = 40.f; M.P.HalfWidth = 45.f; M.P.bBlocks = true;
-			const float Stroke = R(0.f, 60.f);
-			M.Box(FVector(0, 0, 16.f), FVector(80.f, 90.f, 32.f), S.Iron * 0.8f, ESurface::Metal, true);
-			M.Cyl(FVector(0, 0, 120.f), 52.f, 180.f, S.Iron, ESurface::Metal, true);
-			for (float Z : { 40.f, 120.f, 205.f }) M.Cyl(FVector(0, 0, Z), 60.f, 8.f, S.Brass, ESurface::Metal);
-			M.Cyl(FVector(0, 0, 250.f + Stroke * 0.5f), 18.f, 90.f + Stroke, FLinearColor(0.45f, 0.46f, 0.48f), ESurface::Metal);
-			M.Box(FVector(0, 0, 300.f + Stroke), FVector(30.f, 70.f, 24.f), S.Brass, ESurface::Metal);
-			M.Box(FVector(-25.f, 0, 300.f + Stroke), FVector(30.f, 18.f, 18.f), S.Iron, ESurface::Metal);
-			M.Box(FVector(-30.f, 0, 420.f), FVector(20.f, 90.f, 26.f), S.Iron, ESurface::Metal);   // the beam it drives
-			M.Line(FVector(-30.f, 0, 410.f), FVector(-5.f, 0, 312.f + Stroke), 10.f, 10.f, S.Iron, ESurface::Metal);
-			M.Cyl(FVector(36.f, 20.f, 190.f), 10.f, 28.f, S.Copper, ESurface::Metal, false, FRotator(0, 0, 90));   // a steam valve
-			M.Cyl(FVector(42.f, 32.f, 190.f), 22.f, 3.f, S.Brass, ESurface::Metal, false, FRotator(0, 0, 90));
+			// A trip hammer: a timber frame on a stone footing, a long beam on a pivot with an iron-shod head
+			// over an anvil block, lifted by a cam on a wooden shaft.
+			M.P.HalfDepth = 40.f; M.P.HalfWidth = 60.f; M.P.bBlocks = true;
+			const float Lift = R(0.f, 18.f);
+			M.Box(FVector(0, 0, 14.f), FVector(80.f, 120.f, 28.f), S.Stone, ESurface::Stone, true);
+			for (float Y : { -50.f, 50.f }) M.Box(FVector(-20.f, Y, 120.f), FVector(16.f, 16.f, 190.f), S.DarkWood, ESurface::Wood, true);   // uprights
+			M.Box(FVector(-20.f, 0, 210.f), FVector(18.f, 116.f, 16.f), S.DarkWood, ESurface::Wood);                                           // cap
+			M.Cyl(FVector(-20.f, 0, 170.f), 8.f, 104.f, S.Iron, ESurface::Metal, false, FRotator(0, 0, 90));                                   // pivot pin
+			const FVector Pivot(-20.f, 0, 170.f), Head(32.f, 0, 112.f + Lift), Tail(-62.f, 0, 186.f - Lift * 0.5f);
+			M.Line(Tail, Head, 12.f, 14.f, S.Wood, ESurface::Wood);                                                                           // the helve
+			M.Box(Head + FVector(4.f, 0, -8.f), FVector(26.f, 22.f, 26.f), S.Iron, ESurface::Metal);                                         // the hammer head
+			M.Box(FVector(36.f, 0, 50.f), FVector(40.f, 34.f, 44.f), S.Iron * 0.8f, ESurface::Metal, true);                                 // anvil block
+			M.Cyl(FVector(-62.f, 0, 150.f), 34.f, 70.f, S.Wood * 0.85f, ESurface::Wood, false, FRotator(0, 0, 90));                          // cam shaft
+			for (int32 k = 0; k < 3; ++k) M.Box(FVector(-62.f, 0, 150.f) + FVector(FMath::Cos(k * 2.1f) * 20.f, 0, FMath::Sin(k * 2.1f) * 20.f), FVector(10.f, 18.f, 10.f), S.Iron, ESurface::Metal);   // cams
 		}
 
 		void Pipes(FMaker& M, const FStyle& S, float WallHeight)
 		{
-			// Copper pipes run along the wall in brackets, with a riser, an elbow and a valve wheel.
-			M.P.HalfDepth = 14.f; M.P.HalfWidth = 100.f;
-			const int32 Runs = FMath::RandRange(2, 3);
-			for (int32 k = 0; k < Runs; ++k)
+			// A wooden flume along the wall on timber brackets, water running in it, and a chute down to a tub.
+			M.P.HalfDepth = 20.f; M.P.HalfWidth = 100.f;
+			const float Z = R(220.f, 300.f);
+			M.Box(FVector(6.f, 0, Z - 10.f), FVector(30.f, 200.f, 4.f), S.Wood, ESurface::Wood);                       // floor of the trough
+			for (float X : { -8.f, 20.f }) M.Box(FVector(X, 0, Z), FVector(4.f, 200.f, 22.f), S.Wood * 0.9f, ESurface::Wood);   // its sides
+			M.Box(FVector(6.f, 0, Z - 2.f), FVector(24.f, 198.f, 2.f), S.Water, ESurface::Water);                    // the water
+			for (float Y : { -80.f, 0.f, 80.f })
 			{
-				const float Z = 80.f + k * R(70.f, 110.f);
-				const float Dia = R(10.f, 16.f);
-				M.Cyl(FVector(2.f, 0, Z), Dia, 200.f, S.Copper, ESurface::Metal, false, FRotator(0, 0, 90));
-				for (float Y : { -80.f, 0.f, 80.f }) M.Box(FVector(-3.f, Y, Z), FVector(10.f, 5.f, Dia + 6.f), S.Iron, ESurface::Metal);
+				M.Box(FVector(4.f, Y, Z - 18.f), FVector(34.f, 8.f, 12.f), S.DarkWood, ESurface::Wood);                // bracket
+				M.Line(FVector(-6.f, Y, Z - 80.f), FVector(16.f, Y, Z - 20.f), 6.f, 6.f, S.DarkWood, ESurface::Wood);  // strut
+				M.Box(FVector(6.f, Y, Z), FVector(34.f, 3.f, 26.f), S.Iron, ESurface::Metal);                          // iron band
 			}
 			const float Y = R(-60.f, 60.f);
-			M.Cyl(FVector(2.f, Y, WallHeight * 0.5f + 40.f), 14.f, WallHeight - 140.f, S.Copper * 0.9f, ESurface::Metal);
-			M.Ball(FVector(2.f, Y, 75.f), FVector(18.f), S.Copper * 0.9f, ESurface::Metal);
-			M.Cyl(FVector(12.f, Y, 150.f), 32.f, 3.f, S.Brass, ESurface::Metal, false, FRotator(90, 0, 0));
-			M.Cyl(FVector(8.f, Y, 150.f), 6.f, 10.f, S.Iron, ESurface::Metal, false, FRotator(90, 0, 0));
+			M.Line(FVector(10.f, Y, Z - 10.f), FVector(30.f, Y, 70.f), 18.f, 6.f, S.Wood * 0.85f, ESurface::Wood);   // the chute
+			M.Cyl(FVector(30.f, Y, 30.f), 56.f, 60.f, S.Wood * 0.8f, ESurface::Wood, true);                           // a tub
+			for (float Hz : { 10.f, 50.f }) M.Cyl(FVector(30.f, Y, Hz), 58.f, 4.f, S.Iron, ESurface::Metal);
+			M.Cyl(FVector(30.f, Y, 58.f), 50.f, 2.f, S.Water, ESurface::Water);
 		}
 
 		void Coil(FMaker& M, const FStyle& S)
 		{
-			// A copper coil on an iron foot, rings of brass up it and a glowing ball on top that crackles.
+			// A storm stone: a twisted iron rod on a carved stone plinth, a glowing stone caged at its tip
+			// that crackles (the same as the arc sentries carry).
 			M.P.HalfDepth = 36.f; M.P.HalfWidth = 36.f; M.P.bBlocks = true;
-			M.Cyl(FVector(0, 0, 14.f), 72.f, 28.f, S.Iron, ESurface::Metal, true);
-			M.Cyl(FVector(0, 0, 105.f), 26.f, 150.f, S.Copper, ESurface::Metal, true);
-			for (int32 k = 0; k < 7; ++k) M.Cyl(FVector(0, 0, 45.f + k * 20.f), 40.f - k * 2.f, 6.f, S.Brass, ESurface::Metal);
-			M.Cyl(FVector(0, 0, 186.f), 50.f, 10.f, S.Brass, ESurface::Metal);
-			M.Ball(FVector(0, 0, 214.f), FVector(42.f), S.Crystal, ESurface::Flame);
+			M.Box(FVector(0, 0, 20.f), FVector(70.f, 70.f, 40.f), S.Stone, ESurface::Stone, true);
+			M.Box(FVector(0, 0, 46.f), FVector(54.f, 54.f, 12.f), S.DarkStone, ESurface::Stone);
+			for (int32 k = 0; k < 3; ++k)   // three iron bars twisted round each other
+			{
+				for (int32 j = 0; j < 6; ++j)
+				{
+					const float A0 = k * 120.f + j * 50.f, A1 = A0 + 50.f;
+					auto At = [](float A, float Zh) { return FVector(FMath::Cos(FMath::DegreesToRadians(A)) * 7.f, FMath::Sin(FMath::DegreesToRadians(A)) * 7.f, Zh); };
+					M.Line(At(A0, 52.f + j * 22.f), At(A1, 52.f + (j + 1) * 22.f), 5.f, 5.f, S.Iron, ESurface::Metal, 2.f);
+				}
+			}
+			M.Cyl(FVector(0, 0, 186.f), 40.f, 6.f, S.Iron, ESurface::Metal);
+			for (int32 k = 0; k < 4; ++k)   // the cage
+			{
+				const float A = FMath::DegreesToRadians(45.f + 90.f * k);
+				M.Line(FVector(FMath::Cos(A) * 18.f, FMath::Sin(A) * 18.f, 188.f), FVector(FMath::Cos(A) * 3.f, FMath::Sin(A) * 3.f, 250.f), 3.f, 3.f, S.Iron, ESurface::Metal);
+			}
+			M.Ball(FVector(0, 0, 214.f), FVector(28.f, 28.f, 40.f), S.Crystal, ESurface::Flame);
 			FPropLight& L = M.P.Lights.AddDefaulted_GetRef();
 			L.Location = FVector(0, 0, 230); L.Color = S.Crystal; L.Candelas = 120.f; L.Radius = 700.f;
 		}
 
 		void Scrap(FMaker& M, const FStyle& S)
 		{
-			// A heap of broken gearing, plates and bolts swept into a corner.
+			// A heap of broken cogs, split planks and iron bands swept into a corner.
 			M.P.HalfDepth = 55.f; M.P.HalfWidth = 55.f;
-			for (int32 k = 0; k < FMath::RandRange(5, 8); ++k)
+			for (int32 k = 0; k < FMath::RandRange(4, 6); ++k)
 			{
-				const float Dia = R(18.f, 50.f);
-				M.Cyl(FVector(R(-35.f, 35.f), R(-35.f, 35.f), 3.f + k * 3.f), Dia, 5.f, FMath::RandBool() ? S.Brass : S.Iron, ESurface::Metal, false, FRotator(R(-12.f, 12.f), 0, R(-12.f, 12.f)));
+				const float Dia = R(24.f, 60.f);
+				M.Cyl(FVector(R(-35.f, 35.f), R(-35.f, 35.f), 4.f + k * 4.f), Dia, 7.f, S.Wood * R(0.75f, 1.f), ESurface::Wood, false, FRotator(R(-12.f, 12.f), 0, R(-12.f, 12.f)));
 			}
-			for (int32 k = 0; k < 4; ++k) M.Box(FVector(R(-35.f, 35.f), R(-35.f, 35.f), 8.f), FVector(R(30.f, 60.f), R(20.f, 40.f), 3.f), S.Iron * 0.8f, ESurface::Metal, false, FRotator(R(-25.f, 25.f), R(0.f, 180.f), R(-25.f, 25.f)));
-			for (int32 k = 0; k < 8; ++k) M.Cyl(FVector(R(-45.f, 45.f), R(-45.f, 45.f), 2.f), 4.f, 12.f, S.Iron, ESurface::Metal, false, FRotator(90, R(0.f, 180.f), 0));
+			for (int32 k = 0; k < 4; ++k) M.Box(FVector(R(-35.f, 35.f), R(-35.f, 35.f), 8.f), FVector(R(50.f, 90.f), R(10.f, 18.f), 4.f), S.Wood * 0.8f, ESurface::Wood, false, FRotator(R(-15.f, 15.f), R(0.f, 180.f), R(-15.f, 15.f)));
+			for (int32 k = 0; k < 3; ++k) M.Cyl(FVector(R(-40.f, 40.f), R(-40.f, 40.f), 3.f), R(30.f, 50.f), 3.f, S.Iron, ESurface::Metal, false, FRotator(R(-20.f, 20.f), 0, R(-20.f, 20.f)));   // iron tyres
+			for (int32 k = 0; k < 6; ++k) M.Box(FVector(R(-45.f, 45.f), R(-45.f, 45.f), 3.f), FVector(9.f, 8.f, 10.f), S.Wood * 0.85f, ESurface::Wood, false, FRotator(R(0.f, 90.f), R(0.f, 180.f), 0));   // loose teeth
 		}
 
 		void Basalt(FMaker& M, const FStyle& S)
@@ -1728,7 +1747,7 @@ namespace DelveProps
 		if (ThemeName.Contains(TEXT("Crystal"))) return ECeiling::CrystalSpires;
 		if (ThemeName.Contains(TEXT("Fungal"))) return ECeiling::Stalactites;
 		if (ThemeName.Contains(TEXT("Rat")) || ThemeName.Contains(TEXT("Ember")) || ThemeName.Contains(TEXT("Overgrown"))) return ECeiling::Beams;
-		if (ThemeName.Contains(TEXT("Engine"))) return ECeiling::Girders;
+		if (ThemeName.Contains(TEXT("Engine"))) return ECeiling::Millframe;
 		if (ThemeName.Contains(TEXT("Gloam"))) return ECeiling::BasaltColumns;
 		if (ThemeName.Contains(TEXT("Heartstone"))) return ECeiling::Sinews;
 		if (ThemeName.Contains(TEXT("Unmade"))) return ECeiling::Drift;
@@ -1854,17 +1873,17 @@ namespace DelveProps
 		constexpr float TorchReach = 110.f;
 
 		void Beams(Build::FMaker& M, const TArray<FVector2D>& Outline, const FVector2D& Axis, const TArray<TPair<FVector2D, FVector2D>>& Doorways, float HalfWall, float H, const FStyle& St,
-			const TArray<FVector2D>& Torches, TArray<FVector2D>& Feet, bool bIron = false)
+			const TArray<FVector2D>& Torches, TArray<FVector2D>& Feet, bool bStrapped = false)
 		{
 			// A great summer beam down the room's length, joists across it, and plates along the wall tops.
-			// The engine halls build the same frame in riveted iron girders, with pipes along the wall tops.
+			// The engine halls build it heavier, in dark timber strapped with iron.
 			const FVector2D Across(-Axis.Y, Axis.X);
-			const FLinearColor Old = bIron ? St.Iron : St.DarkWood, Joist = bIron ? St.Iron * 1.3f : St.DarkWood * 1.25f;
-			const ESurface Mat = bIron ? ESurface::Metal : ESurface::Wood;
+			const FLinearColor Old = bStrapped ? St.DarkWood * 0.75f : St.DarkWood, Joist = bStrapped ? St.DarkWood * 0.95f : St.DarkWood * 1.25f;
+			const ESurface Mat = ESurface::Wood;
 			WallTops(M, Outline, HalfWall, H - 16.f, 22.f, 30.f, Old, Mat);
-			if (bIron)
+			if (bStrapped)
 			{
-				WallTops(M, Outline, HalfWall, H - 44.f, 12.f, 12.f, St.Copper, ESurface::Metal);
+				WallTops(M, Outline, HalfWall, H - 30.f, 24.f, 3.f, St.Iron, ESurface::Metal);   // an iron strap under the wall plate
 			}
 			for (const double V : Bays(Outline, Across, 900.0))   // one summer beam per 9 m of width
 			{
@@ -2027,7 +2046,7 @@ namespace DelveProps
 		case ECeiling::Stalactites: Ceilings::Stalactites(M, Outline, WallHeight, Style, false, false, bGrand); break;
 		case ECeiling::Icicles: Ceilings::Stalactites(M, Outline, WallHeight, Style, true, false, bGrand); break;
 		case ECeiling::CrystalSpires: Ceilings::Stalactites(M, Outline, WallHeight, Style, false, true, bGrand); break;
-		case ECeiling::Girders: Ceilings::Beams(M, Outline, Long, Doorways, HalfWall, WallHeight, Style, Torches, Feet, true); break;
+		case ECeiling::Millframe: Ceilings::Beams(M, Outline, Long, Doorways, HalfWall, WallHeight, Style, Torches, Feet, true); break;
 		case ECeiling::BasaltColumns: Ceilings::Stalactites(M, Outline, WallHeight, Style, false, false, bGrand, Ceilings::EHang::Columns); break;
 		case ECeiling::Sinews: Ceilings::Stalactites(M, Outline, WallHeight, Style, false, false, bGrand, Ceilings::EHang::Sinews); break;
 		case ECeiling::Drift: Ceilings::Stalactites(M, Outline, WallHeight, Style, false, false, bGrand, Ceilings::EHang::Drift); break;

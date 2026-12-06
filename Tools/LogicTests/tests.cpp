@@ -1777,7 +1777,7 @@ static void TestDeepThemes()
 
 	// Each deep theme has its own ceiling look or masonry rules, music and ambience.
 	using namespace DelveProps;
-	CHECK(CeilingFor(TEXT("Engine Halls")) == ECeiling::Girders && CeilingFor(TEXT("The Gloam")) == ECeiling::BasaltColumns
+	CHECK(CeilingFor(TEXT("Engine Halls")) == ECeiling::Millframe && CeilingFor(TEXT("The Gloam")) == ECeiling::BasaltColumns
 		&& CeilingFor(TEXT("Heartstone Deep")) == ECeiling::Sinews && CeilingFor(TEXT("Unmade Deep")) == ECeiling::Drift
 		&& CeilingFor(TEXT("Petrified Court")) == ECeiling::Ribs, "deep theme ceilings");
 	CHECK(DelveThemeScore::NumThemes == All.Num(), "a score for every theme (%d of %d)", DelveThemeScore::NumThemes, All.Num());

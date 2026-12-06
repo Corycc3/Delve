@@ -289,7 +289,7 @@ namespace
 		}
 		// The deep themes' natives (DelveNatives).
 		{
-			// Engine Halls: brass constructs in pairs, joined by a crackling arc that shocks whoever crosses it.
+			// Engine Halls: cast-bronze guardian beasts in pairs, joined by a crackling arc that shocks whoever crosses it.
 			FEnemyDef D = MakeEnemy(TEXT("Arc Sentry"), EBodyShape::Beast, EEnemyBehavior::Ranged, 45.f, 70.f,
 				FLinearColor(0.42f, 0.30f, 0.12f), FLinearColor(0.65f, 0.85f, 1.f), 55.f, 12.f, 230.f, 30.f);
 			D.bHeavy = true; D.GoldMult = 1.6f;
@@ -381,7 +381,7 @@ namespace
 		// The deep themes: each waits until its depth (MinFloor), always shows on that floor, then comes
 		// round more often the deeper you go (ThemeWeight).
 		auto Deep = [&T](FDungeonTheme Theme, int32 MinFloor) { Theme.MinFloor = MinFloor; T.Add(Theme); };
-		Deep(MakeTheme(TEXT("Engine Halls"), FLinearColor(0.08f, 0.085f, 0.09f), FLinearColor(0.10f, 0.105f, 0.11f), FLinearColor(0.72f, 0.85f, 1.f), FLinearColor(0.5f, 0.7f, 0.9f),
+		Deep(MakeTheme(TEXT("Engine Halls"), FLinearColor(0.10f, 0.085f, 0.07f), FLinearColor(0.12f, 0.10f, 0.08f), FLinearColor(1.f, 0.62f, 0.32f), FLinearColor(0.95f, 0.6f, 0.35f),
 			{ P(ArcSentry, 2.5f), P(Golem, 2.f), P(SkeletonArcher, 1.5f), P(Goblin, 1.5f), P(Imp, 1.f), P(Slime, 1.f) }), 25);
 		Deep(MakeTheme(TEXT("The Gloam"), FLinearColor(0.03f, 0.03f, 0.04f), FLinearColor(0.035f, 0.035f, 0.05f), FLinearColor(0.62f, 0.68f, 1.f), FLinearColor(0.35f, 0.4f, 0.7f),
 			{ P(GloamStalker, 2.5f), P(Wraith, 2.5f), P(Spider, 2.f), P(Skeleton, 1.5f), P(CaveBat, 1.f) }), 50);
@@ -407,7 +407,7 @@ namespace
 			{ TEXT("Crystal Grotto"), FLinearColor(0.11f, 0.08f, 0.18f), FLinearColor(0.07f, 0.065f, 0.09f), FLinearColor(0.04f, 0.03f, 0.07f), ESurface::Rock, ESurface::Stone, ESurface::Rock },
 			{ TEXT("Cultist Sanctum"), FLinearColor(0.13f, 0.05f, 0.055f), FLinearColor(0.055f, 0.05f, 0.055f), FLinearColor(0.04f, 0.022f, 0.025f), ESurface::Brick, ESurface::Stone, ESurface::Stone },
 			{ TEXT("Overgrown Halls"), FLinearColor(0.13f, 0.15f, 0.09f), FLinearColor(0.10f, 0.085f, 0.06f), FLinearColor(0.05f, 0.06f, 0.04f), ESurface::Brick, ESurface::Earth, ESurface::Stone },
-			{ TEXT("Engine Halls"), FLinearColor(0.10f, 0.105f, 0.115f), FLinearColor(0.055f, 0.055f, 0.06f), FLinearColor(0.045f, 0.045f, 0.05f), ESurface::Brick, ESurface::Metal, ESurface::Brick },
+			{ TEXT("Engine Halls"), FLinearColor(0.13f, 0.11f, 0.09f), FLinearColor(0.07f, 0.06f, 0.05f), FLinearColor(0.05f, 0.042f, 0.035f), ESurface::Brick, ESurface::Stone, ESurface::Brick },
 			{ TEXT("The Gloam"), FLinearColor(0.03f, 0.03f, 0.042f), FLinearColor(0.022f, 0.022f, 0.03f), FLinearColor(0.018f, 0.018f, 0.025f), ESurface::Rock, ESurface::Earth, ESurface::Rock },   // ash over the ground
 			{ TEXT("Petrified Court"), FLinearColor(0.55f, 0.52f, 0.46f), FLinearColor(0.42f, 0.40f, 0.36f), FLinearColor(0.30f, 0.28f, 0.25f), ESurface::Brick, ESurface::Stone, ESurface::Stone },
 			{ TEXT("Heartstone Deep"), FLinearColor(0.065f, 0.022f, 0.022f), FLinearColor(0.048f, 0.018f, 0.018f), FLinearColor(0.04f, 0.014f, 0.014f), ESurface::Rock, ESurface::Earth, ESurface::Rock },   // wet, soft ground

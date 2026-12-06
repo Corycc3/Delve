@@ -757,36 +757,65 @@ def prism_warden():
 
 
 def arc_sentry():
-    """Engine Halls: a brass four-legged automaton with a copper coil on its back. Two sentries in a room
-    share a crackling arc between their coils."""
+    """Engine Halls: a cast-bronze guardian beast, like a temple hound come to life. A twisted iron rod
+    rises from its back with a storm stone caged at the top; two sentries in a room share a crackling
+    arc between their stones."""
     m = Model("ArcSentry", 45, 70, category="enemy")
-    b = m.piece("Body", (0, 0, -14))
-    b.add(BODY, box_pts(58, 36, 24, (0, 0, 4), bevel=5))                            # riveted brass hull
-    b.add(BODY, box_pts(30, 30, 10, (2, 0, 20), bevel=3))
-    b.add(TRIM, box_pts(60, 38, 4, (0, 0, -6), bevel=1))                            # skirt plate
-    for x in (-22, -8, 6, 20):
+    b = m.piece("Body", (0, 0, -22))
+    b.add(BODY, ellipsoid_pts(24, 20, 19, (12, 0, 6), 10, 6))                      # deep cast chest
+    b.add(BODY, limb_pts((10, 0, 6), (-18, 0, 4), 16, 14, 10))
+    b.add(BODY, ellipsoid_pts(17, 17, 16, (-20, 0, 4), 10, 5))                     # haunches
+    for x, r in ((16, 20.2), (-4, 16.4), (-20, 17.6)):                            # iron bands where the casting was joined
+        b.add(TRIM, [(x + dx, r * math.cos(t), 5 + r * math.sin(t)) for dx in (-1.4, 1.4) for t in [2 * math.pi * k / 14 for k in range(14)] if math.sin(t) > -0.55])
+    for i in range(4):                                                            # rune plates down the flank, lit when charged
         for s in (1, -1):
-            b.add(DARK, ellipsoid_pts(1.6, 1.2, 1.6, (x, s * 18.5, 8), 6, 3))      # rivets
-    b.add(ACCENT, rod_pts((-4, 0, 24), (-4, 0, 48), 6, 6, 8))                       # the coil post
-    for i in range(5):
-        b.add(ACCENT, zring(10, 10, 10, 28 + i * 4) + zring(10, 10, 10, 30 + i * 4))
-    b.add(EYE, ellipsoid_pts(7, 7, 7, (-4, 0, 56), 8, 5))                           # the charged ball
-    h = m.piece("Head", (31, 0, -6))
-    h.add(BODY, box_pts(16, 22, 14, (6, 0, 0), bevel=3))
-    h.add(DARK, box_pts(4, 16, 5, (14.5, 0, 1), bevel=1))                           # visor slot
+            b.add(ACCENT, box_pts(4, 1.2, 5, (12 - i * 9, s * (18.6 - abs(i - 1.5) * 0.9), 7), bevel=0.4))
+    # The storm rod: twisted iron rising from the shoulders, a caged storm stone at its tip.
+    for k in range(3):
+        a0 = k * 2 * math.pi / 3
+        prev = None
+        for j in range(7):
+            t = a0 + j * 0.9
+            p = (2 + 2.2 * math.cos(t), 2.2 * math.sin(t), 20 + j * 5)
+            if prev:
+                b.add(TRIM, limb_pts(prev, p, 1.6, 1.6, 6, 2))
+            prev = p
+    b.add(TRIM, zring(7, 7, 10, 52) + zring(7, 7, 10, 53.5))                       # the cage's collar
+    for k in range(4):
+        a0 = k * math.pi / 2
+        b.add(TRIM, limb_pts((2 + 6.5 * math.cos(a0), 6.5 * math.sin(a0), 53), (2 + 1.2 * math.cos(a0), 1.2 * math.sin(a0), 70), 1.0, 0.8, 5, 2))
+    b.add(EYE, crystal_pts((2, 0, 54), (2, 0, 68), 5, 6, 0.35, 0.4))              # the storm stone
+    b.add(EYE, crystal_pts((2, 0, 56), (2, 0, 51), 5, 6, 0.8, 0.4))
+    h = m.piece("Head", (34, 0, -10))
+    h.add(BODY, ellipsoid_pts(12, 12, 11, (3, 0, 3), 8, 5))
+    h.add(BODY, [(6, y, z) for y in (-8, 8) for z in (-2, 8)] + [(22, y, z) for y in (-5, 5) for z in (-1, 5)])          # blunt muzzle
+    h.add(BODY, [(5, y, -6) for y in (-7, 7)] + [(20, y, -4.5) for y in (-4.5, 4.5)] + [(5, y, -2) for y in (-7, 7)])   # jaw
+    h.add(DARK, [(8, y, -2.4) for y in (-6.5, 6.5)] + [(21, y, -1.6) for y in (-4, 4)] + [(8, 0, -1.8)])
+    eyes(h, 13.5, 5, 6, 1.6, EYE, socket=DARK)
+    for i, (y, z, ln) in enumerate([(0, 11, 12), (6, 9, 11), (-6, 9, 11), (9, 4, 10), (-9, 4, 10)]):                   # a cast mane of flat locks
+        h.add(BODY, cone_pts((-2, y * 0.8, z), (-2 - ln, y * 1.4, z + 3), 3.4, 5))
     for s in (1, -1):
-        h.add(EYE, ellipsoid_pts(1.2, 2.6, 1.4, (16.6, s * 4, 1), 6, 3))
-    for s in (1, -1):
-        h.add(TRIM, rod_pts((2, s * 12, 4), (-2, s * 15, 12), 1.4, 0.8, 5))        # antennae
-    for name, x, y in (("Leg0", 20, -15), ("Leg1", 20, 15), ("Leg2", -20, -15), ("Leg3", -20, 15)):
+        h.add(TRIM, ellipsoid_pts(1.8, 1.8, 1.8, (20, s * 5.5, -1), 6, 3))         # iron studs at the jaw hinge
+    for name, x, y in (("Leg0", 20, -13), ("Leg1", 20, 13), ("Leg2", -22, -13), ("Leg3", -22, 13)):
         s = 1 if y > 0 else -1
-        l = m.piece(name, (x, y, -18))
-        knee = (6 if x > 0 else -6, s * 12, 2)
-        l.add(TRIM, ellipsoid_pts(6, 6, 6, (0, s * 3, 0), 8, 4))                   # hip joint
-        l.add(BODY, rod_pts((0, s * 3, 0), knee, 4, 3.4, 6))
-        l.add(TRIM, ellipsoid_pts(4.5, 4.5, 4.5, knee, 6, 3))
-        l.add(BODY, rod_pts(knee, (knee[0] * 0.5, s * 16, -48), 3.4, 2.6, 6))
-        l.add(DARK, box_pts(10, 8, 3, (knee[0] * 0.5, s * 16, -50), bevel=1))      # foot pad
+        l = m.piece(name, (x, y, -28))
+        front = x > 0
+        knee = (2 if front else 7, s * 2, -18)
+        foot = (4 if front else -1, s * 2, -36)
+        l.add(BODY, limb_pts((0, 0, 6), knee, 10, 7.5, 8))
+        l.add(BODY, limb_pts(knee, foot, 7.5, 6.5, 8))
+        cuff = (knee[0] * 0.4 + foot[0] * 0.6, s * 2, knee[2] * 0.4 + foot[2] * 0.6)
+        l.add(TRIM, [(cuff[0] + 7.2 * math.cos(t), cuff[1] + 7.2 * math.sin(t), cuff[2] + dz) for dz in (-1.5, 1.5) for t in [2 * math.pi * k / 10 for k in range(10)]])   # iron cuff
+        l.add(BODY, ellipsoid_pts(8.5, 7, 4, (foot[0] + 4, s * 2, foot[2] - 2), 8, 3))   # broad paw
+        for k in (-1, 0, 1):
+            l.add(DARK, cone_pts((foot[0] + 10, s * 2 + k * 3.2, foot[2] - 3), (foot[0] + 14, s * 2 + k * 3.8, foot[2] - 4.5), 1.1, 4))
+    tl = m.piece("Tail", (-36, 0, -16))
+    prev = (0, 0, 0)
+    for i in range(1, 6):
+        pt = (-7 * i, 0, 4 * math.sin(i * 0.7) + i * 1.5)
+        tl.add(BODY, limb_pts(prev, pt, 4 - i * 0.5, 4 - (i + 1) * 0.5, 6))
+        prev = pt
+    tl.add(TRIM, cone_pts(prev, (prev[0] - 6, 0, prev[2] + 2), 2.2, 4))
     return m
 
 
@@ -952,7 +981,7 @@ PREVIEW_COLOURS = {
     "Slagback": {BODY: (0.24, 0.13, 0.10), ACCENT: (1.0, 0.42, 0.08), EYE: (1.0, 0.78, 0.3), TRIM: (0.28, 0.26, 0.24)},
     "RimeLurker": {BODY: (0.60, 0.68, 0.76), ACCENT: (0.72, 0.92, 1.0), EYE: (0.86, 1.0, 1.0)},
     "PrismWarden": {BODY: (0.55, 0.35, 0.85), ACCENT: (0.85, 0.92, 1.0), EYE: (1.0, 1.0, 1.0)},
-    "ArcSentry": {BODY: (0.42, 0.30, 0.12), ACCENT: (0.72, 0.38, 0.18), EYE: (0.55, 0.85, 1.0), TRIM: (0.22, 0.20, 0.18)},
+    "ArcSentry": {BODY: (0.42, 0.30, 0.12), ACCENT: (0.55, 0.85, 1.0), EYE: (0.55, 0.85, 1.0), TRIM: (0.16, 0.15, 0.14)},
     "GloamStalker": {BODY: (0.07, 0.06, 0.09), ACCENT: (0.20, 0.18, 0.26), EYE: (0.85, 0.9, 1.0), BONE: (0.82, 0.80, 0.74)},
     "Stonewatch": {BODY: (0.50, 0.49, 0.46), ACCENT: (0.40, 0.39, 0.37), EYE: (0.75, 0.95, 0.8), TRIM: (0.40, 0.39, 0.37)},
     "VeinLeech": {BODY: (0.30, 0.08, 0.10), ACCENT: (1.0, 0.22, 0.22), EYE: (1.0, 0.4, 0.3)},

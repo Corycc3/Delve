@@ -41,7 +41,7 @@ namespace DelveProps
 	/** The colours a floor's pieces are made in (few, so pieces share instanced meshes). */
 	struct FStyle
 	{
-		FLinearColor Stone, DarkStone, Wood, DarkWood, Iron, Cloth, Wax, Flame, Bone, Plant, Crystal, Water, Gold, Straw, Ember, Brass, Copper, Vein;
+		FLinearColor Stone, DarkStone, Wood, DarkWood, Iron, Cloth, Wax, Flame, Bone, Plant, Crystal, Water, Gold, Straw, Ember, Vein;
 	};
 
 	enum class EKind : uint8
@@ -165,7 +165,7 @@ namespace DelveProps
 	bool HasMasonry(const FString& ThemeName);
 
 	/** What holds a room's ceiling up: timber beams, stone ribs, or (in caves) nothing: stalactites, icicles or crystal spires hang from the rock. */
-	enum class ECeiling : uint8 { Flat, Beams, Ribs, Stalactites, Icicles, CrystalSpires, Girders, BasaltColumns, Sinews, Drift };
+	enum class ECeiling : uint8 { Flat, Beams, Ribs, Stalactites, Icicles, CrystalSpires, Millframe, BasaltColumns, Sinews, Drift };
 	ECeiling CeilingFor(const FString& ThemeName);
 	/**
 	 * The ceiling's structure for a room, in the room's own space (place it at the origin, unturned).

@@ -1509,15 +1509,15 @@ namespace DelveSounds
 		}
 		case EAmbience::Engine:
 		{
-			// The machine: a low thrum, pistons sighing on a slow beat, gears ticking, far-off clanks and arcs.
+			// The mill-forge: the rumble of a water wheel, water rushing, a trip hammer thumping on a slow beat, cogs ticking, far-off clanks and arcs.
 			FBuffer B(24.f, 1101, true);
 			B.Tone(0.f, 24.f, 55.f, 55.f, 0.10f, EWave::Saw, 1.f, 0.f);
 			B.Tone(0.f, 24.f, 110.5f, 110.5f, 0.05f, EWave::Triangle, 1.f, 0.f);
 			B.Noise(0.f, 25.f, 0.25f, 70.f, 90.f, 0, 0.3f, 1.f, 0.f, true);
 			for (int32 i = 0; i < 12; ++i)
 			{
-				B.Noise(i * 2.f, 0.9f, 0.16f, 1800.f, 900.f, 1, 0.3f, 0.15f, 3.f);         // a piston venting
-				B.Drum(i * 2.f + 1.f, 60.f, 0.25f, 9.f, 0.05f, 600.f);                    // and thumping home
+				B.Noise(i * 2.f, 0.9f, 0.16f, 1800.f, 900.f, 1, 0.3f, 0.15f, 3.f);         // water spilling from the wheel
+				B.Drum(i * 2.f + 1.f, 60.f, 0.25f, 9.f, 0.05f, 600.f);                    // the trip hammer falling
 			}
 			for (int32 i = 0; i < 96; ++i)
 			{
@@ -1978,7 +1978,6 @@ namespace DelveSounds
 		{
 		case EAmbience::Flooded:   return ESfx::FootstepWet;
 		case EAmbience::Heartstone: return ESfx::FootstepWet;      // slick, living rock
-		case EAmbience::Engine:    return ESfx::FootstepHollow;    // iron deck plates
 		case EAmbience::Gloam:     return ESfx::FootstepGravel;    // ash and grit
 		case EAmbience::Fungal:
 		case EAmbience::Overgrown: return ESfx::FootstepSoft;
