@@ -31,11 +31,35 @@ namespace DelveStairs
 	/** The omen's colour (the boss variant's tint, brightened so it reads on a dark lantern). */
 	FLinearColor OmenColor(int32 BossId);
 
+	// ---- Down into the floor ----------------------------------------------------------------------
+	/** The hole a stairwell goes down through (half its length along the stairs, half its width). */
+	inline const FVector2D HoleHalf(190.0, 140.0);
+	constexpr int32 NumSteps = 9;
+	constexpr float StepRise = 28.f;
+	constexpr float StepTread = 38.f;
+	constexpr float ShaftDepth = 420.f;
+
+	/** Where a hole is cut in a room's floor (room-relative centre, and the stairwell's yaw). */
+	struct FHole
+	{
+		FVector2D Centre = FVector2D(0.0, 0.0);
+		float Yaw = 0.f;
+		FVector2D ToLocal(const FVector2D& RoomPoint) const;
+		FVector2D ToRoom(const FVector2D& LocalPoint) const;
+		/** Is this room-relative point over the hole (grown by Margin)? */
+		bool Contains(const FVector2D& RoomPoint, float Margin = 0.f) const;
+		TArray<FVector2D> Corners(float Margin = 0.f) const;
+	};
+
+	/** A floor triangulation with rectangular holes taken out (each triangle clipped against each hole). */
+	void CutHoles(const TArray<FVector2D>& Verts, const TArray<int32>& Tris, const TArray<FHole>& Holes, TArray<FVector2D>& OutVerts, TArray<int32>& OutTris);
+
 	/** How far apart the two stairways stand (centre to centre), side by side facing the hoard. */
 	constexpr float Spacing = 600.f;
 
-	/** The whole stairwell, in its own space (the open end faces +X): the pit, four steps and three low walls
-	 *  (bSolid), built in the next floor's stone and lit by its torch colour, plus the Marker. A plain
+	/** The whole stairwell, in its own space (the open end faces +X): steps going down through the hole into a
+	 *  lined shaft that fades to black, and a low parapet with newel posts round three sides (bSolid), built in
+	 *  the next floor's stone and lit by its torch colour, plus the Marker. A plain
 	 *  stairwell (Route not set) is grey stone with a cold light and no marker. Lights[0] is the well's light. */
 	DelveProps::FProp Stairwell(const FRoute& Route);
 

@@ -19,6 +19,7 @@
 #include "Engine/CollisionProfile.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
+#include "EngineUtils.h"
 
 // ---------------------------------------------------------------------------------------------
 // Combat
@@ -665,6 +666,7 @@ void ADungeonRoom::SpawnBossRewards(const FEnemyDef& BossDef)
 	FVector PortalAt;
 	FRotator FacingHoard;
 	BossExitSpots(StairsAt, PortalAt, FacingHoard);
+	OpenFloorHoles();
 	const ADungeonGameMode* StairsGM = GetWorld()->GetAuthGameMode<ADungeonGameMode>();
 	for (int32 r = 0; r < DelveStairs::NumRoutes; ++r)
 	{
@@ -858,12 +860,30 @@ ADungeonInteractable* ADungeonRoom::SpawnInteractable(EInteractKind Kind, const 
 
 void ADungeonRoom::BossExitSpots(FVector (&OutStairs)[DelveStairs::NumRoutes], FVector& OutPortal, FRotator& OutFacing) const
 {
+	if (bBossExitsPlanned)
+	{
+		for (int32 r = 0; r < DelveStairs::NumRoutes; ++r)
+		{
+			OutStairs[r] = BossStairsAt[r];
+		}
+		OutPortal = BossPortalAt;
+		OutFacing = BossExitFacing;
+		return;
+	}
 	// Two stairways side by side one side of the hoard (the room's middle), facing it, and the portal the
-	// other side, along whichever line has the most room for all three.
+	// other side, along whichever line has the most room for all three. A stairwell keeps well off the walls
+	// and clear of every doorway (a door swings in, and you come in through it).
 	const FVector Center = GetActorLocation();
-	FVector2D Way(1.0, 0.0);
-	float BestRoom = -1.f;
+	auto ClearOfDoors = [this](const FVector2D& P)
+	{
+		for (const FRoomWallGap& Gap : Gaps)
+		{
+			if (FDelveNav::PointSegmentDistance(P, Gap.A, Gap.B) < 480.f) return false;
+		}
+		return true;
+	};
 	const float HalfGap = DelveStairs::Spacing * 0.5f;
+	TArray<TPair<float, FVector2D>> Lines;   // (room, direction), the roomiest first
 	for (int32 a = 0; a < 16; ++a)
 	{
 		const FVector2D D(FMath::Cos(a * PI / 8.f), FMath::Sin(a * PI / 8.f));
@@ -871,12 +891,45 @@ void ADungeonRoom::BossExitSpots(FVector (&OutStairs)[DelveStairs::NumRoutes], F
 		float Room = 0.f;
 		for (float R = 200.f; R <= 1200.f; R += 100.f)
 		{
-			if (!Nav.CanStand(D * R + Side * HalfGap, 200.f) || !Nav.CanStand(D * R - Side * HalfGap, 200.f) || !Nav.CanStand(-D * R, 200.f)) break;
+			const FVector2D A = D * R + Side * HalfGap, B = D * R - Side * HalfGap;
+			if (!Nav.CanStand(A, 260.f) || !Nav.CanStand(B, 260.f) || !Nav.CanStand(-D * R, 200.f) || !ClearOfDoors(A) || !ClearOfDoors(B)) break;
 			Room = R;
 		}
-		if (Room > BestRoom) { BestRoom = Room; Way = D; }
+		Lines.Add(TPair<float, FVector2D>(Room, D));
 	}
-	const float Reach = FMath::Clamp(BestRoom, 350.f, 700.f);
+	Lines.StableSort([](const TPair<float, FVector2D>& L, const TPair<float, FVector2D>& R) { return L.Key > R.Key; });
+	// The first line whose stairwells still leave a big monster a way from the middle to every doorway.
+	FVector2D Way = Lines[0].Value;
+	float Reach = FMath::Clamp(Lines[0].Key, 350.f, 700.f);
+	for (const TPair<float, FVector2D>& Line : Lines)
+	{
+		const float TryReach = FMath::Clamp(Line.Key, 350.f, 700.f);
+		const FVector2D Side(-Line.Value.Y, Line.Value.X);
+		const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(-Line.Value.Y, -Line.Value.X));
+		FDelveNav With = Nav;
+		for (int32 r = 0; r < DelveStairs::NumRoutes; ++r)
+		{
+			const FVector At = ClampToInterior(Center + FVector(Line.Value.X, Line.Value.Y, 0.f) * TryReach + FVector(Side.X, Side.Y, 0.f) * (r == 0 ? -HalfGap : HalfGap), 220.f);
+			DelveStairs::FHole Hole;
+			Hole.Centre = FVector2D(At.X - Center.X, At.Y - Center.Y);
+			Hole.Yaw = Yaw;
+			With.AddObstacle(Hole.Corners(45.f));
+		}
+		bool bOpen = true;
+		TArray<FVector2D> Path;
+		for (const FRoomWallGap& Gap : Gaps)
+		{
+			if (Gap.bSecret) continue;
+			const FVector2D U = (Gap.B - Gap.A).GetSafeNormal();
+			bOpen = bOpen && With.FindPath(FVector2D(0.0, 0.0), (Gap.A + Gap.B) * 0.5 + FVector2D(-U.Y, U.X) * 150.0, 110.f, Path);
+		}
+		if (bOpen)
+		{
+			Way = Line.Value;
+			Reach = TryReach;
+			break;
+		}
+	}
 	const FVector Ahead(Way.X, Way.Y, 0.f);
 	const FVector Side(-Way.Y, Way.X, 0.f);
 	for (int32 r = 0; r < DelveStairs::NumRoutes; ++r)
@@ -885,6 +938,51 @@ void ADungeonRoom::BossExitSpots(FVector (&OutStairs)[DelveStairs::NumRoutes], F
 	}
 	OutPortal = ClampToInterior(Center - Ahead * Reach, 220.f);
 	OutFacing = FRotator(0.f, FMath::RadiansToDegrees(FMath::Atan2(-Way.Y, -Way.X)), 0.f);   // the open end towards the hoard
+}
+
+void ADungeonRoom::PlanBossExits()
+{
+	bBossExitsPlanned = false;
+	FloorHoles.Reset();
+	BossExitSpots(BossStairsAt, BossPortalAt, BossExitFacing);   // (from the walls alone: nothing else is built yet)
+	bBossExitsPlanned = true;
+	const FVector Origin = GetActorLocation();
+	for (int32 r = 0; r < DelveStairs::NumRoutes; ++r)
+	{
+		DelveStairs::FHole& Hole = FloorHoles.AddDefaulted_GetRef();
+		Hole.Centre = FVector2D(BossStairsAt[r].X - Origin.X, BossStairsAt[r].Y - Origin.Y);
+		Hole.Yaw = BossExitFacing.Yaw;
+		// Monsters, pillars and props keep off the stairwell (its parapet included) from the start.
+		Nav.AddObstacle(Hole.Corners(45.f));
+	}
+}
+
+void ADungeonRoom::OpenFloorHoles()
+{
+	for (UStaticMeshComponent* Lid : HoleLids)
+	{
+		if (Lid)
+		{
+			Lid->SetVisibility(false);
+			Lid->SetHiddenInGame(true);
+		}
+	}
+	// Anything that fell on a lid (a minion's drop, a key) moves to the floor just past the stairwell's lip.
+	const FVector Origin = GetActorLocation();
+	for (TActorIterator<ADungeonPickup> It(GetWorld()); It; ++It)
+	{
+		for (const DelveStairs::FHole& Hole : FloorHoles)
+		{
+			const FVector At = It->GetActorLocation();
+			const FVector2D Local = FVector2D(At.X - Origin.X, At.Y - Origin.Y);
+			if (Hole.Contains(Local, 60.f))
+			{
+				const FVector2D L = Hole.ToLocal(Local);
+				const FVector2D Lip = Hole.ToRoom(FVector2D(DelveStairs::HoleHalf.X + 90.0, FMath::Clamp(L.Y, -DelveStairs::HoleHalf.Y, DelveStairs::HoleHalf.Y)));
+				It->SetActorLocation(FVector(Origin.X + Lip.X, Origin.Y + Lip.Y, At.Z));
+			}
+		}
+	}
 }
 
 ADungeonInteractable* ADungeonRoom::SpawnStairs(int32 RouteIndex, const DelveStairs::FRoute& Route, const FVector& Location, const FRotator& Rotation)

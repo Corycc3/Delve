@@ -19,6 +19,19 @@ def place(st, x, y, z=0.0):
 
 def scene(sc):
     room = dict(sc["room"])
+    # The floor exactly as built, holes and all, split small (the renderer can't draw big triangles that pass
+    # behind the camera).
+    small = []
+    def split(t):
+        (ax, ay, bx, by, cx, cy) = t
+        e = [math.hypot(bx - ax, by - ay), math.hypot(cx - bx, cy - by), math.hypot(ax - cx, ay - cy)]
+        if max(e) < 120: small.append(t); return
+        k = e.index(max(e))
+        if k == 0: mx, my = (ax + bx) / 2, (ay + by) / 2; split((ax, ay, mx, my, cx, cy)); split((mx, my, bx, by, cx, cy))
+        elif k == 1: mx, my = (bx + cx) / 2, (by + cy) / 2; split((ax, ay, bx, by, mx, my)); split((ax, ay, mx, my, cx, cy))
+        else: mx, my = (cx + ax) / 2, (cy + ay) / 2; split((ax, ay, bx, by, mx, my)); split((mx, my, bx, by, cx, cy))
+    for t in sc["floorTris"]: split(tuple(t))
+    room["floorTris"] = small
     parts = [list(p) for p in room["parts"]]
     lights = [list(l) for l in room["lights"]]
     for st in sc["stairs"]:
@@ -64,7 +77,7 @@ for sc in D:
     room = scene(sc)
     mid = np.mean([st["at"] for st in sc["stairs"]], axis=0)
     back = -mid / max(1.0, np.linalg.norm(mid))
-    eye = (back[0] * 650, back[1] * 650, 380.0)
+    eye = (back[0] * 300, back[1] * 300, 330.0)
     tgt = (mid[0], mid[1], 150.0)
     im = render(room, eye, tgt, W, H, fov=62, exposure=1.5, falloff=2200, near=450)
     labels(im, sc, eye, tgt, 62)
@@ -74,7 +87,7 @@ for sc in D:
 
 # Close up on the first scene's left stairway.
 sc = D[0]; st = sc["stairs"][0]; room = scene(sc)
-eye = place(st, 520, 160, 230); tgt = place(st, -150, 0, 170)
+eye = place(st, 430, 120, 300); tgt = place(st, -60, 0, -80)
 im = render(room, eye, tgt, W, H, fov=55, exposure=1.6, falloff=1400, near=300)
 ImageDraw.Draw(im).text((10, 8), "Close up: " + st["name"] + " (lantern in the boss's colour)", fill=(240, 225, 190), font=FONT)
 views.append(im)

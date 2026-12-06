@@ -226,6 +226,12 @@ void ADungeonInteractable::BuildVisual()
 			Dungeon::ApplySurface(Wall, Dungeon::Opaque(P.Color), P.Surface);
 		}
 		AddPropParts(Loose, FVector::ZeroVector);
+		// Unseen, over the hole: you stop at the lip (the floor's collision runs on under it) and press E to go down.
+		if (UStaticMeshComponent* Lip = AddPart(Dungeon::CubePath, FVector(0.f, 0.f, 60.f), FVector(DelveStairs::HoleHalf.X * 2.0, DelveStairs::HoleHalf.Y * 2.0, 120.0), FLinearColor::Black, true))
+		{
+			Lip->SetVisibility(false);
+			Lip->SetHiddenInGame(true);
+		}
 		for (const DelveProps::FPropLight& L : Well.Lights)
 		{
 			AddLight(L.Location, L.Color, L.Candelas, L.Radius);

@@ -77,7 +77,9 @@ def render(room, eye, target, W, H, fov=60, ss=2, exposure=1.2, falloff=1800.0, 
     O=np.array(room["outline"]); mn=O.min(0)-100; mx=O.max(0)+100
     from matplotlib.path import Path as MPath
     path=MPath(O); st=room.get("floorStep",100.0); fl=[]
-    for x in np.arange(mn[0],mx[0],st):
+    if "floorTris" in room:   # the floor exactly as built (a boss room's has holes for its stairwells)
+        fl=[[[a[0],a[1],0],[a[2],a[3],0],[a[4],a[5],0]] for a in room["floorTris"]]
+    for x in (np.arange(mn[0],mx[0],st) if "floorTris" not in room else []):
         for y in np.arange(mn[1],mx[1],st):
             if not path.contains_point((x+st/2,y+st/2),radius=0) : continue
             fl.append([[x,y,0],[x+st,y,0],[x+st,y+st,0]]); fl.append([[x,y,0],[x+st,y+st,0],[x,y+st,0]])

@@ -64,6 +64,103 @@ namespace DelveStairs
 		return FLinearColor(Tint.R * Lift, Tint.G * Lift, Tint.B * Lift, 1.f);
 	}
 
+	FVector2D FHole::ToLocal(const FVector2D& P) const
+	{
+		const float C = FMath::Cos(FMath::DegreesToRadians(Yaw));
+		const float S = FMath::Sin(FMath::DegreesToRadians(Yaw));
+		const FVector2D D = P - Centre;
+		return FVector2D(D.X * C + D.Y * S, -D.X * S + D.Y * C);
+	}
+
+	FVector2D FHole::ToRoom(const FVector2D& L) const
+	{
+		const float C = FMath::Cos(FMath::DegreesToRadians(Yaw));
+		const float S = FMath::Sin(FMath::DegreesToRadians(Yaw));
+		return Centre + FVector2D(L.X * C - L.Y * S, L.X * S + L.Y * C);
+	}
+
+	bool FHole::Contains(const FVector2D& P, float Margin) const
+	{
+		const FVector2D L = ToLocal(P);
+		return FMath::Abs(L.X) <= HoleHalf.X + Margin && FMath::Abs(L.Y) <= HoleHalf.Y + Margin;
+	}
+
+	TArray<FVector2D> FHole::Corners(float Margin) const
+	{
+		const float X = HoleHalf.X + Margin, Y = HoleHalf.Y + Margin;
+		return { ToRoom(FVector2D(-X, -Y)), ToRoom(FVector2D(X, -Y)), ToRoom(FVector2D(X, Y)), ToRoom(FVector2D(-X, Y)) };
+	}
+
+	namespace
+	{
+		/** Keeps the part of a convex polygon where A*x + B*y <= C (Sutherland-Hodgman, one edge). */
+		TArray<FVector2D> ClipHalf(const TArray<FVector2D>& Poly, double A, double B, double C)
+		{
+			TArray<FVector2D> Out;
+			for (int32 i = 0; i < Poly.Num(); ++i)
+			{
+				const FVector2D& P = Poly[i];
+				const FVector2D& Q = Poly[(i + 1) % Poly.Num()];
+				const double DP = A * P.X + B * P.Y - C;
+				const double DQ = A * Q.X + B * Q.Y - C;
+				if (DP <= 0.0) Out.Add(P);
+				if ((DP < 0.0 && DQ > 0.0) || (DP > 0.0 && DQ < 0.0))
+				{
+					const double T = DP / (DP - DQ);
+					Out.Add(P + (Q - P) * T);
+				}
+			}
+			return Out;
+		}
+	}
+
+	void CutHoles(const TArray<FVector2D>& Verts, const TArray<int32>& Tris, const TArray<FHole>& Holes, TArray<FVector2D>& OutVerts, TArray<int32>& OutTris)
+	{
+		// Triangle by triangle, hole by hole: what's outside a rectangle is four convex pieces (beyond each
+		// end, and beside it on either side between the ends), so each piece of a triangle stays convex and
+		// fans into triangles.
+		TArray<TArray<FVector2D>> Pieces;
+		for (int32 t = 0; t + 2 < Tris.Num(); t += 3)
+		{
+			Pieces.Add({ Verts[Tris[t]], Verts[Tris[t + 1]], Verts[Tris[t + 2]] });
+		}
+		for (const FHole& H : Holes)
+		{
+			TArray<TArray<FVector2D>> Kept;
+			for (const TArray<FVector2D>& Piece : Pieces)
+			{
+				TArray<FVector2D> L;
+				for (const FVector2D& P : Piece) L.Add(H.ToLocal(P));
+				const double X = HoleHalf.X, Y = HoleHalf.Y;
+				TArray<TArray<FVector2D>> Parts;
+				Parts.Add(ClipHalf(L, 1.0, 0.0, -X));                                         // x <= -X
+				Parts.Add(ClipHalf(L, -1.0, 0.0, -X));                                        // x >= X
+				Parts.Add(ClipHalf(ClipHalf(ClipHalf(L, -1.0, 0.0, X), 1.0, 0.0, X), 0.0, 1.0, -Y));   // between, y <= -Y
+				Parts.Add(ClipHalf(ClipHalf(ClipHalf(L, -1.0, 0.0, X), 1.0, 0.0, X), 0.0, -1.0, -Y));  // between, y >= Y
+				for (const TArray<FVector2D>& Part : Parts)
+				{
+					if (Part.Num() < 3) continue;
+					TArray<FVector2D> Back;
+					for (const FVector2D& P : Part) Back.Add(H.ToRoom(P));
+					Kept.Add(Back);
+				}
+			}
+			Pieces = Kept;
+		}
+		OutVerts.Reset();
+		OutTris.Reset();
+		for (const TArray<FVector2D>& Piece : Pieces)
+		{
+			const int32 Base = OutVerts.Num();
+			OutVerts.Append(Piece);
+			for (int32 k = 1; k + 1 < Piece.Num(); ++k)
+			{
+				// (a sliver can be degenerate; it just adds nothing)
+				OutTris.Add(Base); OutTris.Add(Base + k); OutTris.Add(Base + k + 1);
+			}
+		}
+	}
+
 	FVector LanternPoint()
 	{
 		return FVector(-140.f, 0.f, 250.f);
@@ -94,17 +191,41 @@ namespace DelveStairs
 			Part.Surface = Surface;
 			Part.bSolid = bSolid;
 		};
-		Add(FVector(0.f, 0.f, 3.f), FVector(380.f, 280.f, 6.f), FLinearColor(0.01f, 0.01f, 0.02f), ESurface::Plain, false);   // the dark below
-		for (int32 i = 0; i < 4; ++i)
+		// Down into the floor: the boss room leaves a hole (HoleHalf) where the stairwell stands. Steps go down
+		// from the lip at the open end (+X, towards the hoard) to the far end, each darker than the last,
+		// between lined walls that fade to black; the bottom of the shaft is lost in the dark.
+		const float HX = HoleHalf.X;
+		const float HY = HoleHalf.Y;
+		auto Dark = [](const FLinearColor& C, float Depth01) { return C * FMath::Lerp(0.85f, 0.03f, FMath::Sqrt(FMath::Clamp(Depth01, 0.f, 1.f))); };
+		for (int32 i = 0; i < NumSteps; ++i)
 		{
-			Add(FVector(-150.f + i * 70.f, 0.f, 40.f - i * 10.f), FVector(70.f, 260.f, 80.f - i * 20.f), StepStone * (1.f - i * 0.18f), StepSurface, false);
+			const float Top = -StepRise * (i + 1);
+			const float X = HX - StepTread * (i + 0.5f);
+			Add(FVector(X, 0.f, (Top - ShaftDepth) * 0.5f), FVector(StepTread, HY * 2.f, Top + ShaftDepth), Dark(StepStone, (i + 0.5f) / NumSteps), StepSurface, false);
 		}
-		Add(FVector(0.f, 160.f, 50.f), FVector(420.f, 40.f, 100.f), WallStone, WallSurface, true);
-		Add(FVector(0.f, -160.f, 50.f), FVector(420.f, 40.f, 100.f), WallStone, WallSurface, true);
-		Add(FVector(-210.f, 0.f, 50.f), FVector(40.f, 360.f, 100.f), WallStone, WallSurface, true);
+		const float Landing = HX - StepTread * NumSteps;   // past the last step: a drop into darkness
+		Add(FVector((Landing - HX) * 0.5f, 0.f, -ShaftDepth + 2.f), FVector(Landing + HX, HY * 2.f, 4.f), FLinearColor(0.004f, 0.004f, 0.006f), ESurface::Plain, false);
+		const int32 Bands = 4;   // the shaft's lining, in bands that darken with depth
+		for (int32 b = 0; b < Bands; ++b)
+		{
+			const float BandH = ShaftDepth / Bands;
+			const float Z = -BandH * (b + 0.5f);
+			const FLinearColor Lining = Dark(WallStone * 0.7f, (b + 0.5f) / Bands);
+			Add(FVector(0.f, HY + 10.f, Z), FVector(HX * 2.f, 20.f, BandH), Lining, WallSurface, false);
+			Add(FVector(0.f, -HY - 10.f, Z), FVector(HX * 2.f, 20.f, BandH), Lining, WallSurface, false);
+			Add(FVector(-HX - 10.f, 0.f, Z), FVector(20.f, HY * 2.f + 40.f, BandH), Lining, WallSurface, false);
+		}
+		// A low parapet round three sides on the floor, the open end towards the hoard.
+		Add(FVector(0.f, HY + 20.f, 45.f), FVector(HX * 2.f + 40.f, 40.f, 90.f), WallStone, WallSurface, true);
+		Add(FVector(0.f, -HY - 20.f, 45.f), FVector(HX * 2.f + 40.f, 40.f, 90.f), WallStone, WallSurface, true);
+		Add(FVector(-HX - 20.f, 0.f, 45.f), FVector(40.f, HY * 2.f + 80.f, 90.f), WallStone, WallSurface, true);
+		for (const float Side : { -1.f, 1.f })
+		{
+			Add(FVector(HX, Side * (HY + 20.f), 50.f), FVector(52.f, 52.f, 100.f), WallStone * 1.1f, WallSurface, true);   // newel posts at the lip
+		}
 
 		DelveProps::FPropLight& Well = P.Lights.AddDefaulted_GetRef();
-		Well.Location = FVector(0.f, 0.f, 120.f);
+		Well.Location = FVector(40.f, 0.f, 80.f);
 		Well.Color = Next ? Next->Torch : FLinearColor(0.5f, 0.7f, 1.f);
 		Well.Candelas = 250.f;
 		Well.Radius = 900.f;

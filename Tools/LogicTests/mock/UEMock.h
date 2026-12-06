@@ -571,7 +571,9 @@ inline const FColor FColor::White(255, 255, 255);
 struct FProcMeshTangent {};
 struct FProcMeshSection { TArray<uint32> ProcIndexBuffer; };
 class UProceduralMeshComponent : public UMeshComponent { public: int32 GetNumSections() const { return 0; } FProcMeshSection* GetProcMeshSection(int32) { return nullptr; } bool IsVisible() const { return true; } bool bUseAsyncCooking = false;
-	void CreateMeshSection(int32, const TArray<FVector>&, const TArray<int32>&, const TArray<FVector>&, const TArray<FVector2D>&, const TArray<FColor>&, const TArray<FProcMeshTangent>&, bool) {}
+	// Keeps section 0's triangles, so tests can measure what was built (the floor's holes).
+	void CreateMeshSection(int32 S, const TArray<FVector>& V, const TArray<int32>& T, const TArray<FVector>&, const TArray<FVector2D>&, const TArray<FColor>&, const TArray<FProcMeshTangent>&, bool) { if (S == 0) { MockVerts = V; MockTris = T; } }
+	TArray<FVector> MockVerts; TArray<int32> MockTris;
 	void ClearAllMeshSections() {} };
 class UStaticMeshComponent : public UMeshComponent { public: void SetStaticMesh(UStaticMesh*) {} UStaticMesh* GetStaticMesh() const { return nullptr; } };
 class UInstancedStaticMeshComponent : public UStaticMeshComponent { public: void MarkRenderStateDirty() {} std::vector<FTransform> Instances; int32 AddInstance(const FTransform& T, bool = false) { Instances.push_back(T); return (int32)Instances.size() - 1; } int32 GetInstanceCount() const { return (int32)Instances.size(); }
