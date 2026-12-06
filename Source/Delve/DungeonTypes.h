@@ -140,7 +140,8 @@ enum class EInteractKind : uint8
 	BuriedCache,
 	TrialPlinth,
 	Trader,
-	Enchanter       // the Enchanter's Bench in town
+	Enchanter,      // the Enchanter's Bench in town
+	FallenDelver    // a fallen adventurer's remains and kit (very rare; see DelveRemains)
 };
 
 /** Full-screen menus (town services and the inventory). */

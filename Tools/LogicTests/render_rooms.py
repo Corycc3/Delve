@@ -84,6 +84,8 @@ def render(room, eye, target, W, H, fov=60, ss=2, exposure=1.2, falloff=1800.0, 
             continue
         v=(U*np.array([sx,sy,sz])*100)@M.T+np.array([x,y,z])
         tris.append(v); info+= [(cr,cg,cb,int(su))]*len(v)
+    for (v,cr,cg,cb,su) in room.get("tris",[]):   # loose triangles (e.g. a model from Tools/ModelBuilder for scale)
+        tris.append(np.asarray(v,float).reshape(1,3,3)); info.append((cr,cg,cb,int(su)))
     # floor quad
     O=np.array(room["outline"]); mn=O.min(0)-100; mx=O.max(0)+100
     from matplotlib.path import Path as MPath

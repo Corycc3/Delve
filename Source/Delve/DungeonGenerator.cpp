@@ -46,6 +46,7 @@ void ADungeonGenerator::Generate(int32 InFloor, int32 Seed, int32 InThemeIndex, 
 	PlaceKeys(Rng);
 	ChooseSpecialRooms(Rng);
 	ChooseSecrets(Rng);
+	ChooseRemains(Rng);
 	SpawnLayout();
 }
 
@@ -309,6 +310,46 @@ bool ADungeonGenerator::HasTrader() const
 		}
 	}
 	return false;
+}
+
+bool ADungeonGenerator::HasRemains() const
+{
+	for (const FDungeonNode& N : Nodes)
+	{
+		if (N.bRemains)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void ADungeonGenerator::ChooseRemains(FRandomStream& Rng)
+{
+	// An ordinary combat room off the beaten track: one without a secret if there is one, never the first room.
+	// (Draws nothing from Rng unless remains were asked for, so every other floor is laid out just as before.)
+	if (!bWantRemains)
+	{
+		return;
+	}
+	TArray<int32> Quiet, Any;
+	for (int32 i = 1; i < Nodes.Num(); ++i)
+	{
+		const FDungeonNode& N = Nodes[i];
+		if (N.Type == ERoomType::Normal && N.Depth >= 1)
+		{
+			Any.Add(i);
+			if (N.Secret == ESecretKind::None && N.Depth >= 2)
+			{
+				Quiet.Add(i);
+			}
+		}
+	}
+	const TArray<int32>& From = Quiet.Num() > 0 ? Quiet : Any;
+	if (From.Num() > 0)
+	{
+		Nodes[From[Rng.RandRange(0, From.Num() - 1)]].bRemains = true;
+	}
 }
 
 void ADungeonGenerator::ChooseSecrets(FRandomStream& Rng)
