@@ -87,6 +87,7 @@ void ADungeonRoom::Setup(ADungeonGenerator* InGenerator, int32 InNodeIndex, int3
 	BuildGeometry();
 	SpawnFurniture();
 	DressRoom();
+	OpenLevels();
 	FindSpawnSpots();
 }
 
@@ -205,7 +206,10 @@ void ADungeonRoom::AddTorch(const FVector& WallPoint, const FVector& Inward, con
 	const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(Inward.Y, Inward.X));
 	AddParts(DelveProps::TorchSconce(Style), WallPoint, Yaw);
 	AddParts(DelveProps::TorchHandle(Style, Dungeon::Opaque(FlameColor)), WallPoint, Yaw);
-	AddLight(DelveProps::PlacePoint(DelveProps::TorchLightSpot(), WallPoint, Yaw), FlameColor, 380.f, 1700.f, true);
+	const float Dim = DelveProps::LightScale(Theme.Name);   // the Gloam's torches burn low
+	const FVector LightSpot = DelveProps::PlacePoint(DelveProps::TorchLightSpot(), WallPoint, Yaw);
+	AddLight(LightSpot, FlameColor, 380.f * Dim, 1700.f * FMath::Sqrt(Dim), true);
+	FlameSpots.Add(LightSpot);
 }
 
 void ADungeonRoom::AddSlab(const FVector& Center, float Yaw, const FVector& Size, const FLinearColor& Color, bool bCollide, DelveSurfaces::ESurface Surface)
@@ -220,6 +224,24 @@ int32 ADungeonRoom::AddInstance(const TCHAR* MeshPath, const FTransform& Transfo
 	// One instanced mesh per shape, colour and collision keeps a room of forty wall pieces and its
 	// props to a handful of components and draw calls.
 	int32 Index = INDEX_NONE;
+	// Nothing lies on the floor over a stairwell's hole: flagstones, rugs, puddles, stains and wear there
+	// would hang in the air once it opens. (Props and pillars keep out through the room's walking map.)
+	if (FloorHoles.Num() > 0)
+	{
+		const FVector At = Transform.GetLocation();
+		const FVector Half = Transform.GetScale3D() * 50.f;
+		if (At.Z - Half.Z < 40.f && Half.Z < 20.f)   // flat and on the floor (never a wall or a pillar)
+		{
+			const float Reach = FMath::Sqrt(Half.X * Half.X + Half.Y * Half.Y);
+			for (const DelveStairs::FHole& Hole : FloorHoles)
+			{
+				if (Hole.Contains(FVector2D(At.X, At.Y), Reach))
+				{
+					return INDEX_NONE;
+				}
+			}
+		}
+	}
 	for (int32 i = 0; i < SlabKeys.Num(); ++i)
 	{
 		const FSlabKey& Key = SlabKeys[i];
@@ -265,7 +287,21 @@ void ADungeonRoom::BuildFloorAndCeiling(const FLinearColor& FloorColor, const FL
 	// ceiling under and over the whole level, which the generator owns.)
 	TArray<int32> Tris;
 	FFloorPlan::Triangulate(Outline, Tris);
-	auto Build = [&](TObjectPtr<UProceduralMeshComponent>& Mesh, float Z, float NormalZ, const FLinearColor& Color)
+	// The floor has a hole where each pit is (the pit builds its own floor below), and where a boss room's
+	// stairwells go down. (Boss rooms never have levels, but nothing here relies on that.)
+	TArray<FVector2D> FloorVerts = Outline;
+	TArray<int32> FloorTris = Tris;
+	if (Levels.Holes().Num() > 0)
+	{
+		DelveLevels::CutHoles(Outline, Tris, Levels.Holes(), FloorVerts, FloorTris);
+	}
+	if (FloorHoles.Num() > 0)
+	{
+		const TArray<FVector2D> PitVerts = FloorVerts;
+		const TArray<int32> PitTris = FloorTris;
+		DelveStairs::CutHoles(PitVerts, PitTris, FloorHoles, FloorVerts, FloorTris);
+	}
+	auto Build = [&](TObjectPtr<UProceduralMeshComponent>& Mesh, float Z, float NormalZ, const FLinearColor& Color, const TArray<FVector2D>& Verts, const TArray<int32>& Faces)
 	{
 		Mesh = NewObject<UProceduralMeshComponent>(this);
 		Mesh->SetupAttachment(Root);
@@ -274,23 +310,39 @@ void ADungeonRoom::BuildFloorAndCeiling(const FLinearColor& FloorColor, const FL
 		TArray<FVector> Vertices;
 		TArray<FVector> Normals;
 		TArray<FVector2D> UVs;
-		for (const FVector2D& P : Outline)
+		for (const FVector2D& P : Verts)
 		{
 			Vertices.Add(FVector(P.X, P.Y, Z));
 			Normals.Add(FVector(0.f, 0.f, NormalZ));
 			UVs.Add(FVector2D(P.X / 400.0, P.Y / 400.0));
 		}
 		// Both windings, so it shows whichever way the engine faces triangles (the far side is never seen).
-		TArray<int32> Both = Tris;
-		for (int32 t = 0; t + 2 < Tris.Num(); t += 3)
+		TArray<int32> Both = Faces;
+		for (int32 t = 0; t + 2 < Faces.Num(); t += 3)
 		{
-			Both.Add(Tris[t]); Both.Add(Tris[t + 2]); Both.Add(Tris[t + 1]);
+			Both.Add(Faces[t]); Both.Add(Faces[t + 2]); Both.Add(Faces[t + 1]);
 		}
 		Mesh->CreateMeshSection(0, Vertices, Both, Normals, UVs, TArray<FColor>(), TArray<FProcMeshTangent>(), false);
 		Dungeon::ApplySurface(Mesh, Color, Z > 1.f ? CeilingSurface : FloorSurface);
 	};
-	Build(FloorMesh, 0.f, 1.f, FloorColor);
-	Build(CeilingMesh, Dungeon::WallHeight, -1.f, CeilingColor);
+	Build(FloorMesh, 0.f, 1.f, FloorColor, FloorVerts, FloorTris);
+	Build(CeilingMesh, Dungeon::WallHeight, -1.f, CeilingColor, Outline, Tris);
+
+	// Lids of floor over the holes, until the boss falls and the stairs appear.
+	for (const DelveStairs::FHole& Hole : FloorHoles)
+	{
+		UStaticMeshComponent* Lid = NewObject<UStaticMeshComponent>(this);
+		Lid->SetMobility(EComponentMobility::Movable);
+		Lid->SetStaticMesh(Dungeon::LoadMesh(Dungeon::CubePath));
+		Lid->SetupAttachment(Root);
+		Lid->SetRelativeLocation(FVector(Hole.Centre.X, Hole.Centre.Y, -1.f));
+		Lid->SetRelativeRotation(FRotator(0.f, Hole.Yaw, 0.f));
+		Lid->SetRelativeScale3D(FVector(DelveStairs::HoleHalf.X * 2.0 + 2.0, DelveStairs::HoleHalf.Y * 2.0 + 2.0, 2.0) / 100.0);
+		Lid->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Lid->RegisterComponent();
+		Dungeon::ApplySurface(Lid, FloorColor, FloorSurface);
+		HoleLids.Add(Lid);
+	}
 }
 
 void ADungeonRoom::BuildWalls(const FLinearColor& WallColor)
@@ -443,6 +495,7 @@ void ADungeonRoom::PlaceTorchesAndLights(const FDungeonTheme& Theme)
 			{
 				bClear &= DelveRoomGeo::PointSegDist(P, Gap.A, Gap.B) > 260.f;
 			}
+			bClear &= !Levels.IsOver(P + DelveRoomGeo::Perp(U) * (DelveRoomGeo::HalfWall + 40.f), 80.f);   // not over a balcony or its stairs
 			if (bClear) Candidates.Add({ P, DelveRoomGeo::Perp(U) });
 		}
 	}
@@ -493,7 +546,8 @@ void ADungeonRoom::PlaceTorchesAndLights(const FDungeonTheme& Theme)
 	double Span = 0.0;
 	for (const FVector2D& P : Outline) for (const FVector2D& Q : Outline) Span = FMath::Max(Span, FVector2D::Distance(P, Q));
 	const float FillRadius = FMath::Clamp(static_cast<float>(Span) * 0.6f, 1600.f, 3200.f);
-	AddLight(FVector(0.f, 0.f, WallHeight - 80.f), bBoss ? FLinearColor(1.f, 0.3f, 0.25f) : Theme.Fill, bBoss ? 300.f : 150.f, FillRadius);
+	const float FillDim = DelveProps::LightScale(Theme.Name);
+	AddLight(FVector(0.f, 0.f, WallHeight - 80.f), bBoss ? FLinearColor(1.f, 0.3f, 0.25f) : Theme.Fill, (bBoss ? 300.f : 150.f) * FillDim, FillRadius);
 	TArray<FVector2D> Fills = { FVector2D(0.0, 0.0) };
 	for (int32 Extra = 0; Extra < 2; ++Extra)
 	{
@@ -514,7 +568,7 @@ void ADungeonRoom::PlaceTorchesAndLights(const FDungeonTheme& Theme)
 		}
 		if (FarDist < 1400.0) break;
 		Fills.Add(Far);
-		AddLight(FVector(Far.X, Far.Y, WallHeight - 80.f), bBoss ? FLinearColor(1.f, 0.3f, 0.25f) : Theme.Fill, bBoss ? 200.f : 100.f, 1600.f);
+		AddLight(FVector(Far.X, Far.Y, WallHeight - 80.f), bBoss ? FLinearColor(1.f, 0.3f, 0.25f) : Theme.Fill, (bBoss ? 200.f : 100.f) * FillDim, 1600.f);
 	}
 }
 
@@ -554,9 +608,23 @@ void ADungeonRoom::BuildGeometry()
 		Nav.SetOutline(FFloorPlan::Inset(Outline, DelveRoomGeo::HalfWall));
 	}
 	Shape = FFloorPlan::Analyse(Outline, Soft);
+	if (RoomType == ERoomType::Boss)
+	{
+		PlanBossExits();   // before the floor, which leaves holes for the stairwells
+	}
+
+	// A quarter of combat rooms are set pieces (furnished in DressRoom); the rest may have a balcony or a
+	// pit, decided first so everything after keeps off them.
+	if (RoomType == ERoomType::Normal && FMath::FRand() < 0.25f)
+	{
+		const TArray<DelveProps::ESetPiece> Options = DelveProps::SetPiecesFor(Theme.Name);
+		SetPiece = Options[FMath::RandRange(0, Options.Num() - 1)];
+	}
+	PlanLevels();
 
 	BuildFloorAndCeiling(FloorColor, CeilingColor);
 	BuildWalls(WallColor);
+	BuildLevels(Theme, WallColor, FloorColor);
 	PlaceTorchesAndLights(Theme);
 	BuildCeiling(Theme);   // before the detail: banners keep clear of where its ribs and struts meet the walls
 	BuildDetail(Theme, FloorColor);
@@ -566,13 +634,7 @@ void ADungeonRoom::BuildGeometry()
 	{
 	case ERoomType::Normal:
 	{
-		// A quarter of combat rooms are set pieces (furnished in DressRoom); they skip the random layout
-		// clutter, except a collapsed hall, which welcomes more rubble.
-		if (FMath::FRand() < 0.25f)
-		{
-			const TArray<DelveProps::ESetPiece> Options = DelveProps::SetPiecesFor(Theme.Name);
-			SetPiece = Options[FMath::RandRange(0, Options.Num() - 1)];
-		}
+		// Set pieces skip the random layout clutter, except a collapsed hall, which welcomes more rubble.
 		if (SetPiece == DelveProps::ESetPiece::None || SetPiece == DelveProps::ESetPiece::CollapsedHall)
 		{
 			BuildLayoutVariant(Accent);
@@ -632,8 +694,17 @@ void ADungeonRoom::BuildCeiling(const FDungeonTheme& Theme)
 	{
 		Doorways.Add(TPair<FVector2D, FVector2D>(Gap.A, Gap.B));
 	}
+	// Struts and corbels come down the walls well below head height up on a balcony: they keep clear of
+	// balconies as they do of torches.
+	TArray<FVector2D> KeepClear = TorchSpots;
+	for (const DelveLevels::FFeature& F : Levels.Features)
+	{
+		if (F.Kind != DelveLevels::EKind::Balcony) continue;
+		const DelveLevels::FRect& R = F.Area;
+		for (float U = -R.HU - 120.f; U <= R.HU + 120.f; U += 60.f) KeepClear.Add(R.At(U, -R.HV - DelveRoomGeo::HalfWall));
+	}
 	const DelveProps::FProp Ceiling = DelveProps::Ceiling(DelveProps::CeilingFor(Theme.Name), Outline, Shape.Axis, Doorways, DelveRoomGeo::HalfWall, Dungeon::WallHeight,
-		DelveProps::MakeStyle(Theme), RoomType == ERoomType::Boss, TorchSpots, &CeilingFeet);
+		DelveProps::MakeStyle(Theme), RoomType == ERoomType::Boss, KeepClear, &CeilingFeet);
 	for (const DelveProps::FPart& Part : Ceiling.Parts)
 	{
 		AddInstance(DelveProps::MeshPath(Part.Shape), DelveProps::PlacePart(Part, FVector::ZeroVector, 0.f), Dungeon::Opaque(Part.Color), false, false, Part.Surface);
@@ -694,6 +765,7 @@ void ADungeonRoom::BuildDetail(const FDungeonTheme& Theme, const FLinearColor& F
 			for (int32 r = 0; r < FMath::RandRange(2, 4); ++r)
 			{
 				const FVector2D Bit = C + Inward * FMath::FRandRange(40.f, 110.f) + DelveRoomGeo::Perp(Inward) * FMath::FRandRange(-70.f, 70.f);
+				if (Levels.IsOver(Bit, 30.f)) continue;   // not buried in a balcony
 				RubbleSpots.Add(Bit);
 				const float Size = FMath::FRandRange(18.f, 38.f);
 				AddSlab(FVector(Bit.X, Bit.Y, Size * 0.4f), FMath::FRandRange(0.f, 90.f), FVector(Size, Size * 0.8f, Size * 0.8f), Opaque(Theme.Wall * 0.9f), false);
@@ -754,6 +826,7 @@ void ADungeonRoom::BuildDetail(const FDungeonTheme& Theme, const FLinearColor& F
 				for (const FVector2D& T : TorchSpots) bClear &= FVector2D::Distance(T, P) > 220.0;
 				for (const FVector2D& Other : BannerSpots) bClear &= FVector2D::Distance(Other, P) > 300.0;
 				for (const FVector2D& Foot : CeilingFeet) bClear &= FVector2D::Distance(Foot, P) > 125.0;
+				bClear &= !Levels.IsOver(P + DelveRoomGeo::Perp(U) * (DelveRoomGeo::HalfWall + 40.f), 120.f);   // nor down over a balcony
 			}
 			if (!bClear) continue;
 			const DelveProps::FProp Banner = DelveProps::Banner(Style, Colour, FMath::FRand() < TornChance, WallHeight);

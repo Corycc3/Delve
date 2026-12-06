@@ -3,6 +3,7 @@
 #include "EngineUtils.h"
 #include "Misc/DateTime.h"
 #include "DelveTrade.h"
+#include "DelveRemains.h"
 #include "DungeonRoom.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
@@ -139,7 +140,7 @@ void ADungeonGameMode::UpdateMusic(bool bBossFight)
 		// Decide the first floor's theme now, so its music renders while you're in town.
 		if (UpcomingTheme < 0)
 		{
-			UpcomingTheme = FMath::RandRange(0, EnemyCatalog::Themes().Num() - 1);
+			UpcomingTheme = RollTheme(1, {});
 		}
 		Audio->PrewarmTheme(UpcomingTheme);
 	}
@@ -485,6 +486,7 @@ void ADungeonGameMode::EnterDungeonNow()
 	CurrentRun.StartTime = GetWorld()->GetTimeSeconds();
 	DeepestBeforeRun = DeepestFloor;
 	BossesThisExpedition.Reset();
+	UpcomingBoss = -1;   // (a stairway taken on the last expedition chooses nothing now)
 	SetTownLighting(false);
 
 	if (ADungeonCharacter* Player = GetPlayer())
@@ -506,23 +508,33 @@ void ADungeonGameMode::BuildFloor()
 {
 	ActiveBoss.Reset();
 
-	// A different theme from last floor, and a boss you haven't met this expedition. The theme was
-	// usually picked a floor ahead (so its music could render in the background).
+	// A different theme from last floor, and a boss you haven't met this expedition. Both were usually
+	// chosen a floor ahead, by the stairway you took (so its music could render in the background).
+	// Deep themes wait for their depth, and show on their first floor: one of the stairways down to it
+	// leads there (RollTheme), and a floor reached any other way (the first, or a jump) is given it.
 	const int32 NumThemes = EnemyCatalog::Themes().Num();
-	int32 NewTheme = UpcomingTheme >= 0 && UpcomingTheme < NumThemes ? UpcomingTheme : FMath::RandRange(0, NumThemes - 1);
-	if (NumThemes > 1 && NewTheme == ThemeIndex && Floor > 1)
+	const int32 Avoid = Floor > 1 ? ThemeIndex : INDEX_NONE;
+	const bool bChosen = UpcomingBoss >= 0;   // (a stairway was taken: the player chose this floor's theme)
+	const int32 Debut = EnemyCatalog::DebutTheme(Floor);
+	int32 NewTheme = UpcomingTheme;
+	if (NewTheme < 0 || NewTheme >= NumThemes || EnemyCatalog::ThemeWeight(NewTheme, Floor) <= 0.f || NewTheme == Avoid
+		|| (!bChosen && Debut != INDEX_NONE && Debut != Avoid && NewTheme != Debut))
 	{
-		NewTheme = (NewTheme + FMath::RandRange(1, NumThemes - 1)) % NumThemes;
+		NewTheme = RollTheme(Floor, { Avoid });
 	}
 	ThemeIndex = NewTheme;
-	UpcomingTheme = NumThemes > 1 ? (NewTheme + FMath::RandRange(1, NumThemes - 1)) % NumThemes : NewTheme;
+	BossId = UpcomingBoss >= 0 && UpcomingBoss < EnemyCatalog::NumBosses() && !BossesThisExpedition.Contains(UpcomingBoss) ? UpcomingBoss : PickBoss();
+	UpcomingBoss = -1;
+	BossesThisExpedition.Add(BossId);
+
+	// Where the two stairways out of this floor lead. The first one's theme renders ahead, as before.
+	RollStairsRoutes();
+	UpcomingTheme = StairsRoutes[0].Theme;
 	if (Audio)
 	{
 		Audio->SetMusicTheme(ThemeIndex);
-		Audio->PrewarmTheme(UpcomingTheme);
+		Audio->PrewarmTheme(StairsRoutes[0].Theme, StairsRoutes[1].Theme);
 	}
-	BossId = PickBoss();
-	BossesThisExpedition.Add(BossId);
 
 	// Work out this floor's monster meshes now, while it loads, so no room stalls when it wakes up.
 	const FDungeonTheme& Theme = EnemyCatalog::Themes()[ThemeIndex];
@@ -538,6 +550,10 @@ void ADungeonGameMode::BuildFloor()
 	// A wandering trader, now and then (rarer the deeper you go). If the floor has no room for the
 	// camp, it turns up on the next one instead.
 	Generator->SetWantTrader(Floor >= NextTraderFloor);
+	// A fallen delver's remains, very rarely (no dice rolled until they can turn up, so early floors don't change).
+	const float RemainsChance = DelveRemains::Chance(FloorsSinceRemains);
+	Generator->SetWantRemains(RemainsChance >= 1.f || (RemainsChance > 0.f && FMath::FRand() < RemainsChance));
+	++FloorsSinceRemains;
 	Generator->Generate(Floor, FMath::Rand(), ThemeIndex, BossId);
 	bTraderHere = Generator->HasTrader();
 	TraderStock = 0;
@@ -557,14 +573,87 @@ void ADungeonGameMode::BuildFloor()
 	}
 }
 
-int32 ADungeonGameMode::PickBoss() const
+int32 ADungeonGameMode::RollTheme(int32 ForFloor, std::initializer_list<int32> Avoid) const
+{
+	auto Avoided = [&Avoid](int32 Theme)
+	{
+		for (const int32 A : Avoid)
+		{
+			if (A == Theme) return true;
+		}
+		return false;
+	};
+	// A deep theme's first floor: it shows (unless it's to be avoided).
+	const int32 Debut = EnemyCatalog::DebutTheme(ForFloor);
+	if (Debut != INDEX_NONE && !Avoided(Debut))
+	{
+		return Debut;
+	}
+	// Otherwise a pick weighted by depth (deep themes wait for theirs, then come round more often).
+	const int32 NumThemes = EnemyCatalog::Themes().Num();
+	float Total = 0.f;
+	for (int32 i = 0; i < NumThemes; ++i)
+	{
+		Total += Avoided(i) ? 0.f : EnemyCatalog::ThemeWeight(i, ForFloor);
+	}
+	if (Total <= 0.f)
+	{
+		return EnemyCatalog::PickTheme(ForFloor, INDEX_NONE, FMath::FRand());   // (nothing else left open)
+	}
+	float Roll = FMath::FRand() * Total;
+	int32 Last = 0;
+	for (int32 i = 0; i < NumThemes; ++i)
+	{
+		const float W = Avoided(i) ? 0.f : EnemyCatalog::ThemeWeight(i, ForFloor);
+		if (W <= 0.f) continue;
+		Last = i;
+		Roll -= W;
+		if (Roll < 0.f) return i;
+	}
+	return Last;
+}
+
+void ADungeonGameMode::RollStairsRoutes()
+{
+	DelveStairs::FRoute& A = StairsRoutes[0];
+	DelveStairs::FRoute& B = StairsRoutes[1];
+	A.Theme = RollTheme(Floor + 1, { ThemeIndex });
+	B.Theme = RollTheme(Floor + 1, { ThemeIndex, A.Theme });
+	A.BossId = PickBoss();
+	B.BossId = PickBoss(A.BossId);
+}
+
+const DelveStairs::FRoute& ADungeonGameMode::GetStairsRoute(int32 Route) const
+{
+	return StairsRoutes[FMath::Clamp(Route, 0, DelveStairs::NumRoutes - 1)];
+}
+
+void ADungeonGameMode::ChooseStairs(int32 Route)
+{
+	if (bTransitionPending || bInTown)
+	{
+		return;
+	}
+	if (Route >= 0 && Route < DelveStairs::NumRoutes && StairsRoutes[Route].IsSet())
+	{
+		UpcomingTheme = StairsRoutes[Route].Theme;
+		UpcomingBoss = StairsRoutes[Route].BossId;
+		if (Audio)
+		{
+			Audio->PrewarmTheme(UpcomingTheme);   // (and let the other route's score go)
+		}
+	}
+	RequestAdvanceFloor();
+}
+
+int32 ADungeonGameMode::PickBoss(int32 AlsoAvoid) const
 {
 	const int32 Num = EnemyCatalog::NumBosses();
 	TArray<int32> Unseen;
 	TArray<int32> Fresh;
 	for (int32 i = 0; i < Num; ++i)
 	{
-		if (BossesThisExpedition.Contains(i))
+		if (BossesThisExpedition.Contains(i) || i == AlsoAvoid)
 		{
 			continue;
 		}
@@ -773,6 +862,7 @@ bool ADungeonGameMode::LoadProfile(ADungeonCharacter* Player)
 	NextBackup = FMath::Clamp(Save->NextBackup, 0, UDelveSaveGame::NumBackups - 1);
 	DeepestFloor = Save->DeepestFloor;
 	Expeditions = Save->Expeditions;
+	FloorsSinceRemains = FMath::Max(0, Save->FloorsSinceRemains);
 	BossesDefeated.Reset();
 	for (int32 Id : Save->BossesDefeated)
 	{
@@ -811,6 +901,7 @@ void ADungeonGameMode::SaveProfile(bool bWaitForDisk, bool bBackup)
 	Save->Bank = Player->GetBank();
 	Save->DeepestFloor = DeepestFloor;
 	Save->Expeditions = Expeditions;
+	Save->FloorsSinceRemains = FloorsSinceRemains;
 	Save->BossesDefeated = BossesDefeated.Array();
 	Save->LifetimeKills = Lifetime.Kills;
 	Save->LifetimeDeaths = Lifetime.Deaths;

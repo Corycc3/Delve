@@ -3,6 +3,7 @@
 #include "DungeonCharacterShared.h"
 #include "DelveTrade.h"
 #include "Kismet/GameplayStatics.h"
+#include "Camera/CameraComponent.h"
 #include "DungeonRoom.h"
 #include "DungeonDoor.h"
 #include "DungeonEnemy.h"
@@ -172,6 +173,12 @@ void ADungeonCharacter::ApplyMeleeHits()
 			continue;
 		}
 		const FVector L = Enemy->GetActorLocation();
+		// Not down off a balcony's edge or up out of a pit beyond your reach (a tall foe's head still is).
+		const float MyHalf = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		if (!Dungeon::WithinReachHeight(static_cast<float>(Origin.Z) - MyHalf, MyHalf * 2.f, static_cast<float>(L.Z) - Enemy->GetHalfHeight(), Enemy->GetHalfHeight() * 2.f))
+		{
+			continue;
+		}
 		if (DelveMoves::InShape(Spec, Origin2D, Forward2D, FVector2D(L.X, L.Y), Enemy->GetRadius()))
 		{
 			Targets.Add(Enemy);
@@ -475,6 +482,39 @@ void ADungeonCharacter::ApplyElement(EElement Element, float Damage, float Now, 
 	default:
 		break;
 	}
+}
+
+float ADungeonCharacter::ApplyDrain(float Amount, AActor* By)
+{
+	if (bDead || bInTown || bDebugGod || Amount <= 0.f)
+	{
+		return 0.f;
+	}
+	const float Taken = FMath::Min(Amount, Health);
+	Health -= Taken;
+	if (FRunStats* RunStats = Delve::ActiveRun(this))
+	{
+		RunStats->DamageTaken += Taken;
+	}
+	if (Health <= 0.f)
+	{
+		Health = 0.f;
+		LastHurtBy = DescribeAttacker(By);
+		Die();
+	}
+	return Taken;
+}
+
+void ADungeonCharacter::GetView(FVector& OutLocation, FVector& OutForward) const
+{
+	if (Camera)
+	{
+		OutLocation = Camera->GetComponentLocation();
+		OutForward = Camera->GetForwardVector();
+		return;
+	}
+	OutLocation = GetActorLocation();
+	OutForward = GetActorForwardVector();
 }
 
 bool ADungeonCharacter::ReceiveAttack(float Damage, AActor* Attacker, const FVector& Origin, EElement Element)

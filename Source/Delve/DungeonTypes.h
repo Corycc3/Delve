@@ -140,7 +140,8 @@ enum class EInteractKind : uint8
 	BuriedCache,
 	TrialPlinth,
 	Trader,
-	Enchanter       // the Enchanter's Bench in town
+	Enchanter,      // the Enchanter's Bench in town
+	FallenDelver    // a fallen adventurer's remains and kit (very rare; see DelveRemains)
 };
 
 /** Full-screen menus (town services and the inventory). */
@@ -354,6 +355,20 @@ namespace Dungeon
 	constexpr float WallHeight = 520.f;     // ceiling height
 	constexpr float DoorWidth = 420.f;
 	constexpr float DoorHeight = 360.f;     // archway height
+
+	/**
+	 * Can a blow from one body reach another, by height? Each body is its feet's height and how tall it is;
+	 * a blow reaches if the gap between them (one's feet above the other's head) is at most this. So a rat
+	 * on the floor can't bite you up on a balcony, but an ogre's club still reaches over the edge.
+	 */
+	constexpr float ReachHeightGap = 60.f;
+	/** Things on the floor within this height of your feet are on your level (to pick up or take). */
+	constexpr float SameLevelHeight = 120.f;
+	inline bool WithinReachHeight(float FeetA, float TallA, float FeetB, float TallB)
+	{
+		const float Gap = FMath::Max(FeetB - (FeetA + TallA), FeetA - (FeetB + TallB));
+		return Gap <= ReachHeightGap;
+	}
 
 	/** The dungeon is built far away from the town island. */
 	FVector DungeonOrigin();

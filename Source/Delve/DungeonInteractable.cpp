@@ -4,6 +4,7 @@
 #include "DungeonRoom.h"
 #include "EnemyCatalog.h"
 #include "DelveAudio.h"
+#include "DelveRemains.h"
 #include "Kismet/GameplayStatics.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
@@ -43,6 +44,7 @@ bool ADungeonInteractable::ShowsLabel() const
 	case EInteractKind::Shrine:
 	case EInteractKind::Trader:
 	case EInteractKind::Enchanter:
+	case EInteractKind::FallenDelver:
 		return true;
 	default:
 		return false; // chests, and every secret, stay unlabelled
@@ -62,6 +64,23 @@ void ADungeonInteractable::Init(EInteractKind InKind, const FString& InName, flo
 	{
 		LabelHeight = 230.f; // above an NPC's head
 	}
+}
+
+void ADungeonInteractable::SetStairsRoute(int32 InRouteIndex, const DelveStairs::FRoute& InRoute)
+{
+	RouteIndex = InRouteIndex;
+	Route = InRoute;
+}
+
+TArray<FString> ADungeonInteractable::GetSubLabel() const
+{
+	return Kind == EInteractKind::Stairs && Route.IsSet() ? DelveStairs::BossOmenLines(Route.BossId) : TArray<FString>();
+}
+
+FLinearColor ADungeonInteractable::GetSubLabelColor() const
+{
+	// The omen's colour, washed towards the label's parchment so even the darkest tints read.
+	return Route.IsSet() ? FMath::Lerp(DelveStairs::OmenColor(Route.BossId), FLinearColor(1.f, 0.92f, 0.75f), 0.45f) : FLinearColor::White;
 }
 
 void ADungeonInteractable::SetLoot(const TArray<FItemData>& Items, int32 Gold, int32 Draughts)
@@ -192,17 +211,34 @@ void ADungeonInteractable::BuildVisual()
 
 	case EInteractKind::Stairs:
 	{
-		// A stone stairwell leading down, framed by low walls.
-		AddPart(Dungeon::CubePath, FVector(0.f, 0.f, 3.f), FVector(380.f, 280.f, 6.f), FLinearColor(0.01f, 0.01f, 0.02f));
-		for (int32 i = 0; i < 4; ++i)
+		// A stone stairwell leading down, framed by low walls. A boss room's two stairways are each built in
+		// the stone of the floor they lead to, lit by its torches, under an arch with its banner and a
+		// lantern in the colour of the boss waiting below (DelveStairs).
+		const DelveProps::FProp Well = DelveStairs::Stairwell(Route);
+		DelveProps::FProp Loose = Well;   // everything you can walk through (the walls block)
+		Loose.Parts.Reset();
+		for (const DelveProps::FPart& P : Well.Parts)
 		{
-			AddPart(Dungeon::CubePath, FVector(-150.f + i * 70.f, 0.f, 40.f - i * 10.f), FVector(70.f, 260.f, 80.f - i * 20.f), Stone * (1.f - i * 0.18f));
+			if (!P.bSolid)
+			{
+				Loose.Parts.Add(P);
+				continue;
+			}
+			UStaticMeshComponent* Wall = AddPart(DelveProps::MeshPath(P.Shape), P.Location, P.Size, Dungeon::Opaque(P.Color), true, P.Rotation);
+			Dungeon::ApplySurface(Wall, Dungeon::Opaque(P.Color), P.Surface);
 		}
-		AddPart(Dungeon::CubePath, FVector(0.f, 160.f, 50.f), FVector(420.f, 40.f, 100.f), Stone, true);
-		AddPart(Dungeon::CubePath, FVector(0.f, -160.f, 50.f), FVector(420.f, 40.f, 100.f), Stone, true);
-		AddPart(Dungeon::CubePath, FVector(-210.f, 0.f, 50.f), FVector(40.f, 360.f, 100.f), Stone, true);
-		AddLight(FVector(0.f, 0.f, 120.f), FLinearColor(0.5f, 0.7f, 1.f), 250.f, 900.f);
-		LabelHeight = 220.f;
+		AddPropParts(Loose, FVector::ZeroVector);
+		// Unseen, over the hole: you stop at the lip (the floor's collision runs on under it) and press E to go down.
+		if (UStaticMeshComponent* Lip = AddPart(Dungeon::CubePath, FVector(0.f, 0.f, 60.f), FVector(DelveStairs::HoleHalf.X * 2.0, DelveStairs::HoleHalf.Y * 2.0, 120.0), FLinearColor::Black, true))
+		{
+			Lip->SetVisibility(false);
+			Lip->SetHiddenInGame(true);
+		}
+		for (const DelveProps::FPropLight& L : Well.Lights)
+		{
+			AddLight(L.Location, L.Color, L.Candelas, L.Radius);
+		}
+		LabelHeight = Route.IsSet() ? 420.f : 220.f;   // (over the arch)
 		break;
 	}
 
@@ -312,6 +348,16 @@ void ADungeonInteractable::BuildVisual()
 		Glow = AddPart(Dungeon::SpherePath, FVector(15.f, -10.f, 3.f), FVector(5.f), FLinearColor(1.f, 0.9f, 0.6f));
 		Glow->SetVisibility(false);
 		RuneTimer = FMath::FRandRange(0.f, 6.f);
+		break;
+	}
+
+	case EInteractKind::FallenDelver:
+	{
+		// Their bones against the wall, and their kit about them (hidden once it's been taken).
+		AddPropParts(DelveRemains::Bones(), FVector::ZeroVector);
+		GearFrom = Parts.Num();
+		AddPropParts(DelveRemains::Gear(), FVector::ZeroVector);
+		LabelHeight = 140.f;
 		break;
 	}
 
@@ -612,6 +658,9 @@ FString ADungeonInteractable::GetPrompt(const ADungeonCharacter* Player) const
 	case EInteractKind::Chest:
 		if (bUsed) return FString();
 		return Room.IsValid() && !Room->AreChestsUnsealed() ? TEXT("Sealed  -  clear the chamber first") : TEXT("[E]  Open the chest");
+	case EInteractKind::FallenDelver:
+		if (bUsed) return FString();
+		return Room.IsValid() && !Room->AreChestsUnsealed() ? TEXT("Clear the chamber first") : TEXT("[E]  Search the fallen delver");
 	case EInteractKind::LeverTorch:  return bUsed ? FString() : TEXT("[E]  Examine the torch");
 	case EInteractKind::BuriedCache: return bUsed ? FString() : TEXT("[E]  Dig here");
 	case EInteractKind::TrialPlinth:
@@ -620,7 +669,12 @@ FString ADungeonInteractable::GetPrompt(const ADungeonCharacter* Player) const
 	case EInteractKind::Stairs:
 	{
 		const ADungeonGameMode* GM = GetWorld() ? GetWorld()->GetAuthGameMode<ADungeonGameMode>() : nullptr;
-		return FString::Printf(TEXT("[E]  Descend to floor %d"), GM ? GM->GetFloor() + 1 : 2);
+		const int32 NextFloor = GM ? GM->GetFloor() + 1 : 2;
+		if (Route.IsSet() && EnemyCatalog::Themes().IsValidIndex(Route.Theme))
+		{
+			return FString::Printf(TEXT("[E]  Descend to floor %d: %s"), NextFloor, *EnemyCatalog::Themes()[Route.Theme].Name);
+		}
+		return FString::Printf(TEXT("[E]  Descend to floor %d"), NextFloor);
 	}
 	}
 	return FString();
@@ -675,7 +729,7 @@ void ADungeonInteractable::Interact(ADungeonCharacter* Player)
 	case EInteractKind::Stairs:
 		if (GM)
 		{
-			GM->RequestAdvanceFloor();
+			GM->ChooseStairs(RouteIndex);   // (a plain stairwell, RouteIndex none, just goes down)
 		}
 		break;
 
@@ -707,6 +761,27 @@ void ADungeonInteractable::Interact(ADungeonCharacter* Player)
 			break;
 		}
 		Room->OpenChest(this, Tier);
+		break;
+
+	case EInteractKind::FallenDelver:
+		if (bUsed || !Room.IsValid())
+		{
+			break;
+		}
+		if (!Room->AreChestsUnsealed())
+		{
+			Player->AddMessage(TEXT("Not with monsters about. Clear the chamber first."), FLinearColor(1.f, 0.6f, 0.4f));
+			break;
+		}
+		bUsed = true;
+		for (int32 i = GearFrom; i < Parts.Num(); ++i)
+		{
+			if (Parts[i])
+			{
+				Parts[i]->SetHiddenInGame(true);
+			}
+		}
+		Room->SearchRemains(this);
 		break;
 
 	case EInteractKind::LeverTorch:

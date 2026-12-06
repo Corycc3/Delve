@@ -2,6 +2,7 @@
 #include "DungeonCharacter.h"
 #include "DungeonCharacterShared.h"
 #include "DelveTrade.h"
+#include "DelveRemains.h"
 #include "Kismet/GameplayStatics.h"
 #include "DungeonRoom.h"
 #include "DungeonDoor.h"
@@ -73,6 +74,7 @@ void ADungeonCharacter::DelveHelp()
 		TEXT("DelveSpawn <name> <n> [elite]   e.g. DelveSpawn Skeleton 3"),
 		TEXT("DelveKill                  kill everything on the floor"),
 		TEXT("DelveEcho                  drop an echo item"),
+		TEXT("DelveFallen                the next floor holds a fallen delver"),
 		TEXT("DelveReveal                show the whole map (toggle)"),
 		TEXT("DelveStats                 performance overlay (toggle)"),
 		TEXT("DelveSpeed <x>             game speed, 0.1 - 4"),
@@ -292,6 +294,15 @@ void ADungeonCharacter::DelveKill()
 		}
 	}
 	DebugSay(FString::Printf(TEXT("Killed %d."), Killed));
+}
+
+void ADungeonCharacter::DelveFallen()
+{
+	if (ADungeonGameMode* GM = GetWorld()->GetAuthGameMode<ADungeonGameMode>())
+	{
+		GM->DebugSetFloorsSinceRemains(DelveRemains::LastFloor);
+		DebugSay(TEXT("The next floor holds a fallen delver."));
+	}
 }
 
 void ADungeonCharacter::DelveEcho()

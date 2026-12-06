@@ -28,6 +28,21 @@ namespace FloorBot
 
 	ADungeonGenerator* Gen() { return GM ? GM->GetGenerator() : nullptr; }
 
+	int32 LedgeRefusals = 0;   // steps refused at the edge of a level (the bot only ever takes the stairs)
+
+	// The floor's height: up on a balcony, down in a pit, partway up the stairs (the room's own floor elsewhere).
+	double GroundZ(const FVector& At)
+	{
+		ADungeonGenerator* G = Gen();
+		if (!G || G->GetNodes().Num() == 0 || !GM || GM->IsInTown())
+		{
+			return At.Z - 92.0;   // town: leave it be (the hero's half height)
+		}
+		const int32 R = G->RoomIndexAt(At);
+		const ADungeonRoom* Room = G->GetNodes().IsValidIndex(R) ? G->GetNodes()[R].Room.Get() : nullptr;
+		return Room ? Room->FloorZAt(At) : G->GetActorLocation().Z;
+	}
+
 	// The walls of the dungeon, as collision would have them: a move must stay in the rooms, and may only
 	// pass from one room to the next through the doorway of an open gate.
 	bool CanMove(AActor* Mover, const FVector& From, const FVector& To)
@@ -46,6 +61,24 @@ namespace FloorBot
 		}
 		if (A == INDEX_NONE || A == B)
 		{
+			// Within a room: never over the edge of a balcony or a pit, up or down. Only the stairs.
+			const ADungeonRoom* Room = A == INDEX_NONE ? nullptr : Nodes[A].Room.Get();
+			if (Room && !Room->GetLevels().IsEmpty())
+			{
+				const FVector2D Base(Room->GetActorLocation().X, Room->GetActorLocation().Y);
+				if (Room->GetLevels().Crosses(FVector2D(From.X, From.Y) - Base, FVector2D(To.X, To.Y) - Base))
+				{
+					++LedgeRefusals;
+					return false;
+				}
+				// Nor onto the edge itself (the pathfinding counts it a thin wall), nor into a balcony's parapet.
+				const FVector2D ToRoom = FVector2D(To.X, To.Y) - Base;
+				for (const DelveLevels::FCliff& C : Room->GetLevels().Cliffs())
+					if (FFloorPlan::PointInPolygon(ToRoom, DelveLevels::CliffStrip(C))) { ++LedgeRefusals; return false; }
+				for (const DelveLevels::FFeature& F : Room->GetLevels().Features)
+					for (const DelveLevels::FCliff& Run : DelveLevels::Parapets(F))
+						if (FFloorPlan::PointInPolygon(FVector2D(To.X, To.Y) - Base, DelveLevels::ParapetStrip(Run))) return false;
+			}
 			return true;
 		}
 		const int32 Child = Nodes[B].Parent == A ? B : (Nodes[A].Parent == B ? A : INDEX_NONE);
@@ -66,6 +99,11 @@ namespace FloorBot
 	{
 		int32 Floors = 0, Rooms = 0, Kills = 0, Gates = 0, Chests = 0, Mimics = 0, Shrines = 0, Bosses = 0;
 		int32 Descents = 0, PortalsHome = 0, Deaths = 0, SoftLocks = 0;
+		int32 ByStairway[DelveStairs::NumRoutes] = {};   // descents down each of the two stairways
+		// Multi-level rooms: rooms with a balcony or pit, levels in them, and time spent up on balconies or down
+		// in pits (frames), monsters that appeared up or down there, drops that landed there.
+		int32 LevelRooms = 0, Balconies = 0, Pits = 0, FramesUp = 0, FramesDown = 0, MonstersUp = 0, MonstersDown = 0, DropsOnLevels = 0;
+		std::set<std::pair<int32, int32>> LevelsStoodOn;   // (floor, room) where the hero stood on a level
 		double GameSeconds = 0.0;
 		std::set<int32> Themes;
 		std::set<int32> Depths;
@@ -81,6 +119,7 @@ namespace FloorBot
 		std::set<const ADungeonInteractable*> Tried;   // chests, shrines and hoards already used once
 		int32 GatesOpened = 0;
 		int32 HaulAtExit = 0;   // the haul's gold as the hero stepped onto the stairs or into the portal
+		int32 Stairway = 0;     // which of the boss room's two stairways to take
 		// Movement.
 		FVector PathGoal = FVector(1e9, 0, 0);
 		TArray<FVector> Path;
@@ -119,6 +158,19 @@ namespace FloorBot
 			MockTickWorld(Dt);
 			PC->MockPressed.clear();
 			Totals.GameSeconds += Dt;
+			// Up on a balcony or down in a pit?
+			if (GM && !GM->IsInTown() && Gen())
+			{
+				const int32 R = Gen()->RoomIndexAt(Hero->GetActorLocation());
+				const ADungeonRoom* Room = Gen()->GetNodes().IsValidIndex(R) ? Gen()->GetNodes()[R].Room.Get() : nullptr;
+				if (Room && !Room->GetLevels().IsEmpty())
+				{
+					const double Height = Hero->GetActorLocation().Z - Hero->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - Room->GetActorLocation().Z;
+					Totals.FramesUp += Height > 100.0 ? 1 : 0;
+					Totals.FramesDown += Height < -100.0 ? 1 : 0;
+					if (FMath::Abs(Height) > 100.0) Totals.LevelsStoodOn.insert({ GM->GetFloor(), R });
+				}
+			}
 		}
 
 		static void Face(const FVector& Target)
@@ -260,6 +312,15 @@ namespace FloorBot
 				const ADungeonRoom* Room = E->GetRoom();
 				const int32 In = Gen()->RoomIndexAt(E->GetActorLocation());
 				CHECK(Room && In == Room->GetNodeIndex(), "floor %d: %s appears in room %d, not its own room %d", GM->GetFloor(), *E->GetDisplayName(), In, Room ? Room->GetNodeIndex() : -1);
+				if (Room)
+				{
+					// Standing on the floor where it appears: up on a balcony, down in a pit, or on the room's floor.
+					const double Feet = E->GetActorLocation().Z - E->GetHalfHeight();
+					CHECK(FMath::Abs(Feet - Room->FloorZAt(E->GetActorLocation())) < 10.0, "floor %d: %s appears %.0f cm off the floor in room %d", GM->GetFloor(), *E->GetDisplayName(), Feet - Room->FloorZAt(E->GetActorLocation()), In);
+					const double Up = Room->FloorZAt(E->GetActorLocation()) - Room->GetActorLocation().Z;
+					Totals.MonstersUp += Up > 100.0 ? 1 : 0;
+					Totals.MonstersDown += Up < -100.0 ? 1 : 0;
+				}
 			}
 			for (TActorIterator<ADungeonPickup> It(nullptr); It; ++It)
 			{
@@ -267,6 +328,13 @@ namespace FloorBot
 				if (!SeenPickups.insert(Pickup).second) continue;
 				const int32 In = Gen()->RoomIndexAt(Pickup->GetActorLocation());
 				CHECK(In != INDEX_NONE, "floor %d: %s dropped outside every room", GM->GetFloor(), *Pickup->GetDisplayName());
+				if (const ADungeonRoom* Room = In != INDEX_NONE ? Nodes[In].Room.Get() : nullptr)
+				{
+					// Lying on the floor where it landed (not buried in a balcony or floating over a pit).
+					CHECK(FMath::Abs(Pickup->GetActorLocation().Z - Room->FloorZAt(Pickup->GetActorLocation())) < 1.0, "floor %d: %s lies %.0f cm off the floor in room %d", GM->GetFloor(), *Pickup->GetDisplayName(),
+						Pickup->GetActorLocation().Z - Room->FloorZAt(Pickup->GetActorLocation()), In);
+					Totals.DropsOnLevels += FMath::Abs(Room->FloorZAt(Pickup->GetActorLocation()) - Room->GetActorLocation().Z) > 100.0 ? 1 : 0;
+				}
 				if (In != INDEX_NONE && Pickup->GetPickupType() == EPickupType::Key)
 				{
 					TArray<FVector> Way;
@@ -399,6 +467,7 @@ namespace FloorBot
 			{
 				for (TActorIterator<ADungeonInteractable> It(nullptr); It; ++It)
 				{
+					if (bDescend && It->GetKind() == EInteractKind::Stairs && It->GetStairsRouteIndex() != Stairway) continue;
 					if (It->GetKind() == (bDescend ? EInteractKind::Stairs : EInteractKind::Portal) && Offer(It->GetActorLocation(), Gen()->RoomIndexAt(It->GetActorLocation()), It->GetRadius() * 0.5f))
 					{
 						Errand.Thing = *It;
@@ -647,6 +716,7 @@ namespace FloorBot
 						if (UseThing->GetKind() == EInteractKind::Stairs || UseThing->GetKind() == EInteractKind::Portal)
 						{
 							CheckFloorDone(Locks, KillsBefore);
+							CheckStairways();
 							bUsedExit = true;
 							HaulAtExit = Hero->GetHaulGold();
 						}
@@ -665,6 +735,31 @@ namespace FloorBot
 		}
 
 		// Before taking the way out: the whole floor was done, as a player clearing it would find it.
+		// The slain boss left two stairways: one per route, each built for (and named after) where it leads.
+		void CheckStairways()
+		{
+			const int32 F = GM->GetFloor();
+			int32 Count[DelveStairs::NumRoutes] = {};
+			int32 Others = 0;
+			for (TActorIterator<ADungeonInteractable> It(nullptr); It; ++It)
+			{
+				if (It->GetKind() != EInteractKind::Stairs) continue;
+				const int32 R = It->GetStairsRouteIndex();
+				if (R < 0 || R >= DelveStairs::NumRoutes) { ++Others; continue; }
+				++Count[R];
+				const DelveStairs::FRoute& Route = GM->GetStairsRoute(R);
+				CHECK(It->GetStairsRoute().Theme == Route.Theme && It->GetStairsRoute().BossId == Route.BossId, "floor %d: stairway %d leads where the game mode says", F, R);
+				CHECK(It->GetDisplayName() == DelveStairs::StairsName(Route.Theme) && It->GetSubLabel().Num() == 2, "floor %d: stairway %d is named for its floor and carries an omen", F, R);
+				CHECK(It->GetPrompt(Hero).Contains(EnemyCatalog::Themes()[Route.Theme].Name), "floor %d: stairway %d's prompt names its floor", F, R);
+				CHECK(Gen()->RoomIndexAt(It->GetActorLocation()) != INDEX_NONE, "floor %d: stairway %d stands in a room", F, R);
+			}
+			CHECK(Count[0] == 1 && Count[1] == 1 && Others == 0, "floor %d: one of each stairway (%d, %d, plus %d plain)", F, Count[0], Count[1], Others);
+			const DelveStairs::FRoute& A = GM->GetStairsRoute(0);
+			const DelveStairs::FRoute& B = GM->GetStairsRoute(1);
+			CHECK(A.BossId != B.BossId && A.BossId != GM->GetBossId() && B.BossId != GM->GetBossId(), "floor %d: the stairways lead to two different, new bosses", F);
+			CHECK(A.Theme != B.Theme && A.Theme != GM->GetThemeIndex() && B.Theme != GM->GetThemeIndex(), "floor %d: two different themes, neither this floor's (%d, %d, here %d)", F, A.Theme, B.Theme, GM->GetThemeIndex());
+		}
+
 		void CheckFloorDone(int32 Locks, int32 KillsBefore)
 		{
 			const TArray<FDungeonNode>& Nodes = Gen()->GetNodes();
@@ -702,7 +797,9 @@ namespace FloorBot
 		MockEndWorld();
 		MockWorld().bLive = true;
 		MockWorld().CanMove = CanMove;
+		MockWorld().GroundZ = GroundZ;
 		Totals = FTotals();
+		LedgeRefusals = 0;
 		GM = new ADungeonGameMode();
 		UWorld::MockGameMode = GM;
 		MockAddToWorld(GM, false);
@@ -763,18 +860,48 @@ namespace FloorBot
 			CHECK(Gen()->GetNodes().Num() >= 21, "floor %d has %d rooms", Floor, Gen()->GetNodes().Num());
 			Totals.Themes.insert(GM->GetThemeIndex());
 			Totals.Depths.insert(Floor);
+			for (const FDungeonNode& Node : Gen()->GetNodes())
+			{
+				const ADungeonRoom* Room = Node.Room.Get();
+				if (!Room || Room->GetLevels().IsEmpty()) continue;
+				++Totals.LevelRooms;
+				Totals.Balconies += Room->GetLevels().Count(DelveLevels::EKind::Balcony);
+				Totals.Pits += Room->GetLevels().Count(DelveLevels::EKind::Pit);
+				// The floor's collision has a hole over every pit (you can walk down into it) and nowhere else.
+				const FVector2D Heart = Node.Heart;
+				auto Solid = [](const FVector2D& P) { for (const DelveLevels::FFloorBox& B : Gen()->FloorBoxes) if (B.Contains(P)) return true; return false; };
+				for (const DelveLevels::FRect& Pit : Room->GetLevels().Holes())
+					for (int32 a = -4; a <= 4; ++a)
+						for (int32 b = -4; b <= 4; ++b)
+						{
+							const FVector2D In = Heart + Pit.At(Pit.HU * a / 4.6f, Pit.HV * b / 4.6f), Out = Heart + Pit.At((Pit.HU + 15.f) * (a / 4.f), (Pit.HV + 15.f) * (b / 4.f));
+							CHECK(!Solid(In), "floor %d: the floor's collision covers a pit at (%.0f, %.0f)", Floor, In.X, In.Y);
+							if (FMath::Abs(a) == 4 || FMath::Abs(b) == 4) CHECK(Solid(Out), "floor %d: a hole in the floor's collision beside a pit at (%.0f, %.0f)", Floor, Out.X, Out.Y);
+						}
+			}
 			// Kitted for the depth with the debug console's DelveGear.
 			Hero->DelveGear(Dungeon::FloorItemLevel(Floor) + (Plan.bHonest ? 1 : 6));
 			Hero->bDebugGod = !Plan.bHonest;
 			Hero->Draughts = FMath::Max(Hero->Draughts, 3);
 			const bool bDescend = f + 1 < Floors;
+			// Down alternate stairways, the plan's next theme put on whichever one is taken (as if the dungeon had
+			// rolled it), so every theme still gets played.
+			const int32 Stairway = Totals.Descents % DelveStairs::NumRoutes;
+			DelveStairs::FRoute Taken;
 			if (bDescend)
 			{
-				GM->UpcomingTheme = Plan.Themes[f + 1];
+				DelveStairs::FRoute& Route = GM->StairsRoutes[Stairway];
+				if (GM->StairsRoutes[1 - Stairway].Theme == Plan.Themes[f + 1])
+				{
+					Swap(GM->StairsRoutes[0].Theme, GM->StairsRoutes[1].Theme);
+				}
+				Route.Theme = Plan.Themes[f + 1];
+				Taken = Route;
 			}
 			const int32 KillsBefore = GM->Run().Kills;
 			const int32 RoomsBefore = GM->Run().RoomsCleared;
 			FBot Bot;
+			Bot.Stairway = Stairway;
 			const bool bDone = Bot.PlayFloor(bDescend, Plan.bHonest, 3600.0);
 			Totals.Kills += GM->Run().Kills - KillsBefore;
 			Totals.Rooms += GM->Run().RoomsCleared - RoomsBefore;
@@ -804,7 +931,10 @@ namespace FloorBot
 			if (bDescend)
 			{
 				++Totals.Descents;
+				++Totals.ByStairway[Stairway];
 				CHECK(!GM->IsInTown() && GM->GetFloor() == Floor + 1, "the stairs lead to floor %d (now %d)", Floor + 1, GM->GetFloor());
+				CHECK(GM->GetThemeIndex() == Taken.Theme && GM->GetBossId() == Taken.BossId, "stairway %d leads to its floor and boss (theme %d boss %d, expected %d and %d)",
+					Stairway, GM->GetThemeIndex(), GM->GetBossId(), Taken.Theme, Taken.BossId);
 				CHECK(Hero->GetKeys().Num() == 0, "keys don't follow you down");
 				CHECK(Gen()->RoomIndexAt(Hero->GetActorLocation()) == 0, "you arrive in the entrance room");
 			}

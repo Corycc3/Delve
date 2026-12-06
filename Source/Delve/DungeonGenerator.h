@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DelveLevels.h"
 #include "GameFramework/Actor.h"
 #include "DungeonTypes.h"
 #include "DelveFloorPlan.h"
@@ -33,6 +34,8 @@ struct FDungeonNode
 	TArray<int32> Keys;             // keys that drop in this room once it is cleared
 
 	ERoomType Type = ERoomType::Normal;
+	/** A fallen delver's remains lie here (very rare; see DelveRemains). */
+	bool bRemains = false;
 
 	ESecretKind Secret = ESecretKind::None;
 	/** Cracked walls and hidden entrances: the gap in an outside wall, and what's behind it. */
@@ -64,6 +67,9 @@ public:
 	/** Ask for a wandering trader's camp on the next floor generated (it may not fit; check HasTrader). */
 	void SetWantTrader(bool bWant) { bWantTrader = bWant; }
 	bool HasTrader() const;
+	/** Ask for a fallen delver's remains on the next floor generated (in an ordinary combat room; check HasRemains). */
+	void SetWantRemains(bool bWant) { bWantRemains = bWant; }
+	bool HasRemains() const;
 	FVector GetStartLocation() const;
 	void ClearDungeon();
 	void TrackActor(AActor* Actor);
@@ -83,6 +89,7 @@ public:
 	int32 GetCurrentRoomIndex() const { return CurrentRoomIndex; }
 private:
 	bool bWantTrader = false;
+	bool bWantRemains = false;
 public:
 
 	// ---- Debug views (console: DelveShowNav, DelveShowRooms, DelveSelfTest) ----------------------
@@ -100,6 +107,8 @@ private:
 	void ChooseSpecialRooms(FRandomStream& Rng);
 	/** Hides exactly four secrets on the floor (when there are enough suitable rooms). */
 	void ChooseSecrets(FRandomStream& Rng);
+	/** Picks the room for a fallen delver's remains, if they were asked for. */
+	void ChooseRemains(FRandomStream& Rng);
 	void SpawnLayout();
 	void DrawDebugViews() const;
 
@@ -118,6 +127,11 @@ private:
 	/** One floor and one ceiling under and over the whole level (rooms only draw theirs). */
 	UPROPERTY()
 	TObjectPtr<class UBoxComponent> FloorCollision;
+	/** With pits on the floor, the floor is several boxes around their holes (FloorCollision is the first). */
+	UPROPERTY()
+	TArray<TObjectPtr<class UBoxComponent>> FloorPieces;
+	/** The boxes (plan space) the floor's collision is made of: for the tests. */
+	TArray<DelveLevels::FFloorBox> FloorBoxes;
 	UPROPERTY()
 	TObjectPtr<class UBoxComponent> CeilingCollision;
 };

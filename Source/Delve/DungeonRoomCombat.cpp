@@ -11,6 +11,7 @@
 #include "DungeonBreakable.h"
 #include "DelveAudio.h"
 #include "EnemyCatalog.h"
+#include "DelveNatives.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "ProceduralMeshComponent.h"
@@ -19,6 +20,7 @@
 #include "Engine/CollisionProfile.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
+#include "EngineUtils.h"
 
 // ---------------------------------------------------------------------------------------------
 // Combat
@@ -127,6 +129,11 @@ void ADungeonRoom::OnPlayerEntered(ADungeonCharacter* Player)
 
 const FEnemyDef& ADungeonRoom::PickThemeEnemy() const
 {
+	return EnemyCatalog::Regular(PickThemeEnemyId());
+}
+
+int32 ADungeonRoom::PickThemeEnemyId() const
+{
 	const FDungeonTheme& Theme = EnemyCatalog::Themes()[FMath::Clamp(ThemeIndex, 0, EnemyCatalog::Themes().Num() - 1)];
 	const bool bHeavyAllowed = Floor > 1 || Depth >= 4;
 
@@ -149,10 +156,10 @@ const FEnemyDef& ADungeonRoom::PickThemeEnemy() const
 		Roll -= Theme.Weights[i];
 		if (Roll <= 0.f)
 		{
-			return Def;
+			return Theme.Enemies[i];
 		}
 	}
-	return EnemyCatalog::Regular(Theme.Enemies[0]);
+	return Theme.Enemies[0];
 }
 
 void ADungeonRoom::SpawnWave(ADungeonCharacter* Player, int32 Count, bool bAmbushWave)
@@ -165,9 +172,17 @@ void ADungeonRoom::SpawnWave(ADungeonCharacter* Player, int32 Count, bool bAmbus
 	const FVector PlayerFacing = Player ? Player->GetActorForwardVector() : FVector::ForwardVector;
 	LastFormation = bAmbushWave ? ERoomFormation::Hiding : ChooseFormation(PlayerAt);
 	LastPicks.Reset();
+	// Arc Sentries come in pairs (DelveNatives::PairSentries): pick the whole wave first.
+	TArray<int32> Picks;
 	for (int32 i = 0; i < Count; ++i)
 	{
-		const FEnemyDef& Def = PickThemeEnemy();
+		Picks.Add(PickThemeEnemyId());
+	}
+	const FDungeonTheme& WaveTheme = EnemyCatalog::Themes()[FMath::Clamp(ThemeIndex, 0, EnemyCatalog::Themes().Num() - 1)];
+	DelveNatives::PairSentries(Picks, EnemyCatalog::ArcSentry, WaveTheme.Enemies.Num() > 1 ? WaveTheme.Enemies[1] : EnemyCatalog::Skeleton);
+	for (int32 i = 0; i < Count; ++i)
+	{
+		const FEnemyDef& Def = EnemyCatalog::Regular(Picks[i]);
 		const FVector Spot = PickSpawnSpot(Def, PlayerAt, PlayerFacing, LastFormation, bAmbushWave);
 		if (i < SpawnsPerFrame)
 		{
@@ -211,6 +226,13 @@ void ADungeonRoom::FindSpawnSpots()
 			}
 		}
 	}
+	// Up on the balconies and down in the pits too (they're narrower than the grid can find).
+	for (const FVector2D& P : Levels.SamplePoints(150.f))
+	{
+		bool bNew = Nav.CanStand(P, 100.f);   // (where the biggest monster fits, as every start)
+		for (const FVector2D& S : SpawnSpots) bNew &= FVector2D::DistSquared(S, P) > 100.0 * 100.0;
+		if (bNew) SpawnSpots.Add(P);
+	}
 }
 
 ERoomFormation ADungeonRoom::ChooseFormation(const FVector& PlayerLocation) const
@@ -224,7 +246,7 @@ ERoomFormation ADungeonRoom::ChooseFormation(const FVector& PlayerLocation) cons
 	const FVector2D From = ToNav(PlayerLocation);
 	for (const FVector2D& P : SpawnSpots)
 	{
-		Hidden += Nav.IsClear(From, P, 5.f) ? 0 : 1;
+		Hidden += IsShotClear(PlayerLocation, GetActorLocation() + FVector(P.X, P.Y, 0.f), 5.f) ? 0 : 1;
 	}
 	const float Roll = FMath::FRand();
 	if (Hidden >= 6 && Roll < 0.35f)
@@ -263,7 +285,7 @@ FVector ADungeonRoom::PickSpawnSpot(const FEnemyDef& Def, const FVector& PlayerL
 		{
 			Score -= 5.f;                                   // never right on top of you (unless there's nowhere else)
 		}
-		const bool bSeen = Nav.IsClear(From, P, 5.f);
+		const bool bSeen = IsShotClear(PlayerLocation, GetActorLocation() + FVector(P.X, P.Y, 0.f), 5.f);
 		switch (Formation)
 		{
 		case ERoomFormation::FarSide:
@@ -285,6 +307,7 @@ FVector ADungeonRoom::PickSpawnSpot(const FEnemyDef& Def, const FVector& PlayerL
 		if (bRanged)
 		{
 			Score += D / 1500.f + (bSeen ? 1.f : -0.5f);    // archers want range and a clear shot
+			Score += Levels.HeightAt(P) > 50.f ? 1.5f : 0.f;  // and to be up on a balcony
 		}
 		if (bAmbushWave)
 		{
@@ -660,25 +683,17 @@ void ADungeonRoom::SpawnBossRewards(const FEnemyDef& BossDef)
 	}
 	MaybeDropBenchPiece(DelveEnchanter::ESource::Boss, Center);   // (hovering over the hoard)
 
-	// --- The way on, and the way home ---
-	// Stairs one side of the hoard and the portal the other, along whichever line has the most room.
-	FVector2D Way(1.0, 0.0);
-	float BestRoom = -1.f;
-	for (int32 a = 0; a < 16; ++a)
+	// --- The ways on, and the way home ---
+	FVector StairsAt[DelveStairs::NumRoutes];
+	FVector PortalAt;
+	FRotator FacingHoard;
+	BossExitSpots(StairsAt, PortalAt, FacingHoard);
+	OpenFloorHoles();
+	const ADungeonGameMode* StairsGM = GetWorld()->GetAuthGameMode<ADungeonGameMode>();
+	for (int32 r = 0; r < DelveStairs::NumRoutes; ++r)
 	{
-		const FVector2D D(FMath::Cos(a * PI / 8.f), FMath::Sin(a * PI / 8.f));
-		float Room = 0.f;
-		for (float R = 200.f; R <= 1200.f; R += 100.f)
-		{
-			if (!Nav.CanStand(D * R, 200.f) || !Nav.CanStand(-D * R, 200.f)) break;
-			Room = R;
-		}
-		if (Room > BestRoom) { BestRoom = Room; Way = D; }
+		SpawnStairs(r, StairsGM ? StairsGM->GetStairsRoute(r) : DelveStairs::FRoute(), StairsAt[r], FacingHoard);
 	}
-	const float Reach = FMath::Clamp(BestRoom, 350.f, 700.f);
-	const FVector StairsAt = ClampToInterior(Center + FVector(Way.X, Way.Y, 0.f) * Reach, 220.f);
-	const FVector PortalAt = ClampToInterior(Center - FVector(Way.X, Way.Y, 0.f) * Reach, 220.f);
-	SpawnInteractable(EInteractKind::Stairs, TEXT("Stairs Down"), StairsAt, 320.f);
 	if (ADungeonInteractable* Portal = SpawnInteractable(EInteractKind::Portal, TEXT("Portal to Lanternrest"), PortalAt, 300.f))
 	{
 		Portal->SetActorRotation(FRotator(0.f, 0.f, 0.f));
@@ -687,7 +702,7 @@ void ADungeonRoom::SpawnBossRewards(const FEnemyDef& BossDef)
 	if (Player)
 	{
 		Player->AddMessage(FString::Printf(TEXT("%s is slain!"), *BossDef.Name), FLinearColor(1.f, 0.8f, 0.3f));
-		Player->AddMessage(TEXT("Claim the hoard, then descend - or step through the portal to go home."), FLinearColor(0.8f, 0.6f, 1.f));
+		Player->AddMessage(TEXT("Claim the hoard, then choose a stairway down - or step through the portal to go home."), FLinearColor(0.8f, 0.6f, 1.f));
 	}
 }
 
@@ -696,7 +711,19 @@ ADungeonPickup* ADungeonRoom::SpawnPickup(EPickupType Type, const FVector& Locat
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
-	const FVector Ground = ClampToInterior(FVector(Location.X, Location.Y, GetActorLocation().Z), 80.f);
+	FVector Ground = ClampToInterior(FVector(Location.X, Location.Y, GetActorLocation().Z), 80.f);
+	if (!Levels.IsEmpty())
+	{
+		// Never right on a drop's edge or in a parapet, where no one can walk to it: off to where you can stand
+		// (falling to the floor below, if that's nearer).
+		const FVector2D Local = ToNav(Ground);
+		if (!Nav.CanStand(Local, 50.f))
+		{
+			const FVector2D Safe = Nav.NearestStandable(Local, 50.f);
+			Ground = FromNav(Safe, static_cast<float>(Ground.Z - GetActorLocation().Z));
+		}
+	}
+	Ground.Z = FloorZAt(Ground);   // up on a balcony, down in a pit
 	ADungeonPickup* Pickup = GetWorld()->SpawnActor<ADungeonPickup>(ADungeonPickup::StaticClass(), Ground, FRotator::ZeroRotator, Params);
 	if (Pickup)
 	{
@@ -863,6 +890,165 @@ ADungeonInteractable* ADungeonRoom::SpawnInteractable(EInteractKind Kind, const 
 		}
 	}
 	return Thing;
+}
+
+void ADungeonRoom::BossExitSpots(FVector (&OutStairs)[DelveStairs::NumRoutes], FVector& OutPortal, FRotator& OutFacing) const
+{
+	if (bBossExitsPlanned)
+	{
+		for (int32 r = 0; r < DelveStairs::NumRoutes; ++r)
+		{
+			OutStairs[r] = BossStairsAt[r];
+		}
+		OutPortal = BossPortalAt;
+		OutFacing = BossExitFacing;
+		return;
+	}
+	// Two stairways side by side one side of the hoard (the room's middle), facing it, and the portal the
+	// other side, along whichever line has the most room for all three. A stairwell keeps well off the walls
+	// and clear of every doorway (a door swings in, and you come in through it).
+	const FVector Center = GetActorLocation();
+	auto ClearOfDoors = [this](const FVector2D& P)
+	{
+		for (const FRoomWallGap& Gap : Gaps)
+		{
+			if (FDelveNav::PointSegmentDistance(P, Gap.A, Gap.B) < 480.f) return false;
+		}
+		return true;
+	};
+	// A stairwell (its parapet and a little more) fits where every corner is well inside the walls.
+	auto StairsFit = [this](const FVector2D& At, const FVector2D& Dir)
+	{
+		DelveStairs::FHole Hole;
+		Hole.Centre = At;
+		Hole.Yaw = FMath::RadiansToDegrees(FMath::Atan2(-Dir.Y, -Dir.X));
+		if (!Nav.CanStand(At, 200.f)) return false;
+		for (const FVector2D& C : Hole.Corners(45.f))
+		{
+			if (!Nav.CanStand(C, 60.f)) return false;
+		}
+		return true;
+	};
+	const float HalfGap = DelveStairs::Spacing * 0.5f;
+	TArray<TPair<float, FVector2D>> Lines;   // (room, direction), the roomiest first
+	for (int32 a = 0; a < 16; ++a)
+	{
+		const FVector2D D(FMath::Cos(a * PI / 8.f), FMath::Sin(a * PI / 8.f));
+		const FVector2D Side(-D.Y, D.X);
+		float Room = 0.f;
+		for (float R = 200.f; R <= 1200.f; R += 100.f)
+		{
+			const FVector2D A = D * R + Side * HalfGap, B = D * R - Side * HalfGap;
+			if (!StairsFit(A, D) || !StairsFit(B, D) || !Nav.CanStand(-D * R, 200.f) || !ClearOfDoors(A) || !ClearOfDoors(B)) break;
+			Room = R;
+		}
+		Lines.Add(TPair<float, FVector2D>(Room, D));
+	}
+	Lines.StableSort([](const TPair<float, FVector2D>& L, const TPair<float, FVector2D>& R) { return L.Key > R.Key; });
+	// The first line whose stairwells still leave a big monster a way from the middle to every doorway.
+	FVector2D Way = Lines[0].Value;
+	float Reach = FMath::Clamp(Lines[0].Key, 350.f, 700.f);
+	for (const TPair<float, FVector2D>& Line : Lines)
+	{
+		const float TryReach = FMath::Clamp(Line.Key, 350.f, 700.f);
+		const FVector2D Side(-Line.Value.Y, Line.Value.X);
+		const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(-Line.Value.Y, -Line.Value.X));
+		FDelveNav With = Nav;
+		for (int32 r = 0; r < DelveStairs::NumRoutes; ++r)
+		{
+			const FVector At = ClampToInterior(Center + FVector(Line.Value.X, Line.Value.Y, 0.f) * TryReach + FVector(Side.X, Side.Y, 0.f) * (r == 0 ? -HalfGap : HalfGap), 220.f);
+			DelveStairs::FHole Hole;
+			Hole.Centre = FVector2D(At.X - Center.X, At.Y - Center.Y);
+			Hole.Yaw = Yaw;
+			With.AddObstacle(Hole.Corners(45.f));
+		}
+		bool bOpen = true;
+		TArray<FVector2D> Path;
+		for (const FRoomWallGap& Gap : Gaps)
+		{
+			if (Gap.bSecret) continue;
+			const FVector2D U = (Gap.B - Gap.A).GetSafeNormal();
+			bOpen = bOpen && With.FindPath(FVector2D(0.0, 0.0), (Gap.A + Gap.B) * 0.5 + FVector2D(-U.Y, U.X) * 150.0, 110.f, Path);
+		}
+		if (bOpen)
+		{
+			Way = Line.Value;
+			Reach = TryReach;
+			break;
+		}
+	}
+	const FVector Ahead(Way.X, Way.Y, 0.f);
+	const FVector Side(-Way.Y, Way.X, 0.f);
+	for (int32 r = 0; r < DelveStairs::NumRoutes; ++r)
+	{
+		OutStairs[r] = ClampToInterior(Center + Ahead * Reach + Side * (r == 0 ? -HalfGap : HalfGap), 220.f);
+	}
+	OutPortal = ClampToInterior(Center - Ahead * Reach, 220.f);
+	OutFacing = FRotator(0.f, FMath::RadiansToDegrees(FMath::Atan2(-Way.Y, -Way.X)), 0.f);   // the open end towards the hoard
+}
+
+void ADungeonRoom::PlanBossExits()
+{
+	bBossExitsPlanned = false;
+	FloorHoles.Reset();
+	BossExitSpots(BossStairsAt, BossPortalAt, BossExitFacing);   // (from the walls alone: nothing else is built yet)
+	bBossExitsPlanned = true;
+	const FVector Origin = GetActorLocation();
+	for (int32 r = 0; r < DelveStairs::NumRoutes; ++r)
+	{
+		DelveStairs::FHole& Hole = FloorHoles.AddDefaulted_GetRef();
+		Hole.Centre = FVector2D(BossStairsAt[r].X - Origin.X, BossStairsAt[r].Y - Origin.Y);
+		Hole.Yaw = BossExitFacing.Yaw;
+		// Monsters, pillars and props keep off the stairwell (its parapet included) from the start.
+		Nav.AddObstacle(Hole.Corners(45.f));
+	}
+}
+
+void ADungeonRoom::OpenFloorHoles()
+{
+	for (UStaticMeshComponent* Lid : HoleLids)
+	{
+		if (Lid)
+		{
+			Lid->SetVisibility(false);
+			Lid->SetHiddenInGame(true);
+		}
+	}
+	// Anything that fell on a lid (a minion's drop, a key) moves to the floor just past the stairwell's lip.
+	const FVector Origin = GetActorLocation();
+	for (TActorIterator<ADungeonPickup> It(GetWorld()); It; ++It)
+	{
+		for (const DelveStairs::FHole& Hole : FloorHoles)
+		{
+			const FVector At = It->GetActorLocation();
+			const FVector2D Local = FVector2D(At.X - Origin.X, At.Y - Origin.Y);
+			if (Hole.Contains(Local, 60.f))
+			{
+				const FVector2D L = Hole.ToLocal(Local);
+				const FVector2D Lip = Hole.ToRoom(FVector2D(DelveStairs::HoleHalf.X + 90.0, FMath::Clamp(L.Y, -DelveStairs::HoleHalf.Y, DelveStairs::HoleHalf.Y)));
+				It->SetActorLocation(FVector(Origin.X + Lip.X, Origin.Y + Lip.Y, At.Z));
+			}
+		}
+	}
+}
+
+ADungeonInteractable* ADungeonRoom::SpawnStairs(int32 RouteIndex, const DelveStairs::FRoute& Route, const FVector& Location, const FRotator& Rotation)
+{
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ADungeonInteractable* Stairs = GetWorld()->SpawnActor<ADungeonInteractable>(ADungeonInteractable::StaticClass(),
+		FVector(Location.X, Location.Y, GetActorLocation().Z), Rotation, Params);
+	if (Stairs)
+	{
+		Stairs->Configure(this, 0, false, false, FLinearColor::White);
+		Stairs->SetStairsRoute(RouteIndex, Route);   // (before Init, which builds it in the next floor's stone)
+		Stairs->Init(EInteractKind::Stairs, Route.IsSet() ? DelveStairs::StairsName(Route.Theme) : FString(TEXT("Stairs Down")), 320.f, true);
+		if (Generator.IsValid())
+		{
+			Generator->TrackActor(Stairs);
+		}
+	}
+	return Stairs;
 }
 
 int32 ADungeonRoom::MaybeDropBenchPiece(DelveEnchanter::ESource Source, const FVector& Location)

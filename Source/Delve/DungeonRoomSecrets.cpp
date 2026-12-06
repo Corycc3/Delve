@@ -10,6 +10,7 @@
 #include "DungeonPickup.h"
 #include "DungeonBreakable.h"
 #include "DelveAudio.h"
+#include "DelveRemains.h"
 #include "EnemyCatalog.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -255,6 +256,59 @@ void ADungeonRoom::SpawnFurniture()
 		break;
 	}
 
+	// --- A fallen delver (very rare), slumped against a wall where nothing stands yet ---
+	if (Generator.IsValid() && Generator->GetNodes().IsValidIndex(NodeIndex) && Generator->GetNodes()[NodeIndex].bRemains)
+	{
+		auto Clear = [&](const FVector& At, const FVector& Facing)
+		{
+			// Nothing of the room's (its layout, its detail) in their footprint but flat things on the floor.
+			for (const UInstancedStaticMeshComponent* Slab : Slabs)
+			{
+				for (int32 i = 0; Slab && i < Slab->GetInstanceCount(); ++i)
+				{
+					FTransform X;
+					Slab->GetInstanceTransform(i, X, false);
+					const FVector D = X.GetLocation() - At;
+					const double Out = D.X * Facing.X + D.Y * Facing.Y, Along = D.Y * Facing.X - D.X * Facing.Y;
+					if (Out > -DelveRemains::HalfDepth + DelveProps::PlinthDepth && Out < DelveRemains::FrontReach + 5.0
+						&& FMath::Abs(Along) < DelveRemains::HalfWidth + 10.0 && D.Z > 3.0 && D.Z < 160.0)
+					{
+						return false;
+					}
+				}
+			}
+			return true;
+		};
+		FVector Inward;
+		for (int32 Try = 0; Try < 16; ++Try)
+		{
+			if (!FindWallSpot(DelveRemains::HalfDepth, DelveRemains::HalfWidth + (Try < 8 ? 40.f : 10.f), Spot, &Inward) || !Clear(Spot, Inward))
+			{
+				continue;
+			}
+			// Never beside a doorway (the looser tries could land one there).
+			bool bByDoor = false;
+			for (const FRoomWallGap& Gap : Gaps)
+			{
+				bByDoor |= DelveRoomGeo::PointSegDist(FVector2D(Spot.X, Spot.Y), Gap.A, Gap.B) < 250.f;
+			}
+			if (bByDoor)
+			{
+				continue;
+			}
+			SpawnInteractable(EInteractKind::FallenDelver, TEXT("Fallen Delver"), GetActorLocation() + Spot, 220.f, 0, false, false, FLinearColor::White, Inward.Rotation());
+			// Their whole length along the wall is taken, so the room's pieces and heaps keep off them.
+			const FVector Along(-Inward.Y, Inward.X, 0.f);
+			UsedSpots.Add(Spot);
+			UsedSpots.Add(Spot + Along * (DelveRemains::HalfWidth - 20.f));
+			UsedSpots.Add(Spot - Along * (DelveRemains::HalfWidth - 20.f));
+			bRemainsPlaced = true;
+			RemainsSpot = Spot;
+			RemainsFacing = Inward;
+			break;
+		}
+	}
+
 	// --- Chests ---
 	if (RoomType == ERoomType::Hidden)
 	{
@@ -353,6 +407,47 @@ void ADungeonRoom::OpenChest(ADungeonInteractable* Chest, int32 Tier)
 		// Ornate chests sometimes hold one of the enchanter's tools (more often in a hidden chamber).
 		MaybeDropBenchPiece(RoomType == ERoomType::Hidden ? DelveEnchanter::ESource::HiddenChest : DelveEnchanter::ESource::OrnateChest,
 			Front + Chest->GetActorForwardVector() * 120.f);
+	}
+}
+
+void ADungeonRoom::SearchRemains(ADungeonInteractable* Remains)
+{
+	if (!Remains)
+	{
+		return;
+	}
+	ADungeonCharacter* Player = Cast<ADungeonCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+	ADungeonGameMode* GM = GetWorld()->GetAuthGameMode<ADungeonGameMode>();
+	TArray<FItemData> Worn;
+	for (int32 s = 0; s < Dungeon::NumGearSlots; ++s)
+	{
+		Worn.Add(Player ? Player->GetEquippedItem(static_cast<EGearSlot>(s)) : FItemData());
+	}
+	const TArray<FItemData> Kit = DelveRemains::RollKit(Worn, Floor, GM ? GM->GetDeepestFloor() : Floor);
+	if (GM)
+	{
+		GM->NoteRemainsFound();
+	}
+	Delve::Sfx(this, ESfx::CacheFound, Remains->GetActorLocation());
+
+	// Their kit in an arc in front of them, the purse and the draughts nearer.
+	const FVector Forward = Remains->GetActorForwardVector();
+	const FVector Front = Remains->GetActorLocation() + Forward * 170.f;
+	for (int32 i = 0; i < Kit.Num(); ++i)
+	{
+		const float Angle = (i - (Kit.Num() - 1) * 0.5f) * 30.f;
+		SpawnPickup(EPickupType::Gear, Front + Forward.RotateAngleAxis(Angle, FVector::UpVector) * 70.f, Kit[i]);
+	}
+	SpawnGold(Front - Forward * 60.f, DelveRemains::PurseGold(GetPower()));
+	for (int32 d = 0; d < DelveRemains::Draughts; ++d)
+	{
+		SpawnPickup(EPickupType::Draught, Front - Forward * 40.f + Forward.RotateAngleAxis(90.f, FVector::UpVector) * (d ? 70.f : -70.f));
+	}
+	if (Player)
+	{
+		const FString Name = DelveRemains::DelverName(FMath::RandRange(0, DelveRemains::NumNames - 1));
+		Player->AddMessage(FString::Printf(TEXT("Scratched inside the shield: \"%s\". A delver who never made it home."), *Name), FLinearColor(0.85f, 0.8f, 0.65f));
+		Player->AddMessage(TEXT("Their gear is yours now. Carry it home."), FLinearColor(1.f, 0.85f, 0.4f));
 	}
 }
 

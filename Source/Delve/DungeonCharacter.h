@@ -88,6 +88,14 @@ public:
 	/** Enemy attacks and projectiles call this. Returns true if any damage got through. */
 	bool ReceiveAttack(float Damage, AActor* Attacker, const FVector& Origin, EElement Element = EElement::None);
 	void NotifyKill();
+	/** Health drunk straight from you (a latched Vein Leech): no block, no armour, no dodge. Returns what was taken. */
+	float ApplyDrain(float Amount, AActor* By);
+	/** The Vein Leech clinging to you, if any (one at a time). */
+	ADungeonEnemy* GetLeech() const { return Leech.Get(); }
+	bool HasLeech() const { return Leech.IsValid(); }
+	void SetLeech(ADungeonEnemy* InLeech) { Leech = InLeech; }
+	/** Where the camera is and which way it looks (a Stonewatch holds still while it's on screen). */
+	void GetView(FVector& OutLocation, FVector& OutForward) const;
 
 	// ---- Loot ----------------------------------------------------------------------------
 	bool TryCollect(ADungeonPickup* Pickup);
@@ -271,6 +279,8 @@ public:
 	UFUNCTION(Exec) void DelveKill();
 	/** Drop an echo item at your feet, at your deepest floor's level. */
 	UFUNCTION(Exec) void DelveEcho();
+	/** The next floor surely holds a fallen delver's remains. */
+	UFUNCTION(Exec) void DelveFallen();
 	/** Show every room on the map. */
 	UFUNCTION(Exec) void DelveReveal();
 	/** FPS, frame time, actors, live effects, visible rooms and triangles on screen. */
@@ -594,6 +604,7 @@ private:
 	float BurnDps = 0.f;
 	float PoisonDps = 0.f;
 	float BleedDps = 0.f;
+	TWeakObjectPtr<ADungeonEnemy> Leech;
 	float HealPool = 0.f;
 	float DraughtReadyTime = 0.f;
 	EBlessing Blessing = EBlessing::None;

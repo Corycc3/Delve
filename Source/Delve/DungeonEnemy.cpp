@@ -83,7 +83,7 @@ void ADungeonEnemy::InitEnemy(const FEnemyDef& InDef, float InPower, ADungeonRoo
 
 	// Stand on the floor at the new size.
 	FVector Ground = GetActorLocation();
-	Ground.Z = (InRoom ? InRoom->GetActorLocation().Z : 0.f) + HalfHeight + 5.f;
+	Ground.Z = (InRoom ? InRoom->FloorZAt(Ground) : 0.f) + HalfHeight + 5.f;   // (up on a balcony, down in a pit)
 	SetActorLocation(Ground, false, nullptr, ETeleportType::TeleportPhysics);
 
 	BuildBody();
@@ -107,6 +107,8 @@ void ADungeonEnemy::InitEnemy(const FEnemyDef& InDef, float InPower, ADungeonRoo
 	{
 		WardClockStart = Now + FMath::FRandRange(2.5f, 4.5f);
 	}
+	bSolid = Def.Native != ENativeAbility::Gloam;   // a stalker starts in the dark until its first look round
+	NextLightCheck = Now;
 	UpdateNative(Now);
 
 	if (IsBoss())
@@ -221,6 +223,10 @@ void ADungeonEnemy::Freeze(float Seconds)
 	StaggerMeter = 0.f;
 	NextAttackTime = StateEnd + 0.3f;
 	GetCharacterMovement()->StopMovementImmediately();
+	if (bLatched)
+	{
+		LetGo(Cast<ADungeonCharacter>(UGameplayStatics::GetPlayerPawn(this, 0)), Now, false);
+	}
 }
 
 float ADungeonEnemy::AttackDamage(float Mult) const
@@ -263,6 +269,50 @@ void ADungeonEnemy::Tick(float DeltaSeconds)
 	}
 	UpdateNative(Now);
 	ADungeonCharacter* Player = Cast<ADungeonCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+	const bool bPlayerHere = Player && !Player->IsDead() && !Player->IsInTown();
+
+	// Native abilities that need the player.
+	if (Def.Native == ENativeAbility::ArcLink)
+	{
+		UpdateArc(bPlayerHere ? Player : nullptr, Now);
+	}
+	else if (Def.Native == ENativeAbility::Gloam)
+	{
+		UpdateGloam(Now);
+	}
+	else if (Def.Native == ENativeAbility::Echo && bPlayerHere)
+	{
+		UpdateEcho(Player, Now);
+	}
+	if (bLatched)
+	{
+		UpdateLatch(Player, DeltaSeconds, Now);
+		if (bLatched)
+		{
+			UpdateVisuals(Now);
+			return;   // clinging on: no walking, no attacks, just drinking
+		}
+	}
+	if (Def.Native == ENativeAbility::Stonewatch)
+	{
+		const bool bNowWatched = bPlayerHere && CheckWatched(Player) && !bDead;
+		if (bNowWatched != bWatched)
+		{
+			bWatched = bNowWatched;
+			Delve::Sfx(this, ESfx::StoneGrind, GetActorLocation(), bWatched ? 0.45f : 0.75f);   // settling, or grinding into motion
+		}
+		if (bWatched)
+		{
+			// Holds still, wind-ups and all: every clock waits with it.
+			StateStart += DeltaSeconds;
+			StateEnd += DeltaSeconds;
+			NextAttackTime += DeltaSeconds;
+			NextStrafeSwitch += DeltaSeconds;
+			NextHopTime += DeltaSeconds;
+			GetCharacterMovement()->StopMovementImmediately();
+			return;
+		}
+	}
 
 	// Animation detail: beyond 15 m a monster's pose updates every other frame (half the monsters on
 	// each frame); nobody can tell at that distance. Close up, or mid-attack, it's every frame.
@@ -338,7 +388,7 @@ void ADungeonEnemy::Tick(float DeltaSeconds)
 		break;
 
 	case EEnemyState::Chase:
-		if (!TryChooseAttack(SurfaceDistance, Now))
+		if (!TryChooseAttack(SurfaceDistance, Now, CanReachByHeight(Player)))
 		{
 			UpdateMovement(Player, Dir, Distance, Now);
 		}
@@ -431,7 +481,11 @@ void ADungeonEnemy::UpdateMovement(ADungeonCharacter* Player, const FVector& Dir
 		const float Reach = bErratic ? 40.f : 50.f;
 		FVector Move = FVector::ZeroVector;
 		DebugSlot = Target;
-		if (SurfaceDistance > 300.f && Room.IsValid())
+		if (!CanReachByHeight(Player))
+		{
+			Move = SteerTowards(Target, Now);   // on another level: round by the stairs, however close it looks
+		}
+		else if (SurfaceDistance > 300.f && Room.IsValid())
 		{
 			const FVector Slot = Room->GetPackSlot(this, Target, GetRadius() + PlayerRadius + 60.f);
 			DebugSlot = Slot;
@@ -455,7 +509,7 @@ void ADungeonEnemy::UpdateMovement(ADungeonCharacter* Player, const FVector& Dir
 	case EEnemyBehavior::Ranged:
 	{
 		// Archers want a clear shot: if a pillar is in the way, they walk round until they have one.
-		const bool bClearShot = !Room.IsValid() || Room->IsWalkClear(Here, Target, 25.f);
+		const bool bClearShot = !Room.IsValid() || Room->IsShotClear(Here, Target, 25.f);   // (over a drop is fine)
 		if (Distance > 1300.f || !bClearShot)
 		{
 			AddMovementInput(SteerTowards(Target, Now));
@@ -505,7 +559,19 @@ void ADungeonEnemy::UpdateMovement(ADungeonCharacter* Player, const FVector& Dir
 	}
 }
 
-bool ADungeonEnemy::TryChooseAttack(float SurfaceDistance, float Now)
+bool ADungeonEnemy::CanReachByHeight(const ADungeonCharacter* Player) const
+{
+	if (!Player)
+	{
+		return false;
+	}
+	const float PlayerHalf = Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const float MyFeet = static_cast<float>(GetActorLocation().Z) - GetHalfHeight();
+	const float PlayerFeet = static_cast<float>(Player->GetActorLocation().Z) - PlayerHalf;
+	return Dungeon::WithinReachHeight(MyFeet, GetHalfHeight() * 2.f, PlayerFeet, PlayerHalf * 2.f);
+}
+
+bool ADungeonEnemy::TryChooseAttack(float SurfaceDistance, float Now, bool bCanReach)
 {
 	if (Now < NextAttackTime || Def.Attacks.Num() == 0)
 	{
@@ -524,6 +590,11 @@ bool ADungeonEnemy::TryChooseAttack(float SurfaceDistance, float Now)
 		if (A.Kind == EAttackKind::Summon && (Def.SummonPool.Num() == 0 || !Room.IsValid() || Room->GetAliveCount() >= 8))
 		{
 			continue;
+		}
+		const bool bBlow = A.Kind == EAttackKind::Melee || A.Kind == EAttackKind::Sweep || A.Kind == EAttackKind::Slam || A.Kind == EAttackKind::Charge;
+		if (bBlow && !bCanReach)
+		{
+			continue;   // you're up on a balcony or down in a pit: no swinging at thin air
 		}
 		Candidates.Add(i);
 		TotalWeight += A.Weight;
@@ -677,7 +748,7 @@ void ADungeonEnemy::UpdateTelegraph(const ADungeonCharacter* Player, float Now)
 		Anchor = Player->GetActorLocation();
 		Yaw = Player->GetActorRotation().Yaw;
 	}
-	Anchor.Z = FloorZ;
+	Anchor.Z = Room.IsValid() ? Room->FloorZAt(Anchor) : FloorZ;
 	for (UProceduralMeshComponent* Mesh : { TeleOutline.Get(), TeleFill.Get() })
 	{
 		Mesh->SetWorldLocationAndRotation(Anchor, FRotator(0.f, Yaw, 0.f));
@@ -700,10 +771,13 @@ ESfx ADungeonEnemy::GetHitSound() const
 	case EDelveModel::Skeleton:
 	case EDelveModel::Golem:
 	case EDelveModel::PrismWarden:
+	case EDelveModel::Stonewatch:
 	case EDelveModel::Mimic:     return ESfx::HitBone;
 	case EDelveModel::Slagback:  return IsShellOn() ? ESfx::HitBone : ESfx::HitFlesh;   // the crust, or the hide under it
-	case EDelveModel::Knight:    return ESfx::HitMetal;
-	case EDelveModel::Slime:     return ESfx::Squelch;
+	case EDelveModel::Knight:
+	case EDelveModel::ArcSentry: return ESfx::HitMetal;
+	case EDelveModel::Slime:
+	case EDelveModel::VeinLeech: return ESfx::Squelch;
 	default:                     return ESfx::HitFlesh;
 	}
 }
@@ -715,6 +789,7 @@ ESfx ADungeonEnemy::GetVoice() const
 	case EDelveModel::Zombie:        return ESfx::Groan;
 	case EDelveModel::Skeleton:      return ESfx::Rattle;
 	case EDelveModel::Slime:
+	case EDelveModel::VeinLeech:
 	case EDelveModel::Mushroom:      return ESfx::Squelch;
 	case EDelveModel::Bat:
 	case EDelveModel::Imp:
@@ -722,10 +797,14 @@ ESfx ADungeonEnemy::GetVoice() const
 	case EDelveModel::Spider:
 	case EDelveModel::Serpent:
 	case EDelveModel::Slagback:      return ESfx::Hiss;
-	case EDelveModel::Golem:         return ESfx::Rumble;
+	case EDelveModel::Golem:
+	case EDelveModel::Stonewatch:    return ESfx::Rumble;
 	case EDelveModel::PrismWarden:   return ESfx::RuneTone;
+	case EDelveModel::ArcSentry:     return ESfx::LeverClick;    // a clockwork tick, not a voice
 	case EDelveModel::Cultist:
-	case EDelveModel::Wraith:        return ESfx::Chant;
+	case EDelveModel::Wraith:
+	case EDelveModel::Echo:          return ESfx::Chant;
+	case EDelveModel::GloamStalker:  return ESfx::Hiss;
 	default:                         return IsBoss() ? ESfx::Roar : ESfx::Growl;
 	}
 }
@@ -802,7 +881,7 @@ void ADungeonEnemy::ExecuteAttack(ADungeonCharacter* Player, float Now)
 		{
 			Target = OwningRoom->ClampToInterior(Target, GetRadius() + 100.f);
 		}
-		Target.Z = GetActorLocation().Z;
+		Target.Z = (Room.IsValid() ? Room->FloorZAt(Target) : static_cast<float>(GetActorLocation().Z) - GetHalfHeight()) + GetHalfHeight() + 5.f;
 		const FVector Face = (Player->GetActorLocation() - Target).GetSafeNormal2D();
 		Delve::Sfx(this, ESfx::Portal, GetActorLocation(), 0.6f);
 		TeleportTo(Target, Face.Rotation());
@@ -859,7 +938,7 @@ void ADungeonEnemy::UpdateActive(ADungeonCharacter* Player, float DeltaSeconds, 
 	case EAttackKind::Charge:
 		GetCharacterMovement()->MaxWalkSpeed = CurrentAttack.Speed * SpeedFactor();
 		AddMovementInput(LockedDirection);
-		if (!bActiveHitDone && SurfaceDistance <= CurrentAttack.HitRange)
+		if (!bActiveHitDone && SurfaceDistance <= CurrentAttack.HitRange && CanReachByHeight(Player))
 		{
 			bActiveHitDone = true;
 			Player->ReceiveAttack(AttackDamage(Mult), this, GetActorLocation(), CurrentAttack.Element);
@@ -950,24 +1029,33 @@ void ADungeonEnemy::FinishAttack(float Now)
 	NextAttackTime = StateEnd + (IsBoss() ? FMath::FRandRange(0.1f, 0.5f) : FMath::FRandRange(0.3f, 1.f));
 }
 
-void ADungeonEnemy::HitPlayerInRadius(ADungeonCharacter* Player, float Radius, float HalfAngle, float DamageMult)
+bool ADungeonEnemy::HitPlayerInRadius(ADungeonCharacter* Player, float Radius, float HalfAngle, float DamageMult)
 {
+	if (!CanReachByHeight(Player))
+	{
+		return false;   // up on a balcony or down in a pit, out of reach
+	}
 	FVector ToPlayer = Player->GetActorLocation() - GetActorLocation();
 	ToPlayer.Z = 0.f;
 	const float SurfaceDistance = static_cast<float>(ToPlayer.Size()) - GetRadius() - PlayerRadius;
 	if (SurfaceDistance > Radius)
 	{
-		return;
+		return false;
 	}
 	if (HalfAngle < 180.f)
 	{
 		const float Cos = static_cast<float>(FVector::DotProduct(GetActorForwardVector(), ToPlayer.GetSafeNormal()));
 		if (FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Cos, -1.f, 1.f))) > HalfAngle)
 		{
-			return;
+			return false;
 		}
 	}
-	Player->ReceiveAttack(AttackDamage(DamageMult), this, GetActorLocation(), CurrentAttack.Element);
+	const bool bLanded = Player->ReceiveAttack(AttackDamage(DamageMult), this, GetActorLocation(), CurrentAttack.Element);
+	if (bLanded && Def.Native == ENativeAbility::Latch)
+	{
+		TryLatch(Player, GetWorld()->GetTimeSeconds());
+	}
+	return bLanded;
 }
 
 void ADungeonEnemy::FaceTowards(const FVector& Dir, float DeltaSeconds, float DegreesPerSecond)
@@ -994,10 +1082,21 @@ void ADungeonEnemy::FireProjectile(const FVector& Direction, float Speed, float 
 
 void ADungeonEnemy::SpawnShot(const FVector& Direction, float Speed, float Damage, const FLinearColor& Color, bool bArrow, EElement Element)
 {
-	// Shots fly level at chest height so they can be blocked with the shield.
-	const FVector Dir = Direction.GetSafeNormal2D();
+	// Shots fly at chest height so they can be blocked with the shield: level, unless you're on another
+	// level (a balcony, a pit), when a shot aimed your way dips or climbs to meet you.
+	FVector Dir = Direction.GetSafeNormal2D();
 	FVector Start = GetActorLocation() + Dir * (GetRadius() + 40.f);
 	Start.Z = GetActorLocation().Z - GetHalfHeight() + 100.f;
+	if (const ADungeonCharacter* Player = Cast<ADungeonCharacter>(UGameplayStatics::GetPlayerPawn(this, 0)))
+	{
+		const FVector Chest = Player->GetActorLocation() - FVector(0.f, 0.f, Player->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() - 100.f);
+		const FVector ToChest = Chest - Start;
+		const double Across = ToChest.Size2D();
+		if (FMath::Abs(ToChest.Z) > 40.0 && Across > 1.0 && FVector::DotProduct(Dir, ToChest.GetSafeNormal2D()) > 0.7f)
+		{
+			Dir = (Dir * Across + FVector(0.f, 0.f, ToChest.Z)).GetSafeNormal();
+		}
+	}
 	const FTransform SpawnTransform(Dir.Rotation(), Start);
 
 	ADungeonProjectile* Shot = GetWorld()->SpawnActorDeferred<ADungeonProjectile>(
@@ -1088,7 +1187,8 @@ float ADungeonEnemy::ReceiveHit(const FPlayerHit& Hit)
 	const bool bShellOn = IsShellOn();
 	const bool bWardUp = IsWardUp();
 	const bool bWasBuried = bBuried;
-	const float NativeMult = DelveNatives::DamageTakenMult(Def.Native, bShellOn, bWasBuried, bWardUp);
+	const bool bWasSolid = IsSolid();
+	const float NativeMult = DelveNatives::DamageTakenMult(Def.Native, bShellOn, bWasBuried, bWardUp, bWasSolid);
 	Mult *= NativeMult;
 
 	// Element reactions: the first element on the hit that reacts with what this foe carries.
@@ -1161,6 +1261,10 @@ float ADungeonEnemy::ReceiveHit(const FPlayerHit& Hit)
 			NumberColor = FLinearColor(0.6f, 0.6f, 0.66f);  // soaked up by a shell or a ward
 			NumberScale *= 0.85f;
 		}
+		if (NativeMult <= 0.f)
+		{
+			GM->AddPopup(GetActorLocation() + FVector(0.f, 0.f, GetHalfHeight() + 50.f), TEXT("Through shadow"), FLinearColor(0.55f, 0.6f, 0.8f), 0.8f);
+		}
 		GM->AddDamageNumber(GetActorLocation() + FVector(0.f, 0.f, GetHalfHeight() + 20.f), Dealt, NumberColor, NumberScale);
 		GM->NoteDamageDealt(Dealt);
 	}
@@ -1201,7 +1305,7 @@ float ADungeonEnemy::ReceiveHit(const FPlayerHit& Hit)
 	}
 	ApplyCombo(Combo, bShatter, Hit.Damage, FlareDamage);
 
-	if (!bWasStaggered)
+	if (!bWasStaggered && bWasSolid)   // a blow through shadow staggers nothing
 	{
 		StaggerMeter += Hit.StaggerDamage * StaggerMult;
 		if (StaggerMeter >= StaggerThreshold)
@@ -1219,7 +1323,7 @@ float ADungeonEnemy::ReceiveHit(const FPlayerHit& Hit)
 		WakeFromAmbush(Now, -1.f);
 	}
 
-	if (!bWasBuried && !IsBoss() && !Def.bHeavy && Def.Radius < 60.f && State != EEnemyState::Active)
+	if (!bWasBuried && bWasSolid && !bLatched && !IsBoss() && !Def.bHeavy && Def.Radius < 60.f && State != EEnemyState::Active)
 	{
 		const FVector Push = (GetActorLocation() - Hit.FromLocation).GetSafeNormal2D();
 		LaunchCharacter(Push * 300.f, true, false);
@@ -1232,6 +1336,21 @@ float ADungeonEnemy::ReceiveHit(const FPlayerHit& Hit)
 	else if (bWardUp)
 	{
 		ReflectShards(Hit.FromLocation, Now);
+	}
+	else if (Def.Native == ENativeAbility::Echo && BlinkAt < 0.f && DelveNatives::ShouldBlink(Now, LastBlink, bDead))
+	{
+		// Struck: it marks where you stood a few seconds ago, and arrives there a moment later.
+		FVector Past;
+		if (DelveNatives::PastPosition(EchoRing, EchoNext, EchoCount, DelveNatives::EchoDelay, Past) && Room.IsValid())
+		{
+			Past.Z = GetActorLocation().Z;
+			BlinkTo = Room->NearestStandable(Past, GetRadius());
+			BlinkTo.Z = Room->FloorZAt(BlinkTo) + GetHalfHeight() + 5.f;   // (up on a balcony, down in a pit)
+			BlinkAt = Now + DelveNatives::EchoTell;
+			LastBlink = Now;
+			ADungeonFX::Ring(GetWorld(), BlinkTo - FVector(0.f, 0.f, GetHalfHeight() - 3.f), Def.Accent, GetRadius() * 2.4f);
+			Delve::Sfx(this, ESfx::RuneTone, BlinkTo, 0.8f);
+		}
 	}
 	return Dealt;
 }
@@ -1366,6 +1485,10 @@ void ADungeonEnemy::Stagger(bool bFromParry)
 	StaggerMeter = 0.f;
 	NextAttackTime = StateEnd + 0.3f;
 	GetCharacterMovement()->StopMovementImmediately();
+	if (bLatched)
+	{
+		LetGo(Cast<ADungeonCharacter>(UGameplayStatics::GetPlayerPawn(this, 0)), Now, false);
+	}
 }
 
 void ADungeonEnemy::Dismiss()
@@ -1384,6 +1507,15 @@ void ADungeonEnemy::Die(bool bGiveLoot)
 	}
 	bDead = true;
 	HideTelegraph();
+	if (bLatched)
+	{
+		LetGo(Cast<ADungeonCharacter>(UGameplayStatics::GetPlayerPawn(this, 0)), GetWorld()->GetTimeSeconds(), false);
+	}
+	if (ADungeonEnemy* Partner = ArcPartner.Get())
+	{
+		Partner->ArcPartner.Reset();   // the arc goes out
+		ArcPartner.Reset();
+	}
 
 	if (ADungeonGameMode* GM = GetWorld()->GetAuthGameMode<ADungeonGameMode>())
 	{
@@ -1475,6 +1607,14 @@ void ADungeonEnemy::UpdateVisuals(float Now)
 		const DelveNatives::EWardPhase Ward = WardPhase(Now);
 		if (Ward == DelveNatives::EWardPhase::Tell) AddTint(FLinearColor(0.95f, 0.9f, 1.f), 0.35f + 0.3f * FMath::Abs(FMath::Sin(Now * 14.f)));
 		if (IsWardUp())                            AddTint(Def.Accent, 0.3f);
+	}
+	if (Def.Native == ENativeAbility::ArcLink && ArcPartner.IsValid())
+	{
+		AddTint(Def.Accent, 0.12f + 0.08f * FMath::Abs(FMath::Sin(Now * 23.f)));   // charged
+	}
+	if (Def.Native == ENativeAbility::Latch && bLatched)
+	{
+		AddTint(FLinearColor(0.9f, 0.1f, 0.08f), 0.25f + 0.2f * FMath::Abs(FMath::Sin(Now * 6.f)));   // swelling as it drinks
 	}
 
 	float WeaponPitch = 20.f;
@@ -1937,6 +2077,222 @@ int32 ADungeonEnemy::CountOthersAwake() const
 		}
 	}
 	return Awake;
+}
+
+void ADungeonEnemy::UpdateArc(ADungeonCharacter* Player, float Now)
+{
+	ADungeonEnemy* Partner = ArcPartner.Get();
+	if (Partner && (Partner->IsDying() || Partner->ArcPartner.Get() != this))
+	{
+		ArcPartner.Reset();
+		Partner = nullptr;
+	}
+	// No partner: pair up every free sentry in the room, closest pairs first (all at once, so both ends agree).
+	if (!Partner && Now >= NextArcPairing)
+	{
+		NextArcPairing = Now + 0.5f;
+		TArray<ADungeonEnemy*> Free;
+		TArray<FVector> Where;
+		for (TActorIterator<ADungeonEnemy> It(GetWorld()); It; ++It)
+		{
+			ADungeonEnemy* Other = *It;
+			if (Other && !Other->IsDying() && Other->Def.Native == ENativeAbility::ArcLink && Other->Room == Room && !Other->ArcPartner.IsValid())
+			{
+				Free.Add(Other);
+				Where.Add(Other->GetActorLocation());
+			}
+		}
+		const TArray<int32> Pairs = DelveNatives::PairUp(Where);
+		for (int32 i = 0; i < Free.Num(); ++i)
+		{
+			if (Pairs[i] != INDEX_NONE)
+			{
+				Free[i]->ArcPartner = Free[Pairs[i]];
+			}
+		}
+		Partner = ArcPartner.Get();
+		if (Partner)
+		{
+			Delve::Sfx(this, ESfx::ComboConduct, GetActorLocation(), 0.6f);
+		}
+	}
+	// One end of each pair (the lower address) draws the arc and does the shocking.
+	if (!Partner || Partner < this)
+	{
+		return;
+	}
+	const FVector A = GetActorLocation() + FVector(0.f, 0.f, GetHalfHeight() * 0.5f);
+	const FVector B = Partner->GetActorLocation() + FVector(0.f, 0.f, Partner->GetHalfHeight() * 0.5f);
+	if (!DelveNatives::ArcHolds(A, B) || IsFrozen() || Partner->IsFrozen())
+	{
+		return;   // stretched too far, or one end frozen: the arc drops until they close up again
+	}
+	if (Now >= NextArcDraw)
+	{
+		NextArcDraw = Now + 0.07f;
+		FVector Prev = A;
+		const int32 Segments = 7;
+		for (int32 k = 1; k <= Segments; ++k)
+		{
+			const float T = static_cast<float>(k) / Segments;
+			FVector Next = FMath::Lerp(A, B, T);
+			if (k < Segments)
+			{
+				Next += FVector(FMath::FRandRange(-18.f, 18.f), FMath::FRandRange(-18.f, 18.f), FMath::FRandRange(-22.f, 22.f));
+			}
+			ADungeonFX::Streak(GetWorld(), Prev, Next, FLinearColor(0.75f, 0.9f, 1.f), 3.5f, 0.1f);
+			Prev = Next;
+		}
+	}
+	if (Player && Now >= NextArcShock && CanReachByHeight(Player) && DelveNatives::TouchesArc(Player->GetActorLocation(), PlayerRadius, A, B))
+	{
+		NextArcShock = Now + DelveNatives::ArcShockCooldown;
+		const FVector P = Player->GetActorLocation();
+		const FVector AB = B - A;
+		const float T = FMath::Clamp(static_cast<float>(FVector::DotProduct(P - A, AB) / FMath::Max(AB.SizeSquared(), 1.0)), 0.f, 1.f);
+		const FVector OnArc = A + AB * T;
+		if (Player->ReceiveAttack(AttackDamage(DelveNatives::ArcDamageMult), this, OnArc, EElement::Lightning))
+		{
+			Delve::Sfx(this, ESfx::ComboConduct, OnArc, 1.f);
+			ADungeonFX::Burst(GetWorld(), OnArc, FVector::UpVector, FLinearColor(0.75f, 0.9f, 1.f), EBurstStyle::Sparks, 10, 0.9f);
+		}
+	}
+}
+
+void ADungeonEnemy::UpdateGloam(float Now)
+{
+	if (Now >= NextLightCheck)
+	{
+		NextLightCheck = Now + 0.2f;
+		TArray<FVector> Lights;
+		if (ADungeonRoom* Home = Room.Get())
+		{
+			for (const FVector& Flame : Home->GetFlameSpots())
+			{
+				Lights.Add(Home->GetActorLocation() + Flame);   // torches, braziers and candles, not the dim fill
+			}
+		}
+		bSolid = DelveNatives::IsSolid(DelveNatives::IsLit(GetActorLocation(), Lights), Now < BurnUntil);
+	}
+	else if (Now < BurnUntil)
+	{
+		bSolid = true;   // set alight: solid at once
+	}
+	if (bSolid != bSolidShown)
+	{
+		// In the dark only its head is there (a dark skull and two pale eyes); in the light, all of it.
+		bSolidShown = bSolid;
+		// Each piece's mesh hangs off its own pivot, so hiding a mesh (without its children) leaves the rest.
+		static const FName HeadSlot(TEXT("Head"));
+		const USceneComponent* Head = Rig.Find(HeadSlot);
+		for (UProceduralMeshComponent* Mesh : Rig.Meshes)
+		{
+			if (Mesh && (!Head || Mesh->GetAttachParent() != Head))
+			{
+				Mesh->SetVisibility(bSolid, false);
+			}
+		}
+		Delve::Sfx(this, bSolid ? ESfx::Hiss : ESfx::Groan, GetActorLocation(), 0.5f);
+	}
+}
+
+bool ADungeonEnemy::CheckWatched(const ADungeonCharacter* Player) const
+{
+	FVector Eye, Forward;
+	Player->GetView(Eye, Forward);
+	return DelveNatives::IsWatched(Eye, Forward, GetActorLocation(), Player->GetLockTarget() == this);
+}
+
+void ADungeonEnemy::TryLatch(ADungeonCharacter* Player, float Now)
+{
+	if (bLatched || bDead || !Player || !DelveNatives::CanLatch(Player->HasLeech(), Player->IsRolling()))
+	{
+		return;
+	}
+	bLatched = true;
+	LatchedAt = Now;
+	Player->SetLeech(this);
+	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	GetCharacterMovement()->StopMovementImmediately();
+	HideTelegraph();
+	Player->AddMessage(TEXT("A leech is drinking your blood! Roll to throw it off."), FLinearColor(0.95f, 0.3f, 0.25f));
+	Delve::Sfx(this, ESfx::Squelch, GetActorLocation(), 1.f);
+}
+
+void ADungeonEnemy::UpdateLatch(ADungeonCharacter* Player, float DeltaSeconds, float Now)
+{
+	const bool bPlayerGone = !Player || Player->IsDead() || Player->IsInTown();
+	if (DelveNatives::ShouldLetGo(!bPlayerGone && Player->IsRolling(), Now - LatchedAt, State == EEnemyState::Staggered || IsFrozen(), bPlayerGone))
+	{
+		LetGo(bPlayerGone ? nullptr : Player, Now, !bPlayerGone && Player->IsRolling());
+		return;
+	}
+	// Clinging to the player's back, drinking.
+	const FVector Back = Player->GetActorLocation() - Player->GetActorForwardVector() * (PlayerRadius + GetRadius() * 0.6f) + FVector(0.f, 0.f, 25.f);
+	SetActorLocation(Back, false, nullptr, ETeleportType::TeleportPhysics);
+	SetActorRotation(Player->GetActorRotation());
+	const float Drunk = Player->ApplyDrain(DelveNatives::LatchDrain(AttackDamage(1.f), DeltaSeconds), this);
+	Health = FMath::Min(MaxHealth, Health + Drunk * DelveNatives::LatchHealShare);
+}
+
+void ADungeonEnemy::LetGo(ADungeonCharacter* Player, float Now, bool bThrown)
+{
+	if (!bLatched)
+	{
+		return;
+	}
+	bLatched = false;
+	if (Player && Player->GetLeech() == this)
+	{
+		Player->SetLeech(nullptr);
+	}
+	if (!bDead)
+	{
+		GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		FVector Land = GetActorLocation();
+		if (Player)
+		{
+			Land = Player->GetActorLocation() - Player->GetActorForwardVector() * DelveNatives::ThrownOffDistance;
+		}
+		if (ADungeonRoom* Home = Room.Get())
+		{
+			Land = Home->NearestStandable(Land, GetRadius());
+		}
+		Land.Z = (Room.IsValid() ? Room->GetActorLocation().Z : Land.Z) + GetHalfHeight() + 5.f;
+		SetActorLocation(Land, false, nullptr, ETeleportType::TeleportPhysics);
+		if (bThrown)
+		{
+			State = EEnemyState::Staggered;
+			StateStart = Now;
+			StateEnd = Now + DelveNatives::ThrownOffStagger;
+			NextAttackTime = StateEnd + 0.4f;
+			Delve::Sfx(this, ESfx::Squelch, Land, 0.9f);
+			ADungeonFX::Burst(GetWorld(), Land, FVector::UpVector, Def.Accent, EBurstStyle::Blood, 8, 0.8f);
+		}
+	}
+}
+
+void ADungeonEnemy::UpdateEcho(ADungeonCharacter* Player, float Now)
+{
+	if (Now >= NextEchoSample)
+	{
+		NextEchoSample = Now + DelveNatives::EchoSampleEvery;
+		DelveNatives::RecordPosition(EchoRing, EchoNext, EchoCount, Player->GetActorLocation());
+	}
+	if (BlinkAt >= 0.f && Now >= BlinkAt && !bDead)
+	{
+		BlinkAt = -1.f;
+		const FVector From = GetActorLocation();
+		ADungeonFX::Burst(GetWorld(), From, FVector::UpVector, Def.Accent, EBurstStyle::Wisps, 12, 1.f);
+		SetActorLocation(BlinkTo, false, nullptr, ETeleportType::TeleportPhysics);
+		ADungeonFX::Burst(GetWorld(), BlinkTo, FVector::UpVector, Def.Accent, EBurstStyle::Wisps, 12, 1.f);
+		Delve::Sfx(this, ESfx::Portal, BlinkTo, 0.6f);
+		HideTelegraph();
+		State = EEnemyState::Recover;   // a breath to get its bearings
+		StateStart = Now;
+		StateEnd = Now + 0.35f;
+		PathPoints.Reset();
+	}
 }
 
 void ADungeonEnemy::PrewarmModel(const FEnemyDef& Def)

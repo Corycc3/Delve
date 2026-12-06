@@ -170,6 +170,9 @@ struct FMockWorldState
 	// Where a sweeping move may go: return false to stop it where it is (a wall, a shut gate). The test
 	// that turns the world on supplies it; without one, moves always succeed.
 	std::function<bool(AActor* Mover, const FVector& From, const FVector& To)> CanMove;
+	// The floor's height under a spot (balconies, pits, stairs): a walking character's feet are kept on it.
+	// Without one, characters keep whatever height they have.
+	std::function<double(const FVector& At)> GroundZ;
 };
 inline FMockWorldState& MockWorld() { static FMockWorldState S; return S; }
 inline bool MockIsDead(const void* P) { return P && !MockWorld().Dead.empty() && MockWorld().Dead.count(P) > 0; }
@@ -184,6 +187,8 @@ public:
 	bool IsEmpty() const { return S.empty(); }
 	void AppendChar(TCHAR C) { S.push_back(C); }
 	bool Contains(const FString& O) const { return S.find(O.S) != std::string::npos; }
+	// UE's StartsWith ignores case unless told otherwise.
+	bool StartsWith(const TCHAR* O, int SearchCase = 1) const { std::string A = S.substr(0, std::string(O).size()), B = O; if (SearchCase != 0) { for (auto& c : A) c = (char)tolower(c); for (auto& c : B) c = (char)tolower(c); } return A.size() == B.size() && A == B; }
 	bool Contains(const TCHAR* O, int SearchCase) const { return SearchCase == 0 ? S.find(O) != std::string::npos : FString(O).S.empty() || [&] { std::string A = S, B = O; for (auto& c : A) c = (char)tolower(c); for (auto& c : B) c = (char)tolower(c); return A.find(B) != std::string::npos; }(); }
 	bool operator<(const FString& O) const { return S < O.S; }
 	std::string::const_iterator begin() const { return S.begin(); }
@@ -513,6 +518,7 @@ public:
 	void SetRelativeScale3D(const FVector& S) { MockScale = S; }
 	FVector GetRelativeLocation() const { return MockLocation; }
 	FVector GetComponentLocation() const { return FVector(); }
+	FVector GetForwardVector() const { return FVector(1, 0, 0); }   // an unturned component looks down +X
 	void SetWorldLocation(const FVector&) {}
 	void SetWorldRotation(const FRotator&) {}
 	void SetMobility(EComponentMobility::Type) {}
@@ -569,10 +575,12 @@ inline const FColor FColor::White(255, 255, 255);
 struct FProcMeshTangent {};
 struct FProcMeshSection { TArray<uint32> ProcIndexBuffer; };
 class UProceduralMeshComponent : public UMeshComponent { public: int32 GetNumSections() const { return 0; } FProcMeshSection* GetProcMeshSection(int32) { return nullptr; } bool IsVisible() const { return true; } bool bUseAsyncCooking = false;
-	void CreateMeshSection(int32, const TArray<FVector>&, const TArray<int32>&, const TArray<FVector>&, const TArray<FVector2D>&, const TArray<FColor>&, const TArray<FProcMeshTangent>&, bool) {}
+	// Keeps section 0's triangles, so tests can measure what was built (the floor's holes).
+	void CreateMeshSection(int32 S, const TArray<FVector>& V, const TArray<int32>& T, const TArray<FVector>&, const TArray<FVector2D>&, const TArray<FColor>&, const TArray<FProcMeshTangent>&, bool) { if (S == 0) { MockVerts = V; MockTris = T; } }
+	TArray<FVector> MockVerts; TArray<int32> MockTris;
 	void ClearAllMeshSections() {} };
 class UStaticMeshComponent : public UMeshComponent { public: void SetStaticMesh(UStaticMesh*) {} UStaticMesh* GetStaticMesh() const { return nullptr; } };
-class UInstancedStaticMeshComponent : public UStaticMeshComponent { public: void MarkRenderStateDirty() {} std::vector<FTransform> Instances; int32 AddInstance(const FTransform& T, bool = false) { Instances.push_back(T); return (int32)Instances.size() - 1; } int32 GetInstanceCount() const { return (int32)Instances.size(); }
+class UInstancedStaticMeshComponent : public UStaticMeshComponent { public: void MarkRenderStateDirty() {} std::vector<FTransform> Instances; int32 AddInstance(const FTransform& T, bool = false) { Instances.push_back(T); return (int32)Instances.size() - 1; } int32 GetInstanceCount() const { return (int32)Instances.size(); } bool GetInstanceTransform(int32 i, FTransform& Out, bool = false) const { if (i < 0 || i >= (int32)Instances.size()) return false; Out = Instances[i]; return true; }
 	bool UpdateInstanceTransform(int32 I, const FTransform& T, bool = false, bool = false, bool = false) { if (I < 0 || I >= (int32)Instances.size()) return false; Instances[I] = T; return true; } };
 class UShapeComponent : public UPrimitiveComponent {};
 class UBoxComponent : public UShapeComponent { public: void SetBoxExtent(const FVector&, bool = true) {} };
@@ -950,8 +958,8 @@ inline void MockAddToWorld(AActor* A, bool bBeginPlay = true) { UWorld::MockRegi
 // One frame of the live world: timers, then each actor's tick followed by its movement (characters walk
 // at MaxWalkSpeed where their input points, turning as their movement settings say; projectiles fly and
 // stop at whatever CanMove refuses), lifespans, then overlaps between projectiles' spheres and characters'
-// capsules. Simplified on purpose: no gravity or jumping (moves are flat), turning and acceleration are
-// instant, and bodies don't push each other.
+// capsules. Simplified on purpose: no gravity or jumping (moves follow the floor's height, if the test gives
+// GroundZ, else they're flat), turning and acceleration are instant, and bodies don't push each other.
 inline void MockTickWorld(float Dt)
 {
 	FMockWorldState& W = MockWorld();
@@ -990,6 +998,7 @@ inline void MockTickWorld(float Dt)
 			else if (C->bUseControllerRotationYaw && Ctrl) C->MockRotation = FRotator(0.0, Ctrl->GetControlRotation().Yaw, 0.0);
 			const FVector From = C->MockActorLocation;
 			if (Vel.Size() > 0.0) C->MockSweepTo(From + Vel * Dt);
+			if (W.GroundZ) C->MockActorLocation.Z = W.GroundZ(C->MockActorLocation) + C->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 			C->MockVelocity = (C->MockActorLocation - From) / Dt;
 		}
 		for (UObject* Comp : A->MockComponents)

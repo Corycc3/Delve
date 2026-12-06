@@ -405,6 +405,12 @@ void ADungeonHUD::DrawWorldLabels(ADungeonCharacter* Player, float S)
 		if (Projected.Z > 0.f)
 		{
 			DrawCenteredText(Thing->GetDisplayName(), FLinearColor(1.f, 0.92f, 0.75f), static_cast<float>(Projected.X), static_cast<float>(Projected.Y), Medium, S * 0.85f);
+			// A stairway's omen of the boss below, so both can be weighed from across the room.
+			const TArray<FString> Sub = Thing->GetSubLabel();
+			for (int32 Line = 0; Line < Sub.Num(); ++Line)
+			{
+				DrawCenteredText(Sub[Line], Thing->GetSubLabelColor(), static_cast<float>(Projected.X), static_cast<float>(Projected.Y) + (22.f + 16.f * Line) * S, Medium, S * 0.65f);
+			}
 		}
 	}
 }

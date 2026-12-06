@@ -24,7 +24,7 @@ Everything is made in code, so there are **no assets to import**:
    - Floors repeat forever. Each one is a little harder than the last.
 3. **After each boss** you get three things:
    - **The hoard (E):** 0–3 pieces of next-level gear, a pile of current-tier gear, gold, and sometimes a draught.
-   - **Stairs down (E):** go on to the next, harder floor.
+   - **Two stairways down (E):** go on to the next, harder floor. Each leads somewhere different, and you choose (see [Choose your stairs](#choose-your-stairs)).
    - **Portal home (E):** return to Lanternrest with everything. That dungeon is then gone for good.
 4. **Risk:** everything you pick up on an expedition is *haul*. Haul only becomes yours when you take the portal home. If you die, you wake at the inn, and the dungeon keeps the haul (found items and gold). Gear you are wearing is always kept.
 
@@ -63,7 +63,18 @@ Everything is drawn with instanced meshes: about 3,200 parts in about 147 draws,
 ## Every run is different
 
 - Each floor gets a new layout, a random **theme** and a random **boss**. Bosses you've never beaten are favoured, so you keep meeting new ones.
-- There are **10 themes**, each with its own colours and monsters: Forgotten Crypt, Fungal Caverns, Rat Warrens, Ember Forge, Frost Hollows, Flooded Ruins, Bone Ossuary, Crystal Grotto, Cultist Sanctum and Overgrown Halls.
+- There are **15 themes**, each with its own colours and monsters: Forgotten Crypt, Fungal Caverns, Rat Warrens, Ember Forge, Frost Hollows, Flooded Ruins, Bone Ossuary, Crystal Grotto, Cultist Sanctum and Overgrown Halls from the start, and five **deep themes** that open further down (below).
+- **Deep themes:** each opens at a set depth and always shows on its first floor there, so you know you've reached it. After that it comes round at random with the others, more often the deeper you go (its weight climbs from 1 to 3 over the next 150 floors), and no theme is used twice in a row:
+
+  | Theme | Opens on | What it's like |
+  |---|---|---|
+  | **Engine Halls** | Floor 25 | A dwarven mill-forge: wooden cog wheels, water-driven trip hammers and flumes, storm stones crackling on stone plinths, under dark iron-strapped timber in warm forge light |
+  | **The Gloam** | Floor 50 | Black basalt halls lit by few, dim flames, with shrouded mirrors and ash underfoot |
+  | **Petrified Court** | Floor 75 | A royal court turned to stone: statues, dry fountains, stone benches and a throne room |
+  | **Heartstone Deep** | Floor 100 | The living heart of the dungeon: veined red rock, pulsing heart masses, sinews overhead |
+  | **Unmade Deep** | Floor 150 | Where the dungeon comes apart: floating stones, broken arches and rubble |
+
+  By floor 300 about three floors in five are deep themes, and the first ten still turn up.
 - **7 room layouts:** open hall, scattered pillars, pillar ring, corner blocks, raised dais, rubble field and half-wall alcoves.
 - **Room events:**
   - *Champions* are elite enemies: bigger, tougher, and guaranteed to drop gear.
@@ -92,15 +103,20 @@ These are generic fantasy creatures, each with its own fighting style:
 | Mushroom Brute | Heavy swings and poison spore rings |
 | Imp | Fast flier that shoots fireballs |
 
-**Native monsters.** Three floors each have a monster found nowhere else, with a rule of its own, so those floors play differently and don't just look different (rules in `DelveNatives`):
+**Native monsters.** Eight floors each have a monster found nowhere else, with a rule of its own, so those floors play differently and don't just look different (rules in `DelveNatives`):
 
 | Monster | Floor | What makes it different |
 |---|---|---|
 | **Slagback** | Ember Forge | A squat forge lizard under a shell of cooled slag. While the shell is on it takes **half damage** (grey numbers) and sounds like stone. A **heavy attack**, any **frost** (weapon or jewellery proc) or a **stagger** cracks the shell off in a burst of chips and sparks, showing the glowing molten hide underneath; it sets again after 6 s. It bites, and spits fire from range. Too heavy to shove. |
 | **Rime Lurker** | Frost Hollows | A gaunt, long-armed stalker with a ridge of ice down its back. It waits **buried**, with only the ice above the floor and no health bar. It bursts out when you come within 5 m, when it's hit, once nothing else in the room is awake (so a room never stalls on it), or after 40 s at most, and opens with a **leap** if you're in reach. Hit one before it wakes for **1.5× damage**. Its claws chill. |
 | **Prism Warden** | Crystal Grotto | A floating crystal construct that keeps its distance, fires shard volleys and throws a shard ring if you close in. Every 7 s, after a **0.7 s tell** (it brightens and pulses, with a casting hum), it raises a **ward** of spinning crystal panels for 2.5 s. Blows on the ward deal only **20%** and throw a fan of **three shards** back at you (blockable, or roll through them). A stagger or a freeze breaks the ward. |
+| **Arc Sentry** | Engine Halls | A cast-bronze guardian beast, like a temple hound come to life, bound with iron bands and carrying a twisted iron rod with a glowing storm stone caged at its tip. Sentries **pair up**, closest first, and a crackling **arc** joins their two stones across the room (up to 15 m). Touch the arc and it shocks you (80% of a sentry's hit, lightning, at most once every 0.9 s), so it walls off parts of the room. Kill either sentry and the arc goes out. Waves always bring them in pairs. It shoots lightning from range and kicks if you close in. Too heavy to shove. |
+| **Gloam Stalker** | The Gloam | A lanky, lightless hunter. Out of the light, only its **pale skull face** shows, and blows **pass straight through** it ("Through shadow") without staggering it. Within about 4 m of a torch, brazier or candles, or while it's burning, it's solid and takes full damage. Fight it near the flames, or set it alight. Its bite and leap carry shadow. |
+| **Stonewatch** | Petrified Court | A crouched gargoyle statue. It **only moves while you're not looking**: while it's on screen (within 50° of where the camera points) or locked on, it freezes mid-step, timers and all, with a grind of stone as it stops and starts. Turn away and it closes in, and a slam can be waiting when you look back. Too heavy to shove. |
+| **Vein Leech** | Heartstone Deep | A fat, segmented leech with a ring of hooked teeth. When its bite lands it **latches on** (one at a time) and drinks 45% of its hit per second, healing itself by as much, for up to 10 s. **Roll** to throw it off: it lands behind you, dazed for 1.4 s. A stagger or a freeze also knocks it loose. |
+| **Echo** | Unmade Deep | A faceless wisp. It keeps a record of where you've been, and when struck it **marks the spot where you stood 3 s ago** and blinks there 0.45 s later (at most once every 2.5 s). Stand still and it reappears on top of you; keep moving and it lands behind you. It sweeps and throws shadow volleys. |
 
-Each makes up roughly a fifth of its floor's monsters. Bosses have no native abilities.
+Each makes up roughly a fifth to a third of its floor's monsters. Bosses have no native abilities.
 
 Every attack has a windup: the enemy glows yellow and raises its weapon. It tracks you for most of the windup, then commits, so you can block, parry, sidestep or roll.
 
@@ -121,6 +137,18 @@ Each boss is one of **25 archetypes** combined with one of **10 variants**. The 
 - **Variants** set the element and temperament, for example *the Smouldering*, *the Frostbound*, *the Stormcalled*, *the Venomous*, *the Bloodsoaked*, *the Gloomwreathed*, *the Ancient*, *the Frenzied*, *the Gilded* and *the Unyielding*.
 - **Attacks** are built from 12 types: cleave, sweep, slam with a ring of projectiles, aimed shots, volleys, novas, charges, leaps, blinks, summons, barrages and spirals.
 - Below half health, a boss becomes faster and its windups get shorter.
+
+## Choose your stairs
+
+A slain boss leaves **two stairways down**, side by side beyond the hoard and facing it, with the portal home on the other side. Each one leads to a different floor, and you pick which.
+
+- **Down into the floor:** each stairway is a stairwell cut into the boss room's floor. Twelve steps go down from the lip at the end facing the hoard, between lined walls that fade to black, to a landing 3.6 m below the floor and an arched doorway in the far wall, with a short passage beyond it lit faintly by the next floor's torches, with a low parapet and newel posts round the other three sides. The room is built with the holes already cut and covered by lids of floor until the boss falls (monsters, pillars and furniture keep off them, and nothing flat lies over them). Then the lids go, and anything dropped on them moves to the lip. You stop at the lip and press E to go down.
+- **Where it goes:** each stairway is built in the stone of the floor it leads to and lit by that floor's torches. A banner in the floor's torch colour hangs under its arch, and its name floats over it: *Down to the Ember Forge*. The prompt says the same: *Descend to floor 5: Ember Forge*.
+- **Who waits there:** under the name, two lines hint at the boss at the bottom without naming it. The first comes from its variant, the second from its build. For example *Gold glints far below. A thin wail drifts up.* means a Gilded boss (two and a half times the gold) with a spectre's body. A lantern under the arch glows in that boss's colour.
+  - Variants: Smouldering *Heat rises from below*; Frostbound *Frost rimes the lower steps*; Stormcalled *The air down there crackles*; Venomous *A sour reek of venom drifts up*; Bloodsoaked *The steps are wet with blood*; Gloomwreathed *The torchlight dies halfway down*; Ancient *Dust of ages hangs on the stair*; Frenzied *Frantic scraping echoes up*; Gilded *Gold glints far below*; Unyielding *The stones are scarred by heavy blows*.
+  - Builds: humanoid *Footsteps pace the dark*; blob *Something wet heaves and slops*; beast *Claws click on stone*; flyer *Great wings stir the air*; brute *Something huge shifts its weight*; wisp *A thin wail drifts up*.
+- **The rules:** both routes are rolled when the floor is built. They always lead to two different themes, neither the one you're on, and to two different bosses you haven't met this expedition. Both floors' music starts rendering in the background as soon as the floor is built, so whichever you take is ready.
+- Preview: `Docs/Stairs/stairs_choice.png` (`delve_tests --stairs stairs.json`, then `Tools/LogicTests/render_stairs.py`).
 
 ## Gear
 
@@ -398,6 +426,17 @@ Each floor hides up to **4 secrets** in ordinary combat rooms, at most one per r
 | **Buried cache** | A patch of freshly turned earth with a tiny glint every few seconds | Stand on it, press E and dig for 3 seconds. Moving, attacking, rolling, opening a menu or taking a hit interrupts you. Inside: gold, 1–2 next-level items, maybe a draught. |
 | **Trial plinth** | An unlabelled stone plinth against a wall | Once the room is clear, touch it to start a timed wave. Kill them all before the timer runs out and an ornate vault chest rises. Fail and you get nothing. |
 
+### Fallen delvers (very rare)
+
+Very rarely, an ordinary combat room holds the bones of an adventurer who got that far and no further, sized to the adventurer's own frame. They sit slumped against a wall on what's left of their cloak, with a burnt-out lantern beside them, their helmet rolled away, a broken sword across the floor, a faded shield against the wall and their pack at their side. Like a chest, they can only be searched once the room is clear.
+
+- **How rare:** once you've found one, the next can't turn up for 50 floors, and it surely has by the 100th. Every floor in between is equally likely, so it averages one every 75 floors. The floors count across expeditions and are saved with your profile. If you leave the remains unfound, they keep turning up until you search one. A profile from before this update starts counting from nothing.
+- **What they carried:** four pieces of gear, one for each of the four slots where you're furthest behind (empty slots first; never an off hand behind a two-handed weapon). Each piece is the same kind of item you wear in that slot, at **3 levels above the floor's item level** (or your deepest floor's, if that's deeper). That's one level past anything a boss or chest upgrade can give you on that floor. Every weapon and armour piece is enchanted, and jewellery carries the best of three rolls of properties. There's also a heavy purse (about five ornate chests' worth of gold) and 2 draughts.
+- **Who they were:** a name is scratched inside their shield. Their kit is gone from the bones once you've taken it.
+- It's haul like everything else: fall before you take the portal and the dungeon keeps it.
+
+Preview: `Docs/Rooms/fallen_delver.png`, with the adventurer model standing beside them for scale (`delve_tests --fallen fallen.json`, then `Tools/LogicTests/render_fallen.py`, which needs scipy for the model).
+
 Separately, many rooms have **pots and crates** you can smash with any attack. They aren't secrets: mostly empty, sometimes a few coins, rarely a draught or an item, and very rarely someone's hidden stash.
 
 Fights started by a secret (mimic, ambush, trial) seal the room's gates until they're over, and any chests in that room reseal for the duration.
@@ -415,12 +454,13 @@ Previews are in `Docs/Models/`:
 | `adventurer.png` | The adventurer from the front and back, and how gear looks worn: plate, chain, helmet, legs, boots, gloves, backpack, jewellery. It also shows a townsperson. |
 | `weapons.png` | All weapons and shields, plus the monsters' bow. Grey means "tier colour": in game each piece takes its tier's colour, tinted by any enchantment. |
 | `armour_and_pickups.png` | Armour pieces, jewellery, the draught, the key and the coins. |
-| `monsters.png` | 22 bodies: zombie, skeleton, slime, rat, bat, spider, goblin, cultist, golem, wraith, mushroom brute, imp, mimic, knight, ogre (one and two heads), hound, serpent, moth, and the three native monsters (slagback, rime lurker, prism warden). The humanoids share the adventurer's frame. |
+| `monsters.png` | 27 bodies: zombie, skeleton, slime, rat, bat, spider, goblin, cultist, golem, wraith, mushroom brute, imp, mimic, knight, ogre (one and two heads), hound, serpent, moth, and the eight native monsters (slagback, rime lurker, prism warden, arc sentry, gloam stalker, stonewatch, vein leech, echo). The humanoids share the adventurer's frame. |
+| `deep_natives.png`, `deep_natives_side.png` | The five deep-theme natives: arc sentry, gloam stalker (also as it looks in the dark, only its skull), stonewatch, vein leech and echo. Made by `Tools/ModelBuilder/preview_deep_natives.py`. |
 | `natives.png`, `natives_side.png` | The native monsters in each of their states: the slagback with and without its shell, the rime lurker standing and buried, the prism warden with its ward down and up. Made by `Tools/ModelBuilder/preview_natives.py`. |
 
 Details:
 - **Worn gear shows on your body** in its tier's colour. Weapons sit in your right hand, and shields are held on your left arm.
-- **Animation:** your arms reach for your weapon and shield, and your legs stride as you walk. Monster legs walk, wings flap, tails sway, mimics chomp, and slimes wobble. The slagback's `Shell` piece hides when cracked, the prism warden's `Ward` piece shows and spins while the ward is up, and a buried rime lurker sits sunk into the floor until it bursts up.
+- **Animation:** your arms reach for your weapon and shield, and your legs stride as you walk. Monster legs walk, wings flap, tails sway, mimics chomp, and slimes wobble. The slagback's `Shell` piece hides when cracked, the prism warden's `Ward` piece shows and spins while the ward is up, and a buried rime lurker sits sunk into the floor until it bursts up. Out of the light the gloam stalker hides everything but its head, arc sentries glow when charged, and a latched leech pulses red.
 - **Monster colours** come from each monster's data.
 - **Bosses** use their archetype's body, scaled up.
 
@@ -470,9 +510,14 @@ Every sound is synthesised by `DelveSynth` / `DelveSounds` the first time it pla
     | Crystal | E Lydian, 66 bpm | Bells lead over rippling harp |
     | Sanctum | D Dorian, 60 bpm | Recorders in parallel fourths like plainchant, over bells |
     | Overgrown | G Mixolydian, 84 bpm | A folk tune on recorder over strummed lute |
+    | Engine | B♭ minor, 88 bpm | A busy lute over clockwork ticking and a buzzing drone |
+    | Gloam | B Locrian, 52 bpm | The slowest and emptiest: low harp, a dark drone, long silences |
+    | Court | F harmonic minor, 58 bpm | A stately court dance on recorders over harp, halting mid-phrase |
+    | Heartstone | C♯ Phrygian dominant, 60 bpm | Lute and low piano over a heartbeat pulse |
+    | Unmade | E Lydian augmented, 64 bpm | Nearly all whole tones: bells over rippling harp, some of them played backwards (swelling in and cutting off) |
 
     The tunes are written out from each theme's style sheet: a few short melodic shapes per theme, arranged A A A' B, each phrase starting near where the last ended and landing on a chord tone. If no theme has been set, the Crypt's score plays.
-  - Previews of every theme are in `Docs/Music/`, 88 s each: exploring, monsters near, the fight, low health, then the fight over.
+  - Previews of every theme are in `Docs/Music/` (the deep themes are `12_Engine` to `16_Unmade`), 88 s each: exploring, monsters near, the fight, low health, then the fight over.
   - Bosses: a dark, symphonic track in E Phrygian at 126 bpm, 76 s before it repeats. It's played by low strings, horns, trombones, timpani, war drums and piano (no hurdy-gurdy or recorder):
     - Intro: low strings swell over war drums and piano octaves, the horns join, and a timpani roll leads in.
     - First theme: horns, doubled an octave down, over a cello, bass and piano ostinato that keeps leaning from E up to F.
@@ -493,8 +538,8 @@ Every sound is synthesised by `DelveSynth` / `DelveSounds` the first time it pla
   - Town and death silence all the layers.
   - No hitch on the way down: the next floor's theme is picked a floor ahead (or in town, before the first floor) and its score is synthesised on worker threads in the meantime, as is the boss music. Only the scores for the current floor, the one fading out and the next floor stay in memory (about 7 MB each).
   - `Docs/Music/11_Boss.mp3` is the boss track: one full loop, then the start again with the danger layer rising.
-- **Ambience:** surf and gulls in town, with the smithy, the inn and the dock each making their own sounds as you pass (see Lanternrest). Below, each floor theme has its own loop: wind and distant bells in the crypt, spore pops in the fungal caves, scratching in the warrens, bellows and hammering in the forge, howling wind on frost floors, sloshing water in flooded halls, rattling in the ossuary, chiming crystals, choir drones in the sanctum, and rustling leaves in overgrown halls.
-- **Footsteps by surface:** stone by default; squelching on flooded floors; soft on fungal and overgrown floors, and in town; gravel near rubble; hollow on raised platforms and stairs.
+- **Ambience:** surf and gulls in town, with the smithy, the inn and the dock each making their own sounds as you pass (see Lanternrest). Below, each floor theme has its own loop: wind and distant bells in the crypt, spore pops in the fungal caves, scratching in the warrens, bellows and hammering in the forge, howling wind on frost floors, sloshing water in flooded halls, rattling in the ossuary, chiming crystals, choir drones in the sanctum, and rustling leaves in overgrown halls. The deep themes have theirs too: a water wheel's rumble, rushing water, a thumping trip hammer and crackling arcs in the Engine Halls; a near-silent hush with a breath close by and whispers in the Gloam; grit trickling and stone grinding in the Petrified Court; a slow heartbeat through the rock and wet creaks in the Heartstone Deep; and wind through nothing with chimes ringing backwards in the Unmade Deep.
+- **Footsteps by surface:** stone by default; squelching on flooded floors and in the Heartstone Deep; gravel on the Gloam's ash; soft on fungal and overgrown floors, and in town; gravel near rubble; hollow on raised platforms and stairs.
 
 ## Hit feedback
 
@@ -565,7 +610,7 @@ When an expedition ends, by portal or by death, a summary comes up in town:
 
 ## Logic tests
 
-`Tools/LogicTests` compiles the game's real C++ against a stand-in for the engine (`mock/UEMock.h`) and checks it without Unreal: `python3 run_tests.py` (needs g++ or clang++). To run only some, name them: `DELVE_ONLY="Ceilings,Townsfolk" ./build/delve_tests`. About 2,670,000 checks (about seven minutes):
+`Tools/LogicTests` compiles the game's real C++ against a stand-in for the engine (`mock/UEMock.h`) and checks it without Unreal: `python3 run_tests.py` (needs g++ or clang++). To run only some, name them: `DELVE_ONLY="Ceilings,Townsfolk" ./build/delve_tests`. About 2,700,000 checks (about seven minutes):
 - **Floor generation:** 1,500 floors across floors 1-80:
   - Room counts and a sound tree shape.
   - Every room a simple, sensible shape: 3-16 walls, 200-1,500 m², at most 52 m across.
@@ -589,6 +634,7 @@ When an expedition ends, by portal or by death, a summary comes up in town:
 - **Loot fixes:** a mimic's luck is rolled once (1 or 2 extras 30% of the time each at 60% luck); the boss hoard's spare gear holds the floor's level at every depth; no echo when you're caught up in every slot, and one for the slot you're behind in; draughts you can't carry stay in the hoard.
 - **Controls reminder:** the key hints along the bottom of the HUD (and the draught and inventory hints) follow your bindings.
 - **Death during a fade:** killed while the screen fades for the stairs or the portal, you still wake up at the inn and lose the haul, and never go down a floor.
+- **Choose your stairs:** every boss gets two omen lines (one of 10 by variant that matches its epithet, one of 6 by build) that never contain its name or its kind, and a lantern colour lit to full. Stairway names read "Down to the ..." for every theme. The marker stays on the stairwell's back wall, clear of the steps. Over 400 rolls, the two routes always lead to two different themes (never the current one) and two different bosses not yet met this expedition, and either one can lead to any other theme. Holes are cut exactly (the floor's area falls by exactly two stairwells, with nothing left over a hole), and the stairwell's twelve steps go down from the lip to a landing 3.6 m down, with an open doorway in the far wall and a passage beyond it. In 30 boss rooms: two holes with lids, inside the walls and clear of every doorway and of each other (and a big monster can still walk from the middle to every doorway), nothing standing or lying over them, the stairs placed exactly on them, and the lids gone once the boss falls. Taking either stairway gives the next floor exactly that route's theme and boss and rolls fresh routes; a stale boss choice is ignored, a plain descent still works, nothing happens from town, and a new expedition forgets the last choice.
 - **Expedition stats:** renown halves on death.
 - **Pathfinding:** 24,000 routes in 2,000 random rooms with inward corners, pillars and props, for bodies 35-130 cm across:
   - Every route stays inside and keeps its distance from walls.
@@ -610,7 +656,7 @@ When an expedition ends, by portal or by death, a summary comes up in town:
 - **Signs and small life:** four signs swing on their hinges without coming loose; hens keep to their gardens, peck and scatter from you; birds take off as you come near and glide back down onto their ridge once you've gone (never up through the roof); the cat watches you and dozes when no one's about; smoke rises from all eight chimneys and thins away.
 - **Villagers and the hours:** the fisherman mostly fishes, the gardener gardens and the children run round the well clear of everything; the clock and sky change smoothly through the day; lanterns and doorway lights burn after dark; at night the villagers are indoors and the keepers stay at their stations; in the morning everyone's out again. And however the town's loose pieces fall, every keeper can still reach every place.
 - **Ceilings:** every room in every theme has one; nothing overhead is outside the room, low enough to hit out over the floor (or a boss's head), or hanging into a doorway, and no corbel or strut comes down onto a torch.
-- **Room pieces:** all 38 pieces build with sensible parts in every variation, and placing turns them correctly. Over 1,585 rooms in all 10 themes: every theme shows its own pieces (caves without pilasters), every piece stays inside its room, no stain, crack, soot or puddle runs in under a wall, no piece cuts a doorway off, and no room adds more than two piece lights.
+- **Room pieces:** all 53 pieces build with sensible parts in every variation, and placing turns them correctly. Over 1,585 rooms in all 15 themes: every theme shows its own pieces (caves without pilasters), every piece stays inside its room, no stain, crack, soot or puddle runs in under a wall, no piece cuts a doorway off, and no room adds more than two piece lights.
 - **Keys:** every design is distinct in shape, made of valid pieces, and fits its size.
 - **Floor marks:** every attack of every monster and all 250 bosses paints something, every piece is a valid shape, strike and sweep marks reach exactly as far as the blow, and leaps and blinks are drawn around you.
 - **Move sets:** every weapon's combo has valid timing, damage per second within 12% of the old shared combo and stamina per second within 15%. Every heavy is clearly stronger and dearer than a light hit, and the nine heavies are all different. Stab, swing, spin and slam shapes hit what they should, and flurries hit in separate beats.
@@ -620,19 +666,25 @@ When an expedition ends, by portal or by death, a summary comes up in town:
 - **Native monsters:** each native lives on exactly its own floor (a fifth to a third of the spawns), has its ability, model and description, and no other monster or boss has one; old monster ids are unchanged. The shell cracks only on heavy blows, frost (weapon or proc) and staggers and halves damage while on; a lurker wakes on a hit, on approach, when nothing else in the room is awake or after its longest wait, and buried only its ice stands above the floor (15-60 cm) with hide, head and limbs below; the ward runs tell, up, down on its timeline, up under 45% of the time, with a readable tell. The models carry the `Shell` and `Ward` pieces the game hides and shows, and the shell sits over the molten back.
 - **Element reactions:** each pairing gives the right reaction or none, steam takes priority over douse, nothing refreezes straight after a thaw, one dose of poison won't flare, and every reaction has a callout, a description and a sound.
 - **Lock-on:** the toggle picks the foe nearest the middle of the view that's in front, in range and in your room, and a nearer foe wins at the same angle. Switching takes the next foe left or right round the view, skips foes it can't lock, stays put at the end of the line and works across the wrap at 180°. The camera's aim clamps its pitch, turns the short way round without overshooting, and settles. The stick switches once per push and needs releasing first, a quick mouse flick switches and slow drift never does. The lock breaks beyond its range, and the control has its own default key, survives a save and is added to older saves.
-- **Atmosphere:** each of the 10 themes has its own non-silent ambience loop and footsteps, and every new windup and footstep sound renders.
+- **Deep native monsters:** arc sentries pair closest-first and both ends always agree, the odd one stands alone, and a wave always brings them in pairs; the arc is measured flat (no jumping it), shocks only when it can hold, and fails beyond 15 m. The gloam is solid only near a flame or burning, takes nothing in the dark, and its eyes are only ever on its head piece (the part the game leaves showing). The stonewatch counts as watched exactly inside its 50° cone or when locked on. A leech can't latch onto a rolling player or while another is latched, and lets go on a roll, a stagger or freeze, death, or after 10 s; ten seconds latched drains 2-6 bites. The echo's position ring holds enough history and gives back where you stood 3 s ago (or the oldest it has). The models move with the right limbs.
+- **Deep themes:** each opens on its floor (Engine Halls 25, Gloam 50, Court 75, Heartstone 100, Unmade 150) and is always chosen there, weights ramp from 1 to 3; walking 20 runs of 400 floors never repeats a theme twice running or shows one early, the Engine Halls takes 3-20% of floors 26-49, deep themes take 45-75% past floor 300 and every theme still turns up; each has its own ceiling, score and ambience, and the Gloam is darker.
+- **Fallen delvers:** none for the first 49 floors after a find, then each floor up to the 100th equally likely: over 200,000 simulated finds the gaps average 75 floors and never fall outside 50-100. On real floors, asking for them puts exactly one in an ordinary combat room past the first (one with no secret of its own when there is one), never when they weren't asked for, and the rest of the floor is laid out exactly as it would be without them. In the rooms, the remains find a stretch of wall, sit against it clear of doorways with every part on the floor, and nothing the room is dressed with stands in their footprint (wall pilasters and the layout's blocks once did). The kit is four pieces in their own slots at the kit's level, the furthest-behind slots first, the same kind of item you wear, with weapons and armour enchanted and richer jewellery. The count is saved, an older save upgrades to it, the game mode asks for remains on the 100th floor (and again while they're unfound), not soon after a find, and searching works only once the room is clear, only once, resets the count and leaves the bones without the kit.
+- **Atmosphere:** each of the 15 themes has its own non-silent ambience loop and footsteps, and every new windup and footstep sound renders.
 - **The Enchanter's Bench:** eight tools, each a hand-sized model that stands on the bench. Drops come at their chance, never bring a tool already owned, carried or on the floor, pick evenly among the missing ones, and stop once all are accounted for. On real floors the whole set takes 25-55 floors on average. A reroll changes only its line, never duplicates another line, works only on jewellery, and costs half as much again each time, up to a cap. Every refused move says why (no enchantment, the same item, an empty cell, an enchanted target, jewellery). With the character: a worn ring's reroll spends the gold, counts it and updates stats; too little gold changes nothing; moving fire from a pack mace onto worn armour destroys the mace and recalculates stats; a worn sword given up leaves you empty-handed. Tools are haul: lost on death, banked through the portal, cleared from the floor on a new floor, and only banked ones are saved. In town the bench starts bare and dark, shows exactly the tools brought home, wakes when all eight are there, and stands clear of every path and building with its tools on the bench top.
-- **Floor bot** (`floor_bot.h`, run last): a bot plays whole floors through the real game mode. It only does what a player can: it turns the camera and holds the move key, presses attack, interact and drink, and reads what's in front of it. It builds the game as a launch would (town, generator, the hero arriving in Lanternrest), goes in at the gate, wakes and clears every room (waves and ambushes too), picks up every key, unseals every gate with its key, opens chests (mimics too) and prays at shrines, kills the boss, gathers the hoard, then takes the stairs or the portal home. Along the way it checks:
+- **Multi-level rooms:** a pit's and a balcony's heights, drops, stairs and approaches; the floor's hole is exactly the pit's size; the floor's collision is solid everywhere but over the pits (200 random layouts); parapets have gaps and never cross the stairs. Over 1,600 rooms: about a quarter of plain fighting rooms get levels and only those, every part of every level can be walked to from every doorway, every flight's steps are low enough and meet their level, every balcony has a gap to drop through, and no other room piece stands on, in or over a level. Height reach: who can hit whom across a height, and a hand-to-hand monster never swings at you out of reach.
+- **Floor bot** (`floor_bot.h`, run last): a bot plays whole floors through the real game mode. It only does what a player can: it turns the camera and holds the move key, presses attack, interact and drink, and reads what's in front of it. It builds the game as a launch would (town, generator, the hero arriving in Lanternrest), goes in at the gate, wakes and clears every room (waves and ambushes too), picks up every key, unseals every gate with its key, opens chests (mimics too) and prays at shrines, kills the boss, gathers the hoard, then takes one of the two stairways (alternating) or the portal home. Along the way it checks:
   - Every monster appears inside its own room, every drop lands inside a room, and every key can be walked to.
   - When the floor is done, every room was reached and cleared, every gate is open, no key is left over or still lying on the floor, and nothing is alive.
   - The stairs lead one floor down to the entrance room, and keys don't come with you.
+  - The boss leaves exactly one of each stairway, each named for its floor, carrying an omen, with a prompt that names the floor; the two lead to different themes (neither the current one) and different new bosses. The stairway taken leads to exactly its theme and boss, and over the run the bot goes down both.
   - The portal brings you home with the haul's gold and items banked, the summary counts the floors, and nothing of the dungeon is left in the world.
   - Without god mode, dying carries you home to the inn, healed, with the haul lost.
   - Every room wakes on at least 8 m² of floor (16 floors measured).
+  - Multi-level rooms: the bot climbs onto balconies and down into pits by their stairs (it can't step over a drop), monsters and drops sit on the floor at their height, and the floor's collision has a hole over every pit and nowhere else. It reports the levels it met, how long it spent up and down, and how many monsters started up high.
 
-  The quick run is floors 1-2 (stairs, then the portal) plus floor 6 without god mode, about 50 seconds. For a heavier sweep, `DELVE_BOT_FLOORS=N` plays an N-floor expedition in every theme, starting deeper each time (floors 1-28 and on), plus one floor per theme without god mode: N=3 is 40 floors in about 4 minutes, N=10 is 110 floors in about 15. `DELVE_BOT_DEBUG=1` explains any floor it can't finish (where the hero is, where it's heading, the gates on the way). `DELVE_WAKE_SURVEY=N` measures where rooms wake on N floors.
+  The quick run is floors 1-3 (each stairway once, then the portal) plus floor 6 without god mode, about 50 seconds. For a heavier sweep, `DELVE_BOT_FLOORS=N` plays an N-floor expedition in every theme, starting deeper each time (floors 1-28 and on), plus one floor per theme without god mode: N=3 is 40 floors in about 4 minutes, N=10 is 110 floors in about 15. `DELVE_BOT_DEBUG=1` explains any floor it can't finish (where the hero is, where it's heading, the gates on the way). `DELVE_WAKE_SURVEY=N` measures where rooms wake on N floors.
 
-  For this the mock has an opt-in **live world** (`MockWorld().bLive`, off for every other test): `SpawnActor` builds the actor and calls `BeginPlay`, actors tick, characters walk where `AddMovementInput` points them at their walk speed, projectiles fly and hit through overlaps, timers and lifespans run, destroyed actors leave the actor iterators and their weak pointers go null, and the clock (`GetTimeSeconds`, `FPlatformTime`) moves. The walls are the floor plan: a step can't leave the rooms, and can only cross into the next room through the doorway of a gate whose blocker is off. It also gained real `FRotator::Vector`, `FVector::Rotation`, `FRotationMatrix` axes, actor rotation, capsule and sphere sizes (all were inert before). Simplified on purpose: no gravity or jumping, instant turning and acceleration, and bodies don't push each other. Not covered by the bot: the four hidden secrets, the trader's shop, menus, the HUD and audio.
+  For this the mock has an opt-in **live world** (`MockWorld().bLive`, off for every other test): `SpawnActor` builds the actor and calls `BeginPlay`, actors tick, characters walk where `AddMovementInput` points them at their walk speed, projectiles fly and hit through overlaps, timers and lifespans run, destroyed actors leave the actor iterators and their weak pointers go null, and the clock (`GetTimeSeconds`, `FPlatformTime`) moves. The walls are the floor plan: a step can't leave the rooms, and can only cross into the next room through the doorway of a gate whose blocker is off. It also gained real `FRotator::Vector`, `FVector::Rotation`, `FRotationMatrix` axes, actor rotation, capsule and sphere sizes (all were inert before). A test can also give the floor's height under a spot (`MockWorld().GroundZ`), and walking characters keep their feet on it. Simplified on purpose: no gravity or jumping, instant turning and acceleration, and bodies don't push each other. Not covered by the bot: the four hidden secrets, the trader's shop, menus, the HUD and audio.
 
 Bugs they've found (all fixed):
 - Items sold for less at each new tier than the top of the last one.
@@ -641,6 +693,7 @@ Bugs they've found (all fixed):
 - The HUD's controls reminder was fixed text, so after rebinding it still named the default keys.
 - Dying during the stairs or portal fade left you dead for good (on the next floor, or in town), and through the portal you kept the haul.
 - When shaped rooms moved into the game: curved walls that could pinch a room's opening, a bowed outside wall that clipped a neighbour, and rounded corners that left thin spikes in the room next door.
+- When balconies went in: banners, pilasters, wall stains and fallen rubble by corner columns were half buried in a balcony, and a pit with two flights could have them meet in the middle and cut it in two (now every layout is checked walkable before it's kept).
 - Found by the floor bot: a room only woke (sealed, fought and dropped its keys) where you stood 2 m clear of every prop as well as its walls, so about one room in a hundred, furnished with rubble, shelves or pews, woke only on a scrap of floor under 4 m² (as little as 0.2 m²). You could walk through it without a fight, and if it held a key, the floor couldn't be finished. Now only the walls and doorways count (and you can't be inside a prop).
 
 `delve_tests --bosses PATH` writes every boss (and the monsters they summon) as JSON straight from `EnemyCatalog`, for the boss balance sim (`Tools/BalanceSim/data/bosses.json`).
@@ -648,6 +701,7 @@ Bugs they've found (all fixed):
 `run_tests.py --dump` writes `floors.json`, `rooms.json`, `keys.json` and `icons.json` (generated, not kept in the project) straight from the game's code, for the drawing scripts:
 - `draw_floors.py` draws the floor maps (`Docs/Floors/floor_*.png`): room shapes, doorways, locks in route order, keys, secrets and the hidden chamber.
 - `draw_rooms.py` draws a floor as the rooms build it (`floor_08_built*.png`): every wall piece, torch, light, pillar and prop.
+- `render_levels.py` renders balconies and pits in 3D (`Docs/Levels/levels.jpg`), each from the floor and from up on (or down in) it: `delve_tests --levels3d levels.json 2`, then `python3 render_levels.py levels.json levels.png` (needs matplotlib).
 - `draw_keys.py` draws the key designs (`Docs/Keys/keys.png`), and `Tools/draw_icons.py` the item icons (`Docs/Icons/`).
 
 ## Room pieces
@@ -666,12 +720,17 @@ Rooms are dressed with pieces chosen for their floor's theme, so each theme feel
 | Crystal Grotto | Crystal clusters (with a soft glow), stalagmites, pools |
 | Cultist Sanctum | Altars with candles, ritual circles, braziers, bookshelves, chains |
 | Overgrown Halls | Roots, mushrooms, broken and fallen columns |
+| Engine Halls | Wooden cog wheels in timber frames, trip hammers, water flumes and tubs, storm stones, broken cogs, workbenches |
+| The Gloam | Basalt columns, shrouded mirrors, ash drifts, candles |
+| Petrified Court | Statues (abstract, not people), dry fountains, broken columns, urns, stone benches |
+| Heartstone Deep | Red veins up the walls, pulsing heart masses, stalagmites, pools |
+| Unmade Deep | Floating stones, broken arches, rubble, fallen columns |
 
 Special rooms have their own: gold heaps in treasure rooms, candles in shrines, barrels, sacks and tables round the trader, braziers in boss chambers, bookshelves in hidden rooms.
 
-There are 31 kinds of everyday piece: bookshelves full of books, weapon racks, wall shelves of jars, barrels, sarcophagi, altars, benches, workbenches, skull niches, braziers, candle clusters, fallen and broken columns, urns, anvils, tables with benches, ritual circles, wells, rubble, bones, mushrooms, crystals, hay, sacks, stalagmites, gold, chains, icicles, roots, pilasters and puddles. Each one varies a little every time.
+There are 31 kinds of everyday piece, plus 15 for the deep themes (cog wheels, trip hammers, flumes, storm stones, broken cogs, basalt columns, mirrors, ash, statues, fountains, a throne, veins, heart masses, floating stones and broken arches): bookshelves full of books, weapon racks, wall shelves of jars, barrels, sarcophagi, altars, benches, workbenches, skull niches, braziers, candle clusters, fallen and broken columns, urns, anvils, tables with benches, ritual circles, wells, rubble, bones, mushrooms, crystals, hay, sacks, stalagmites, gold, chains, icicles, roots, pilasters and puddles. Each one varies a little every time.
 
-**Walls, floors and ceilings** are each their own colour and material, so a room isn't all one tone: walls lightest, floors darker and of a different stone, ceilings darkest. Built themes have dressed masonry walls (blocks in courses with mortar) over flagstone floors; caves (Fungal, Frost, Crystal) have rough rock walls and ceilings, and some floors are packed earth and pebbles. The Cultist Sanctum, for instance, now has dark red brick walls over near-black flagstones, rather than red everywhere.
+**Walls, floors and ceilings** are each their own colour and material, so a room isn't all one tone: walls lightest, floors darker and of a different stone, ceilings darkest. Built themes have dressed masonry walls (blocks in courses with mortar) over flagstone floors; caves (Fungal, Frost, Crystal, the Gloam and the Heartstone Deep) have rough rock walls and ceilings, and some floors are packed earth and pebbles. The Cultist Sanctum, for instance, now has dark red brick walls over near-black flagstones, rather than red everywhere.
 
 **Doors:** every archway between rooms has a pair of heavy doors: upright planks, iron straps with pointed ends, studs, hinge knuckles and ring pulls, with cross battens and a diagonal brace. They stand open against the next room's wall, swing shut fast with a **slam** (wood thud, iron rattle, the latch dropping) when a fight starts, and **creak** slowly open again when it's won. Both sounds are made in code, three variations each, and play from the door itself. A locked pair stays shut with an iron seal bearing its key's design until you use the key. (The old room-wide gate sounds are gone, so you only hear the doors themselves.)
 
@@ -689,6 +748,11 @@ Each theme wears its doors differently:
 | Crystal Grotto | Dark violet wood, bronze fittings |
 | Cultist Sanctum | Blackened, a red sigil painted across both leaves |
 | Overgrown Halls | Ivy across the planks |
+| Engine Halls | Oak plated with iron, an iron cog wheel on each leaf |
+| The Gloam | Black, pale silver iron |
+| Petrified Court | Turned to stone, gilt fittings |
+| Heartstone Deep | Dark red, veined |
+| Unmade Deep | Faded and coming apart |
 
 **Themed rooms:** about one combat room in four is a set piece with its own name, shown when you walk in, and its own arrangement:
 
@@ -707,6 +771,11 @@ Each theme wears its doors differently:
 | A crystal cavern | Crystal | Crystal clusters, stalagmites and pools |
 | A ritual chamber | Sanctum | A ritual circle ringed by braziers |
 | A forge hall | Forge | Anvils, workbenches, braziers, weapon racks, chains |
+| A great engine room | Engine Halls | Cog wheels and trip hammers lining the walls, storm stones, flumes and broken cogs |
+| A hall of shrouded mirrors | The Gloam | Shrouded mirrors all round the walls, candles, basalt columns, ash |
+| A petrified throne room | Petrified Court | A throne at the far end, rows of statues either side of a runner rug, urns, candles |
+| The heart chamber | Heartstone Deep | Heart masses, veins up the walls, pools, stalagmites |
+| A stair to nowhere | Unmade Deep | Broken arches along the walls, stones floating in the air, rubble |
 
 Set pieces keep their aisles and doorways clear, and fights still happen in the open middle. Four pieces were added for them: lecterns, armour stands, long tables and pews.
 
@@ -719,15 +788,20 @@ Set pieces keep their aisles and doorways clear, and fights still happen in the 
 | Fungal Caverns | Clusters of stalactites |
 | Frost Hollows | Clusters of icicles |
 | Crystal Grotto | Stalactites with crystal spires among them |
+| Engine Halls | Heavier, darker timber beams strapped with iron |
+| The Gloam | Basalt columns hanging from the dark |
+| Petrified Court | Stone ribs, as in the crypt |
+| Heartstone Deep | Sinews strung overhead |
+| Unmade Deep | Stones drifting overhead |
 
-Boss rooms get a deeper vault, and their stalactites are kept higher. No corbel or strut comes down onto a torch. Everything overhead stays well above head height out over the floor, and ribs flatten over doorways so their feet never hang into an archway. It's all decoration (no collision, no shadows), about 45 to 180 parts a room in the room's instanced meshes.
+The Gloam's torches and fill lights burn at about half strength. Boss rooms get a deeper vault, and their stalactites are kept higher. No corbel or strut comes down onto a torch. Everything overhead stays well above head height out over the floor, and ribs flatten over doorways so their feet never hang into an archway. It's all decoration (no collision, no shadows), about 45 to 180 parts a room in the room's instanced meshes.
 
 **Finishing touches:**
 - **Cobwebs** strung across the tops of corners: often in the crypt, ossuary and warrens, sometimes in the fungal caves, overgrown halls and sanctum, rarely in the flooded ruins, never in the forge's heat, the frost or the crystal halls.
 - **Rugs:** a runner down the aisle of every chapel and under a library's reading tables, a round rug in shrines and the trader's room, and one in the room you start in. Never over rune plates, which must be seen.
 - **Banners** are built properly now: a rod on iron brackets, the cloth in strips with a dark band and an emblem. They hang between the ceiling's ribs and struts, never where one comes down to the wall. In old, decaying places (crypt, warrens, flooded ruins, overgrown halls, ossuary) most hang in tatters, ragged and holed. Boss rooms can hang three.
 
-(38 kinds of piece in all.)
+(53 kinds of piece in all.)
 
 **Torches** are built properly: an iron wall plate and bracket holding a cup, a wooden handle leaning out from the wall, a pitch-soaked head bound with iron, glowing embers, and a layered flame (a tall tongue, two smaller ones and a hot core), with soot climbing the wall above. Every flame in a room (torches, braziers, candles) **licks and sways** about its base and torches and braziers throw **sparks** that rise and die away; the town's forge fire does the same. It's all done by moving the flames' instances in the room's existing meshes, only while the room is drawn. The lever torch is built from exactly the same pieces, and its flames and light flicker just like the rest, so it still gives itself away only by its colour. (Real smoke needs Unreal's particle effects, so for now it's soot and sparks.)
 
@@ -813,6 +887,14 @@ Wherever they start, archers want distance and a clear shot. Ambush waves come f
 - **Floors:** set with lighter and darker flagstones, squared to the room.
 - **Banners:** hang on some long walls, clear of torches.
 
+**Balconies and pits (multi-level rooms):** about a quarter of plain fighting rooms (never set pieces, the boss, shrines, traders, treasure or hidden rooms) get one or two raised balconies along a wall (1.8 m up) or a sunken pit (1.6 m down). Each one is reached by its own flight of stairs (8 steps up or 7 down, each under 23 cm, 2.6 m wide so the biggest monsters fit).
+- **Every part is reachable:** a room is only given a level if every part of it can be walked to from every doorway by stairs alone (`ADungeonRoom::LevelsReachable`). Dropping off is a shortcut, never the only way. The generator's self-test checks it too.
+- **One walkable plane:** a balcony is solid underneath and a pit has nothing over it, so the room's pathfinding stays exact. Each drop is a thin wall to anyone walking (shots and sight lines go over it), and the floor's height is a function of where you stand.
+- **Parapets:** balconies have a low parapet (62 cm) along their drops, with 1.5 m gaps (one every 6 m or so) to drop through. Every balcony has at least one gap, and no parapet crosses the stairs. Pits have a low kerb.
+- **The look:** a balcony's face is carved as a blind arcade with a moulded band and kerb; a pit is lined with stone, with a plinth along its foot. The floor gets a real hole over each pit, and the floor's collision is cut round it.
+- **Fights:** archers like to start up on balconies. Monsters can only hit you, and you them, if the height between you is within reach (`Dungeon::WithinReachHeight`): a rat can't bite you up on a balcony but an ogre's club reaches over the edge. Out of reach, melee monsters go round by the stairs, and archers aim up or down at you. You only pick up things, or take gear, on your own level.
+- **Clear of clutter:** furniture, banners, pilasters and wall stains keep off the levels, their stairs and the floor at the foot of each flight.
+
 **What you see:**
 - **Visibility:** only rooms you could see through a doorway are drawn: the rooms next door, and a room beyond when the two doorways line up.
 - **Waking up:** a room wakes once you're clear of its doorways and walls.
@@ -895,6 +977,7 @@ Open Unreal's console with **`** (or **F10**, which works on any keyboard layout
 | `DelveSpawn Skeleton 3` | Spawn monsters in your room; add `elite` for champions |
 | `DelveKill` | Kill everything on the floor, with loot |
 | `DelveEcho` | Drop an echo item at your feet |
+| `DelveFallen` | The next floor holds a fallen delver's remains |
 | `DelveReveal` | Toggle showing the whole map |
 | `DelveStats` | Toggle the performance overlay: FPS, frame time, actors, effects, rooms drawn, triangles |
 | `DelveSpeed 0.25` | Slow motion or fast forward (0.1-4) |
@@ -1041,21 +1124,24 @@ To wipe your save, delete `Saved/SaveGames/DelveProfile_v3.sav` and the three `D
 | `DelveDayNight` | The town's clock and sky: the sun and moon, sky light, mist colour, grading, when the lamps are lit and who's out at what hour |
 | `DelveFloorPlan` | The shape of a floor: rooms cut from one outline, joined, softened, with a doorway tree; geometry helpers |
 | `DungeonGenerator` | Turns the plan into rooms and gates: boss placement, solvable key chains, treasure and shrine rooms, the secrets and the hidden room, which rooms are drawn |
-| `DungeonRoom` | One room, split by subject. `DungeonRoom.cpp`: setup and building the chamber from its outline (floor, walls, doorways, torches, ceiling, detail), doors and paths. `DungeonRoomDressing.cpp`: props, blocks, layout variants and finding spots for them. `DungeonRoomCombat.cpp`: spawning, waves, formations, champions, kills, drops, the boss hoard, stairs and portal. `DungeonRoomSecrets.cpp`: chests, secret walls and alcoves, vaults, trials, caches. `DungeonRoomShared.h`: outline geometry helpers they share |
-| `EnemyCatalog` | Data for all monsters, themes, and the 250 bosses (archetypes × variants) |
+| `DungeonRoom` | One room, split by subject. `DungeonRoom.cpp`: setup and building the chamber from its outline (floor, walls, doorways, torches, ceiling, detail), doors and paths. `DungeonRoomDressing.cpp`: props, blocks, layout variants and finding spots for them. `DungeonRoomCombat.cpp`: spawning, waves, formations, champions, kills, drops, the boss hoard, stairs and portal (planned when the room is built, with holes cut for the stairwells). `DungeonRoomSecrets.cpp`: chests, secret walls and alcoves, vaults, trials, caches, fallen delvers. `DungeonRoomLevels.cpp`: planning balconies and pits, fitting them, opening their drops to the pathfinding, floor height, shots across levels and the reachability check. `DungeonRoomShared.h`: outline geometry helpers they share |
+| `EnemyCatalog` | Data for all monsters, themes (and when the deep ones open), and the 250 bosses (archetypes × variants) |
 | `DungeonEnemy` | One data-driven class for every monster and boss: behaviours, attacks, stagger, statuses, route following |
 | `DelveMoves` | Every weapon's light combo and heavy, their hit shapes (swing, stab, spin, slam) and scaling by handling |
 | `DelveIcons` | Inventory pictures for all 21 kinds of item: shapes, materials and the pixel painter (height, lighting, metal reflections, wood, leather, gold, gems) |
 | `DelveTrade` | The wandering trader: how often one turns up by depth, stock and prices |
+| `DelveRemains` | Fallen delvers: how rarely they turn up, what they carried (slots, level, purse), their names, and the bones and kit as room pieces |
 | `DelveEnchanter` | The Enchanter's Bench: its eight tools (names, models, drop chances), the pavilion and its glow, and the costs and rules of rerolling and moving enchantments |
 | `DelveElements` | Element reactions: wet, steam, freeze, shatter, conduct, flare, cauterise, douse |
-| `DelveNatives` | The native monsters' rules: slag shell, ambush, prism ward (timings, damage multipliers, when to wake) |
+| `DelveNatives` | The native monsters' rules: slag shell, ambush, prism ward, arc link, gloam, stonewatch, latch and echo (timings, damage multipliers, pairing, light and sight checks) |
 | `DelveTelegraph` | The floor marks for each attack's windup: real shape and size, as convex pieces |
 | `DelveKeys` | The iron key designs: silhouettes as convex pieces, used for pickups, gate emblems and HUD icons |
 | `DelveLockOn` | Lock-on maths: which foe to lock, switching left and right, the camera's aim and turn, mouse and stick flicks |
+| `DelveLevels` | Multi-level rooms as pure geometry: balconies, pits and their stairs, heights, drops, parapets, the hole in the floor and the floor's collision boxes round pits, and building their pieces |
 | `DelveNav` | Pathfinding inside a room: walkable outline plus obstacles, routes sized to each monster, and where a room counts you as well inside |
 | `DungeonCharacter` | The player, split by subject. `DungeonCharacter.cpp`: construction, stats and the frame update (look, movement, stamina, statuses). `DungeonCharacterCombat.cpp`: attacks, rolls, taking hits, wards, elements, draughts, death. `DungeonCharacterVisuals.cpp`: body, weapon and shield poses. `DungeonCharacterInteract.cpp`: what's in reach, interacting, digging. `DungeonCharacterLoot.cpp`: gear, pack and bank, shops and the anvil, picking up. `DungeonCharacterRun.cpp`: entering the dungeon, new floors, coming home, the profile. `DungeonCharacterMenus.cpp`: menus, settings, key capture. `DungeonCharacterDebug.cpp`: the debug console. `DungeonCharacterLockOn.cpp`: target lock-on. `DungeonCharacterEnchanter.cpp`: the bench's tools and its two services. `DungeonCharacterShared.h`: combat-feel tuning and helpers they share |
-| `DungeonInteractable` | Inn, merchant, blacksmith, the Enchanter's Bench, gate, hoard, stairs, portal, shrine, chests and mimics, lever torch, rune plates, buried cache, trial plinth |
+| `DelveStairs` | Choose your stairs: where each of a boss's two stairways leads, the stairway names, the boss omens and their colours, the stairwell going down into the floor with its arch, banner and lantern, and cutting its hole out of a room's floor |
+| `DungeonInteractable` | Inn, merchant, blacksmith, the Enchanter's Bench, gate, hoard, stairs (and which route each leads to), portal, shrine, chests and mimics, lever torch, rune plates, buried cache, trial plinth, fallen delver |
 | `DungeonBreakable` | Pots, crates and cracked walls |
 | `DungeonPickup`, `DungeonProjectile`, `DungeonDoor` | Loot on the floor, enemy shots, the wooden doors in every archway (they shut for fights, and locked ones need a key) |
 | `DungeonHUD` | Health, stamina and statuses, gear, minimap and dungeon map, boss bar, labels, menus with item comparison, expedition summary |
@@ -1082,4 +1168,5 @@ To wipe your save, delete `Saved/SaveGames/DelveProfile_v3.sav` and the three `D
 - **Hit feedback:** gore styles per body in `DungeonEnemy.cpp` (`SpawnGore`); number colours in `ReceiveHit`.
 - **Models:** `Tools/ModelBuilder/`.
 - **The Enchanter's Bench:** drop chances in `DelveEnchanter.cpp` (`DropChance`), reroll and move costs (`RerollCost`, `MoveCost`, `RerollGrowth`).
+- **Fallen delvers:** how rare (`FirstFloor`, `LastFloor`), the kit's size and level (`KitPieces`, `LevelAboveFloor`), draughts and purse (`PurseGold`) in `DelveRemains.h`/`.cpp`.
 - **Chests and secrets:** secret count and weights in `DungeonGenerator.cpp` (`ChooseSecrets`); chest odds and contents, pot loot and trial timing in `DungeonRoomSecrets.cpp` (`SpawnFurniture`, `OpenChest`, `BreakableLoot`, `StartTrial`); the tells themselves in `DungeonInteractable.cpp` (`BuildVisual`).
