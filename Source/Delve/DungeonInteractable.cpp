@@ -4,6 +4,7 @@
 #include "DungeonRoom.h"
 #include "EnemyCatalog.h"
 #include "DelveAudio.h"
+#include "DelveRemains.h"
 #include "Kismet/GameplayStatics.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
@@ -43,6 +44,7 @@ bool ADungeonInteractable::ShowsLabel() const
 	case EInteractKind::Shrine:
 	case EInteractKind::Trader:
 	case EInteractKind::Enchanter:
+	case EInteractKind::FallenDelver:
 		return true;
 	default:
 		return false; // chests, and every secret, stay unlabelled
@@ -312,6 +314,16 @@ void ADungeonInteractable::BuildVisual()
 		Glow = AddPart(Dungeon::SpherePath, FVector(15.f, -10.f, 3.f), FVector(5.f), FLinearColor(1.f, 0.9f, 0.6f));
 		Glow->SetVisibility(false);
 		RuneTimer = FMath::FRandRange(0.f, 6.f);
+		break;
+	}
+
+	case EInteractKind::FallenDelver:
+	{
+		// Their bones against the wall, and their kit about them (hidden once it's been taken).
+		AddPropParts(DelveRemains::Bones(), FVector::ZeroVector);
+		GearFrom = Parts.Num();
+		AddPropParts(DelveRemains::Gear(), FVector::ZeroVector);
+		LabelHeight = 140.f;
 		break;
 	}
 
@@ -612,6 +624,9 @@ FString ADungeonInteractable::GetPrompt(const ADungeonCharacter* Player) const
 	case EInteractKind::Chest:
 		if (bUsed) return FString();
 		return Room.IsValid() && !Room->AreChestsUnsealed() ? TEXT("Sealed  -  clear the chamber first") : TEXT("[E]  Open the chest");
+	case EInteractKind::FallenDelver:
+		if (bUsed) return FString();
+		return Room.IsValid() && !Room->AreChestsUnsealed() ? TEXT("Clear the chamber first") : TEXT("[E]  Search the fallen delver");
 	case EInteractKind::LeverTorch:  return bUsed ? FString() : TEXT("[E]  Examine the torch");
 	case EInteractKind::BuriedCache: return bUsed ? FString() : TEXT("[E]  Dig here");
 	case EInteractKind::TrialPlinth:
@@ -707,6 +722,27 @@ void ADungeonInteractable::Interact(ADungeonCharacter* Player)
 			break;
 		}
 		Room->OpenChest(this, Tier);
+		break;
+
+	case EInteractKind::FallenDelver:
+		if (bUsed || !Room.IsValid())
+		{
+			break;
+		}
+		if (!Room->AreChestsUnsealed())
+		{
+			Player->AddMessage(TEXT("Not with monsters about. Clear the chamber first."), FLinearColor(1.f, 0.6f, 0.4f));
+			break;
+		}
+		bUsed = true;
+		for (int32 i = GearFrom; i < Parts.Num(); ++i)
+		{
+			if (Parts[i])
+			{
+				Parts[i]->SetHiddenInGame(true);
+			}
+		}
+		Room->SearchRemains(this);
 		break;
 
 	case EInteractKind::LeverTorch:

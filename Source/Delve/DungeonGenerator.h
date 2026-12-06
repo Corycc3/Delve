@@ -33,6 +33,8 @@ struct FDungeonNode
 	TArray<int32> Keys;             // keys that drop in this room once it is cleared
 
 	ERoomType Type = ERoomType::Normal;
+	/** A fallen delver's remains lie here (very rare; see DelveRemains). */
+	bool bRemains = false;
 
 	ESecretKind Secret = ESecretKind::None;
 	/** Cracked walls and hidden entrances: the gap in an outside wall, and what's behind it. */
@@ -64,6 +66,9 @@ public:
 	/** Ask for a wandering trader's camp on the next floor generated (it may not fit; check HasTrader). */
 	void SetWantTrader(bool bWant) { bWantTrader = bWant; }
 	bool HasTrader() const;
+	/** Ask for a fallen delver's remains on the next floor generated (in an ordinary combat room; check HasRemains). */
+	void SetWantRemains(bool bWant) { bWantRemains = bWant; }
+	bool HasRemains() const;
 	FVector GetStartLocation() const;
 	void ClearDungeon();
 	void TrackActor(AActor* Actor);
@@ -83,6 +88,7 @@ public:
 	int32 GetCurrentRoomIndex() const { return CurrentRoomIndex; }
 private:
 	bool bWantTrader = false;
+	bool bWantRemains = false;
 public:
 
 	// ---- Debug views (console: DelveShowNav, DelveShowRooms, DelveSelfTest) ----------------------
@@ -100,6 +106,8 @@ private:
 	void ChooseSpecialRooms(FRandomStream& Rng);
 	/** Hides exactly four secrets on the floor (when there are enough suitable rooms). */
 	void ChooseSecrets(FRandomStream& Rng);
+	/** Picks the room for a fallen delver's remains, if they were asked for. */
+	void ChooseRemains(FRandomStream& Rng);
 	void SpawnLayout();
 	void DrawDebugViews() const;
 
